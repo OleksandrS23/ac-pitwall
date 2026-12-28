@@ -822,52 +822,56 @@ class FriendsPage(Page):
         self.assertEqual(f.calls.count("/stop"), 1)
 
     def test_vote_for_the_next_race(self):
-        v, race, quali = self.app.vote, {"type": "Race", "timeLeft": 1000}, {"type": "Qualifying", "timeLeft": 600}
-        there = lambda: 1  # noqa: E731
-        rot = {"active": True, "current": "est", "runningClass": "drift", "tracks": ["alg", "est"], "racesDone": 1}
-        ballot = lambda: json.loads(self.visit("/api/live")[1])["vote"]  # noqa: E731
+        v, race, quali = self.app.vote, {"type": "Race"}, {"type": "Qualifying"}
+        rot = {"active": True, "current": "est", "runningClass": "drift", "tracks": ["alg", "est"], "racesDone": 0}
 
-        def cast(choice, ident=None, ip="203.0.113.5"):
-            return self.visit("/api/vote", json.dumps({"id": ident or v.public()["id"], "choice": choice}), **{"X-Real-IP": ip})[0]
+        def cast(kind, race="any", ident=None, ip="203.0.113.5"):
+            return self.visit("/api/vote", json.dumps({"id": ident or v.public()["id"], "kind": kind, "race": race}), **{"X-Real-IP": ip})[0]
+
+        def seen():
+            self.site.kept.clear()
+            return json.loads(self.visit("/api/vote")[1])
         put = lambda key, title, group: self.app.store.write({f"presets/classes/{key}/server_cfg.ini": f"[PRESET]\nCLASS_TITLE={title}\nGROUP={group}\n", f"presets/classes/{key}/entry_list.ini": "[CAR_0]\nMODEL=a\nSKIN=red\n"}, "x")  # noqa: E731
         put("kart", "Kart", "Karts")
         put("f1", "F1", "F1")
-        v.look(0, rot, race, there)
+        self.turn_on()
+        v.look(0, rot, quali)
         self.assertIsNone(v.public())  # off until somebody turns it on
-        self.turn_on(vote=True, every=3)
-        v.look(0, rot, race, there)
-        self.assertIsNone(v.public())  # the second race of three
-        rot["racesDone"] = 2
-        v.look(0, rot, quali, there)
-        self.assertIsNone(v.public())
-        now = time.monotonic()
-        v.look(now, rot, race, there)
-        self.assertEqual([k["id"] for k in v.public()["options"]], ["F1", "Drift", "Other", "any"])  # no kart track, no karts
-        self.assertIn("chat", [c[1]["action"] for c in self.fake.calls if isinstance(c, tuple)])
+        self.assertFalse(json.loads(self.visit("/api/site")[1])["vote"])
+        self.turn_on(vote=True, every=2)
+        self.assertTrue(json.loads(self.visit("/api/site")[1])["vote"])
+        v.look(0, rot, quali)  # open all the time, not only in a race
+        self.assertEqual([k["id"] for k in v.public()["kinds"]], ["F1", "Drift", "Other"])  # no kart track, no karts
+        self.assertEqual(v.public()["left"], 2)
 
         self.assertEqual(cast("F1"), 403)  # only with the code
         self.enter()
-        self.assertEqual(cast("F1"), 200)
-        self.assertEqual(cast("Drift"), 200)  # the same address: changes its vote
+        self.assertEqual(cast("Drift"), 200)
+        self.assertEqual(cast("F1", "alg+f1"), 200)  # the same address: changes its vote
         self.assertEqual(cast("F1", ip="203.0.113.6"), 200)
-        self.assertEqual(cast("F1", ip="203.0.113.7"), 200)
-        self.assertEqual(cast("Karts"), 409)
-        self.assertEqual(cast("F1", "nope"), 409)
-        self.assertEqual({o["id"]: o["votes"] for o in ballot()["options"]}, {"Drift": 1, "F1": 2, "Other": 0, "any": 0})
-        self.assertNotIn("203.0.113", json.dumps(v.ballot.votes))
+        self.assertEqual(cast("Drift", ip="203.0.113.7"), 200)
+        for wrong in (("Karts",), ("F1", "alg+drift"), ("any", "alg+f1"), ("F1", "any", "nope")):
+            self.assertEqual(cast(*wrong), 409, wrong)
+        self.assertEqual({k["id"]: (k["votes"], k["any"], [r["votes"] for r in k["races"]]) for k in seen()["kinds"]}, {"F1": (2, 1, [1]), "Drift": (1, 1, [0]), "Other": (0, 0, [0])})
+        self.assertNotIn("203.0.113", json.dumps(list(v.ballot.votes)))
+        self.assertEqual(json.loads(self.visit("/api/live")[1])["vote"]["kinds"][0], {"id": "F1", "votes": 2})
 
-        old = v.public()["id"]
-        v.look(now + 301, rot, race, there)
-        self.assertEqual([(o["id"], o["title"], o.get("note")) for o in v.public()["options"]], [("alg+f1", "Alg", "F1"), ("any", "", None)])
-        self.assertEqual(cast("F1", old), 409)
-        self.assertEqual(cast("any"), 200)
-        v.look(now + 900, rot, race, there)
+        chats = lambda: [c for c in self.fake.calls if isinstance(c, tuple) and c[1].get("action") == "chat"]  # noqa: E731
+        rot["racesDone"] = 1
+        v.look(10, rot, quali)
+        self.assertEqual((v.public()["next"], v.public()["left"]), (None, 1))  # the first race of two: the votes stay
+        self.assertEqual(chats(), [])
+        for t in (20, 30):
+            v.look(t, rot, race)
+        self.assertEqual(len(chats()), 1)
         before = len(self.fake.calls)
-        self.assertEqual(self.app.game.current(), ("alg", "gt"))  # nothing moves while they race
-        rot["racesDone"] = 3
-        v.look(now + 1000, rot, quali, there)
-        self.assertEqual(v.public(), {"stage": "next", "title": "Alg · F1"})
+        v.look(5000, rot, race)
+        self.assertEqual(len(self.fake.calls), before)  # nothing moves while they race
+        rot["racesDone"] = 2
+        v.look(5010, rot, quali)
+        self.assertEqual(v.public()["next"], "Alg · F1")
         self.assertGreater(len(self.fake.calls), before)
+        self.assertEqual(cast("Drift"), 409)
 
     def test_vote_mixes_the_choices(self):
         many = [(t, "gt") for t in ("a1", "a2", "b", "c", "d", "e", "f")] + [("g", "f1")]
@@ -875,39 +879,39 @@ class FriendsPage(Page):
         self.app.vote.recent.append("b")
         for _ in range(30):
             out = self.app.vote.some(many)
-            self.assertEqual(len(out), 5)
+            self.assertEqual(len(out), 6)
             self.assertIn(("g", "f1"), out)
             self.assertLess(sum(t[0] == "a" for t, _ in out), 2)
             self.assertNotIn(("b", "gt"), out)
 
     def test_vote_steps_aside(self):
-        v, race = self.app.vote, {"type": "Race", "timeLeft": None}
+        v, race = self.app.vote, {"type": "Race"}
         rot = {"active": True, "current": "alg", "runningClass": "gt", "tracks": ["alg", "est"], "racesDone": 0}
         self.turn_on(vote=True, every=1)
-        v.look(0, rot, race, lambda: 0)
-        self.assertTrue(v.public())
-        self.post("change", track="est", **{"class": "drift"})  # the owner goes first
-        self.assertIsNone(v.public())
-        v.look(3, rot, race, lambda: 0)
-        self.assertIsNone(v.public())  # and it does not open again in this race
+        v.look(0, rot, race)
+        first = v.public()["id"]
         rot["racesDone"] = 1
-        v.look(6, rot, race, lambda: 0)
-        self.assertTrue(v.public())
-        calls = len(self.fake.calls)
-        rot["racesDone"] = 2
-        v.look(9, rot, {"type": "Practice"}, lambda: 0)  # nobody there, nobody voted
-        self.assertIsNone(v.public())
-        self.assertEqual(len(self.fake.calls), calls)
-        v.look(12, rot, race, lambda: 1)
+        v.look(3, rot, race)
+        self.assertEqual((v.public()["id"], v.public()["next"]), (first, None))  # nobody voted: everything stays
+        v.cast(first, "me", "any", "any")
+        self.post("change", track="est", **{"class": "drift"})  # the owner goes first
+        v.look(6, rot, race)
+        self.assertNotEqual(v.public()["id"], first)
+        self.assertEqual(v.brief()["kinds"], [])
+        v.cast(v.public()["id"], "me", "any", "any")
         self.assertEqual(self.post("vote-cancel")[0], 200)
-        self.assertIsNone(v.public())
-        rot["racesDone"] = 3
-        v.look(15, rot, race, lambda: 1)
+        rot["racesDone"] = 2
+        v.look(9, rot, race)
+        self.assertIsNone(v.public()["next"])
+        rot |= {"current": "est", "racesDone": 0}  # another track: another vote
+        old = v.public()["id"]
+        v.look(12, rot, race)
+        self.assertNotEqual(v.public()["id"], old)
         self.turn_on(vote=False)
-        v.look(18, rot, race, lambda: 1)
+        v.look(18, rot, race)
         self.assertIsNone(v.public())
-        self.turn_on(vote=True, every=1, skipKinds=["Drift", "Other"])
-        v.look(21, rot, race, lambda: 1)
+        self.turn_on(vote=True, every=1, skipTracks=["alg", "est"])
+        v.look(21, rot, race)
         self.assertIsNone(v.public())  # nothing left to choose from
 
     def test_button_to_join(self):

@@ -127,15 +127,16 @@ Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia 
 
 ## Votar na próxima corrida
 
-Liga em **Amigos → Votação para a próxima corrida** e escolhe de quanto em quanto: em todas as corridas, ou a cada 2, 3, 5 ou 10.
+Liga em **Amigos → Votação para a próxima corrida**. A página ganha um separador, **Votar**, aberto sempre que o servidor está ligado.
 
-1. A votação abre na última dessas corridas. O chat do jogo avisa.
-2. Primeiro votam no **tipo de corrida**: F1, GT3, karts, etc. Leva uma parte da corrida, cinco minutos no máximo.
-3. Depois na **pista**: até cinco, tiradas à sorte entre as que servem. As últimas em que se correu ficam de fora enquanto houver outras.
-4. **O servidor só muda quando a corrida acabar, nunca antes.** Toda a gente tem de voltar a entrar, como em qualquer troca de pista.
+1. Cada um escolhe um **tipo de corrida**: F1, GT3, karts, etc.
+2. Depois uma **pista** para esse tipo, entre seis tiradas à sorte das que servem. As últimas em que se correu ficam de fora enquanto houver outras.
+3. **O servidor só muda quando a corrida acabar, nunca antes.** Primeiro fazem-se o treino, a qualificação e a corrida até ao fim. Ganha o tipo com mais votos, e depois a pista com mais votos dentro desse tipo. Toda a gente tem de voltar a entrar, como em qualquer troca de pista.
 
-- **Surpresa** deixa à sorte. Um empate, ou ninguém votar, também. Se ninguém votou e não há ninguém no servidor, não muda nada.
-- **Tu tens prioridade.** Quando mudas a pista ou a categoria na Pitwall, a votação fecha. Também a podes fechar tu, no topo da Pitwall.
+- **De quanto em quanto:** quantas corridas se fazem numa pista até os votos contarem: 1, 2, 3, 5 ou 10.
+- **Se ninguém votar, fica tudo como está.** **Surpresa** e um empate ficam à sorte.
+- **O voto pode mudar-se** até a corrida acabar. O chat do jogo lembra toda a gente durante a última corrida.
+- **Tu tens prioridade.** Quando mudas a pista ou a categoria na Pitwall, começa uma votação nova. Também podes apagar os votos, no topo da Pitwall.
 - **Tipos de corrida** e **Pistas:** tira o visto ao que nunca deve calhar. As categorias de karts só vão para pistas com *kart* ou *gpk* no nome. As que têm bots só vão para pistas com linha de IA. Quando uma categoria tem duas ou mais corridas guardadas, só calham as pistas dessas.
 - **Um voto por endereço de internet.** Outro browser não dá outro voto. Duas pessoas na mesma casa partilham um, e quem usar dados móveis pode votar mais uma vez. O código deixa os estranhos de fora. A Pitwall não guarda endereços.
 

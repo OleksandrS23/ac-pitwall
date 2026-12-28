@@ -127,15 +127,16 @@ The server needs a password for this. Without one, anybody could start it.
 
 ## Vote for the next race
 
-Turn it on under **Friends → Vote for the next race**, and choose how often: every race, or every 2, 3, 5 or 10 races.
+Turn it on under **Friends → Vote for the next race**. The page gets a tab, **Vote**, which is open whenever the server is on.
 
-1. The vote opens in the last of those races. The chat of the game says so.
-2. First your friends vote on the **kind of race**: F1, GT3, karts and so on. This takes a part of the race, five minutes at most.
-3. Then on the **track**: up to five, picked at random among the ones that fit. The last ones raced stay out while there are others.
-4. **The server changes when the race is over, never before.** Everybody has to join again, as with any change of track.
+1. Everybody picks a **kind of race**: F1, GT3, karts and so on.
+2. Then a **track** for it, out of six picked at random among the ones that fit. The last ones raced stay out while there are others.
+3. **The server changes when the race is over, never before.** Practice, qualifying and the race are driven to the end first. The kind with the most votes wins, and then the track with the most votes in it. Everybody has to join again, as with any change of track.
 
-- **Surprise me** leaves it to chance. So does a draw, or nobody voting. If nobody voted and nobody is on the server, nothing changes.
-- **You go first.** When you change the track or the class in Pitwall, the vote closes. You can also close it yourself, at the top of Pitwall.
+- **How often:** how many races are driven on a track before the votes count: 1, 2, 3, 5 or 10.
+- **If nobody votes, everything stays as it is.** **Surprise me** and a draw are left to chance.
+- **A vote can be changed** until the race is over. The chat of the game reminds everybody during the last race.
+- **You go first.** When you change the track or the class in Pitwall, a new vote starts. You can also clear the votes, at the top of Pitwall.
 - **Kinds of race** and **Tracks:** take the tick off what should never come up. Kart classes only go to tracks with *kart* or *gpk* in their name. Classes with bots only go to tracks with an AI line. When a class has two or more saved races, only their tracks come up.
 - **One vote for each internet address.** Another browser does not give another vote. Two people in the same house share one, and somebody with mobile data can vote once more. The code keeps strangers out. Pitwall keeps no addresses.
 

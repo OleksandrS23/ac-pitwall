@@ -228,11 +228,11 @@ function drawStatus(d) {
   if (d.pending && on && !p.children.length) {
     p.replaceChildren(h("div", { class: "notice" }, h("span", {}, T("Some saved changes only apply after a restart.")), button(T("Restart now"), b => power(b, "restart"), "main")));
   } else if (!(d.pending && on)) p.replaceChildren();
-  const v = d.vote, b = $("#ballot"), votes = v && (v.stage === "next" ? T("Next: {0}", v.title) : v.options.filter(o => o.votes).map(o => `${o.id === "any" ? T("Surprise") : T(o.title)} ${o.votes}`).join(", ") || T("no votes yet"));
+  const v = d.vote && (d.vote.next || d.vote.kinds.length) ? d.vote : null, b = $("#ballot"), votes = v && (v.next ? T("Next: {0}", v.next) : v.kinds.map(k => `${k.id === "any" ? T("Surprise") : T(k.id)} ${k.votes}`).join(", "));
   if (!v) b.replaceChildren();
   else if (b.dataset.now !== votes || !b.children.length) {
     b.dataset.now = votes;
-    b.replaceChildren(h("div", { class: "notice" }, h("span", {}, v.stage === "next" ? votes : T("Your friends are voting on the next race: {0}", votes)), v.stage !== "next" && button(T("Close the vote"), x => act(x, () => api("vote-cancel", {})))));
+    b.replaceChildren(h("div", { class: "notice" }, h("span", {}, v.next ? votes : T("Votes for the next race: {0}", votes)), !v.next && button(T("Clear the votes"), x => act(x, () => api("vote-cancel", {})))));
   }
 }
 
@@ -934,8 +934,8 @@ async function friendsPage(page) {
       field(all, T("Ask for the code to see the race too"), T("Without this, anybody with the address sees the race and the names of the drivers.")),
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
     h("section", { class: "panel" }, h("h2", {}, T("Vote for the next race")),
-      field(vote, T("Your friends choose what comes next"), T("First the kind of race, then the track. It changes when the race is over, never before. What you change yourself goes first and closes the vote.")),
-      field(every, T("How often"), T("The vote opens in the last of these races.")),
+      field(vote, T("Your friends choose what comes next"), T("The page gets a tab where they pick a kind of race and a track. It changes when the race is over, never before, and only if somebody voted. What you change yourself goes first.")),
+      field(every, T("How often"), T("They can always vote. This is how many races are driven on a track before the votes count.")),
       h("details", { class: "more" }, h("summary", {}, T("Kinds of race")), h("p", { class: "hint" }, T("Only the ones with a tick can come up.")), kinds),
       h("details", { class: "more" }, h("summary", {}, T("Tracks")), h("p", { class: "hint" }, T("Karts only go to kart tracks. A class with two or more saved races only gets the tracks of those.")), tracks),
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),

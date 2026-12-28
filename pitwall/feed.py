@@ -210,7 +210,7 @@ class Feed:
     def live(self):
         state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()[:3]
         gaps = {c["id"]: c["int"] for c in (self.follower.book.frame or {}).get("cars", [])}
-        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state), "starting": bool(not state and self._status()["running"]), "stopIn": self.app.power.left, "vote": self.app.vote.public()}
+        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state), "starting": bool(not state and self._status()["running"]), "stopIn": self.app.power.left, "vote": self.app.vote.brief()}
         if state:
             s, w = state.get("session") or {}, state.get("weather") or {}
             out |= {"session": {k: s.get(k) for k in SESSION}, "weather": {k: w.get(k) for k in WEATHER}, "safetyCar": self.app.safety_car(),
@@ -266,7 +266,7 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers}.get(self.path)
+            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
@@ -289,7 +289,7 @@ def make_feed(app):
             try:
                 d = json.loads(self.rfile.read(size))
                 if self.path == "/vote":
-                    app.vote.cast(str(d["id"]), str(d["who"])[:64], str(d["choice"]))
+                    app.vote.cast(str(d["id"]), str(d["who"])[:64], str(d["kind"]), str(d["race"]))
                     return self.reply(200, {"ok": True})
                 app.power.start_server(d["password"])
                 feed.docker = (-9, None)

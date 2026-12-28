@@ -162,7 +162,7 @@ class App:
 
     def get_live(self, q):
         docker = self.guard.status()
-        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "stopIn": self.power.left, "vote": self.vote.public(), "problem": docker.get("error")}
+        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "stopIn": self.power.left, "vote": self.vote.brief(), "problem": docker.get("error")}
         if docker["running"] or docker.get("error"):
             try:
                 out["state"] = self.try_ask("/api/admin/state")
@@ -238,7 +238,7 @@ class App:
 
     def post_vote_cancel(self, d):
         self.vote.cancel()
-        return {"message": "Vote closed. The server stays on this track."}
+        return {"message": "All votes are gone. Your friends can vote again."}
 
     def change(self, track, cls):
         t, c = self.game.check_combo(track, cls)

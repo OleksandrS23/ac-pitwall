@@ -1,7 +1,8 @@
-"""The friends vote on what comes next: first the kind of race, then the track. The change waits for the end of the race.
+"""The friends vote on what comes next: a kind of race, and a track for it. The change waits for the end of the race.
 
-The server counts the races that were driven to the end on a track. With a vote every three races, the third one opens it,
-and when that race is over the winner comes. Whatever the owner changes in Pitwall goes first and closes the vote.
+The vote is open all the time while the server is on. The server counts the races that were driven to the end on a track:
+after the last one before a change the kind with the most votes wins, and the track with the most votes in it. Without any
+vote everything stays as it is. Whatever the owner changes in Pitwall goes first and starts a new vote.
 """
 import random
 import re
@@ -15,7 +16,7 @@ from .game import GROUP_ORDER
 
 STEP = 3
 EVERY = (1, 2, 3, 5, 10)
-MOST = 5  # races to pick from
+MOST = 6  # races to pick from in each kind
 VOTERS = 300
 ANY = "any"
 KART = re.compile(r"kart|gpk", re.I)
@@ -27,21 +28,16 @@ class Closed(Exception):
 
 
 class Ballot:
-    def __init__(self, key, done, now, left):
-        self.key, self.done, self.stage, self.votes = key, done, "", {}
-        # the kind gets a part of the race, the track the rest of it
-        self.until, self.races = now + max(40, min(300, left * .4 if left else 240)), {}
-        self.options, self.id, self.next, self.touched = [], "", None, False
-
-    def ask(self, stage, options):
-        self.stage, self.options, self.votes, self.id = stage, options, {}, secrets.token_hex(4)
+    def __init__(self, key, done, kinds):
+        self.key, self.done, self.kinds, self.votes = key, done, kinds, {}  # kinds: {kind: [race, ...]}, votes: {who: (kind, race)}
+        self.id, self.next, self.until, self.told, self.left = secrets.token_hex(4), None, 0, None, 1
 
 
 class Vote(threading.Thread):
     def __init__(self, app, chance=None):
         super().__init__(daemon=True)
         self.app, self.chance = app, chance or random.SystemRandom()
-        self.ballot, self.skip, self.recent, self.lock = None, None, deque(maxlen=6), threading.RLock()
+        self.ballot, self.recent, self.lock = None, deque(maxlen=6), threading.RLock()
 
     # ------------------------------------------------------------ what there is to choose from
 
@@ -77,95 +73,85 @@ class Vote(threading.Thread):
             races = [r for r in races if place[r[0]] != place[race[0]]]
         return out
 
-    def _tracks(self, b, races):
+    def _new(self, key, done, known):
         g = self.app.game
         tracks, classes = {t["key"]: t["title"] for t in g.tracks()}, {c["key"]: c["title"] for c in g.classes()}
-        b.ask("race", [{"id": f"{t}+{c}", "title": tracks[t], "note": classes[c]} for t, c in self.some(races)])
+        kinds = {k: [{"id": f"{t}+{c}", "title": tracks[t], "note": classes[c]} for t, c in self.some(races)] for k, races in self.races(known, (key[0] or "").partition("+")[0]).items()}
+        return Ballot(key, done, kinds) if kinds else None
 
     # ------------------------------------------------------------ the vote
 
-    def cast(self, ident, who, choice):
+    def cast(self, ident, who, kind, race):
+        """A vote for a kind alone counts too: its track is then left to the others, or to chance."""
         with self.lock:
             b = self.ballot
-            if not b or b.id != ident or b.stage == "next" or choice != ANY and choice not in [o["id"] for o in b.options]:
+            if not b or b.id != ident or b.next or kind != ANY and kind not in b.kinds or race != ANY and race not in [r["id"] for r in b.kinds.get(kind, [])]:
                 raise Closed
             if who not in b.votes and len(b.votes) >= VOTERS:
                 raise Closed
-            b.votes[who], b.touched = choice, True
+            b.votes[who] = (kind, race)
 
     def cancel(self):
+        """All votes are gone. A new vote opens by itself."""
         with self.lock:
-            if self.ballot:
-                self.skip, self.ballot = (self.ballot.key, self.ballot.done), None
+            self.ballot = None
 
-    def winner(self, b):
-        """The most votes. A draw, no votes at all or 'surprise me' are left to chance."""
-        ids = [o["id"] for o in b.options]
-        count = Counter(b.votes.values())
+    def _most(self, votes, options):
+        """The most votes. A draw and 'surprise me' are left to chance."""
+        count = Counter(votes)
         best = max(count.values(), default=0)
         won = self.chance.choice(sorted(k for k, n in count.items() if n == best)) if best else ANY
-        return self.chance.choice(ids) if won == ANY else won
+        return self.chance.choice(options) if won == ANY else won
+
+    def winner(self, b):
+        kind = self._most([k for k, _ in b.votes.values()], list(b.kinds))
+        ident = self._most([r for k, r in b.votes.values() if k == kind and r != ANY], [r["id"] for r in b.kinds[kind]])
+        return next(r for r in b.kinds[kind] if r["id"] == ident)
+
+    def brief(self):
+        """Just enough to know that there is a vote."""
+        with self.lock:
+            b = self.ballot
+            return b and {"id": b.id, "next": b.next, "kinds": [{"id": k, "votes": n} for k, n in Counter(k for k, _ in b.votes.values()).most_common()]}
 
     def public(self):
         with self.lock:
             b = self.ballot
             if not b:
                 return None
-            if b.stage == "next":
-                return {"stage": "next", "title": b.next}
-            count = Counter(b.votes.values())
-            return {"id": b.id, "stage": b.stage, "options": [{**o, "votes": count[o["id"]]} for o in b.options] + [{"id": ANY, "title": "", "votes": count[ANY]}],
-                    "left": max(0, round(b.until - time.monotonic())) if b.stage == "kind" else None}
+            kinds, races = Counter(k for k, _ in b.votes.values()), Counter(b.votes.values())
+            return {"id": b.id, "next": b.next, "left": b.left, "any": kinds[ANY],
+                    "kinds": [{"id": k, "votes": kinds[k], "any": races[(k, ANY)], "races": [{**r, "votes": races[(k, r["id"])]} for r in rs]} for k, rs in b.kinds.items()]}
 
-    def look(self, now, rot, session, people):
-        """One look at the race. people() is only asked when it matters."""
+    def look(self, now, rot, session):
+        """One look at the race."""
         d, after = self.app.friends.load(), None
         key, done = (rot.get("current"), rot.get("runningClass")), rot.get("racesDone") or 0
         with self.lock:
             b = self.ballot
-            if b and (not d["on"] or not d["vote"] or b.key != key or done < b.done or b.stage == "next" and now > b.until):
+            if b and (not d["on"] or not d["vote"] or b.key != key or done < b.done or b.next and now > b.until):
                 b = self.ballot = None
             if not d["on"] or not d["vote"] or not rot.get("active") or rot.get("changing"):
                 return
-            racing = session.get("type") == "Race"
             if not b:
-                if racing and done % d["every"] == d["every"] - 1 and self.skip != (key, done):
-                    after = self._open(key, done, now, session, set(rot.get("tracks") or []))
-            elif b.stage == "next":
-                pass
-            elif done > b.done:
-                after = self._finish(b, now, people)
-            elif b.stage == "kind" and now >= b.until:
-                self._tracks(b, b.races[self.winner(b)])
+                b = self.ballot = self._new(key, done, set(rot.get("tracks") or []))
+                if not b:
+                    return
+            if b.next:
+                return
+            if b.votes and any(n % d["every"] == 0 for n in range(b.done + 1, done + 1)):
+                after = self._finish(b, now)
+            b.done, b.left = done, d["every"] - done % d["every"]
+            if not b.next and session.get("type") == "Race" and b.left == 1 and b.told != done:
+                b.told = done
+                after = lambda: self.say(re.sub(r"^https?://", "", d["address"]) or d["title"] or "Pitwall")  # noqa: E731
         if after:  # talks to the server and takes the lock of Pitwall, so not while holding this one
             after()
 
-    def _open(self, key, done, now, session, known):
-        here = (key[0] or "").partition("+")[0]
-        races = self.races(known, here)
-        if not races:
-            self.skip = (key, done)
-            return None
-        b = Ballot(key, done, now, session.get("timeLeft"))
-        b.races = races
-        if len(races) > 1:
-            b.ask("kind", [{"id": k, "title": k} for k in races])
-        else:
-            self._tracks(b, next(iter(races.values())))
-        self.ballot = b
-        d = self.app.friends.load()
-        return lambda: self.say(re.sub(r"^https?://", "", d["address"]) or d["title"] or "Pitwall")
-
-    def _finish(self, b, now, people):
-        if not b.touched and people() == 0:
-            self.ballot = None  # nobody there and nobody asked for it: carry on here
-            return None
-        if b.stage == "kind":  # a race too short for both questions
-            self._tracks(b, b.races[self.winner(b)])
+    def _finish(self, b, now):
         race = self.winner(b)
-        option = next(o for o in b.options if o["id"] == race)
-        track, _, cls = race.partition("+")
-        b.stage, b.next, b.until = "next", f"{option['title']} · {option['note']}", now + 300
+        track, _, cls = race["id"].partition("+")
+        b.next, b.until = f"{race['title']} · {race['note']}", now + 300
         self.recent.append(next(t["folder"] for t in self.app.game.tracks() if t["key"] == track))
 
         def change():
@@ -175,7 +161,7 @@ class Vote(threading.Thread):
                 print("vote:", b.next, flush=True)
             except BadRequest as e:
                 print("vote:", e, flush=True)
-                self.ballot = None
+                self.cancel()
         return change
 
     def say(self, where):
@@ -188,12 +174,12 @@ class Vote(threading.Thread):
         while True:
             try:
                 d = self.app.friends.load()
-                if (d["on"] and d["vote"] or self.ballot) and self.app.guard.status()["running"]:
+                if d["on"] and d["vote"] and self.app.guard.status()["running"]:
                     tools, state = self.app.try_ask("/api/tools/state"), self.app.try_ask("/api/admin/state")
                     if tools and state:
-                        self.look(time.monotonic(), tools["rotation"], state.get("session") or {}, self.app.power.people)
+                        self.look(time.monotonic(), tools["rotation"], state.get("session") or {})
                 else:
-                    self.ballot = None
+                    self.cancel()
             except Exception as e:
                 print("vote:", type(e).__name__, e, flush=True)
             time.sleep(STEP)

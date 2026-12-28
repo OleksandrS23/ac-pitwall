@@ -24,7 +24,7 @@ from .web import SAFE, WEB, Replies
 
 PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"config": 2, "live": 1, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "vote": 1, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 # what a car may report, everything else is dropped
 OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
@@ -135,7 +135,7 @@ class Site:
         """One vote for each internet address. Pitwall only gets a number made from it, not the address."""
         voter = hmac.new(conf["cars"].encode(), ("vote " + who).encode(), hashlib.sha256).hexdigest()[:24]
         try:
-            _call(self.feed + "/vote", {"id": str(d["id"]), "choice": str(d["choice"]), "who": voter})
+            _call(self.feed + "/vote", {"id": str(d["id"]), "kind": str(d["kind"]), "race": str(d["race"]), "who": voter})
         except urllib.error.HTTPError as e:
             if e.code == 409:
                 return False
@@ -143,7 +143,7 @@ class Site:
         except Offline:
             raise Broken from None
         with self.lock:
-            self.kept.pop("/live", None)  # so that the vote shows at once
+            self.kept.pop("/vote", None)  # so that it shows at once
         return True
 
     def start(self, password, who):
@@ -216,12 +216,14 @@ def make_handler(site):
             if path == "/api/site":
                 shut = conf["on"] and conf["all"] and not known
                 return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
-                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "start": bool(conf["on"] and not shut and conf.get("start")), "idle": conf.get("idle", 0), "mayVote": bool(not conf.get("code") or known), "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "start": bool(conf["on"] and not shut and conf.get("start")), "idle": conf.get("idle", 0), "vote": bool(conf["on"] and not shut and conf.get("vote")), "mayVote": bool(not conf.get("code") or known), "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
             if not conf["on"] or conf["all"] and not known:
                 return self.reply(403, {"error": "Not available."})
             if path in ("/api/live", "/api/cars", "/api/map"):
                 value = site.ask(path[4:])
                 return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
+            if path == "/api/vote":
+                return self.reply(200, site.ask("/vote"))
             if path == "/api/drivers" or re.fullmatch(r"/api/driver/\d{1,3}", path):
                 value = site.ask("/drivers") if path == "/api/drivers" else site.driver(int(path[12:]))
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
