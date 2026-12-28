@@ -1,4 +1,5 @@
 """Tracks, classes, settings and bots, as the page needs them. Works on the files, with or without a running server."""
+import math
 import re
 import struct
 import unicodedata
@@ -145,9 +146,41 @@ class Game:
             out.append({
                 "key": key, "title": cfg.get("PRESET", {}).get("TRACK_TITLE") or key, "folder": folder, "config": config,
                 "country": _json_field(ui, "country"), "boxes": int(boxes[0]) if boxes else None,
-                "ai": self._ai_state(folder, config) == "ok", "installed": (self.root / "content/tracks" / folder).is_dir(),
+                "ai": self._ai_state(folder, config) == "ok", "photo": self._photo(folder, config) is not None, "installed": (self.root / "content/tracks" / folder).is_dir(),
             })
         return sorted(out, key=lambda t: t["title"].lower())
+
+    def _photo(self, folder, config):
+        """The picture that came with a track. Many of the game's own were never copied to the server."""
+        base = self.root / "content/tracks" / folder / "ui"
+        return next((p for p in (base / config / "preview.png", base / "preview.png") if folder and p.is_file() and p.stat().st_size < 3_000_000), None)
+
+    def track_photo(self, key):
+        t = next((t for t in self.tracks() if t["key"] == key), None)
+        p = t and self._photo(t["folder"], t["config"])
+        return p.read_bytes() if p else None
+
+    def track_shape(self, key, wide=320, high=180, edge=20):
+        """The shape of a track as a small drawing, from the line the bots drive on."""
+        t = next((t for t in self.tracks() if t["key"] == key and t["ai"]), None)
+        if not t:
+            return None
+        data = (self.root / "content/tracks" / t["folder"] / t["config"] / "ai/fast_lane.ai").read_bytes()
+        count = min(struct.unpack_from("<i", data, 4)[0], (len(data) - 16) // 20)
+        if count < 20:
+            return None
+        points = [struct.unpack_from("<f4xf", data, 16 + 20 * i) for i in range(0, count, max(1, count // 240))]
+        loop = math.dist(points[0], points[-1]) < 80
+
+        def fit(pts):
+            (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*pts))
+            size = min((wide - 2 * edge) / (x1 - x0 or 1), (high - 2 * edge) / (y1 - y0 or 1))
+            return size, [(wide / 2 + (x - (x0 + x1) / 2) * size, high / 2 + (y - (y0 + y1) / 2) * size) for x, y in pts]
+        line, turned = fit(points), fit([(y, -x) for x, y in points])  # on its side when it fills the picture better that way
+        pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in (turned if turned[0] > line[0] * 1.15 else line)[1])
+        shape = "polygon" if loop else "polyline"
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide} {high}" fill="none" stroke-linejoin="round" stroke-linecap="round">'
+                f'<{shape} points="{pts}" stroke="#0b0f12" stroke-opacity=".55" stroke-width="12"/><{shape} points="{pts}" stroke="#f4f6f2" stroke-width="6"/></svg>').encode()
 
     def classes(self):
         return sorted((self.one_class(key) for key in self._folders("classes")), key=lambda c: c["title"].lower())

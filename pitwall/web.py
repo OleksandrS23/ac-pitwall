@@ -18,7 +18,7 @@ class Replies:
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace")
         self.send_response(code)
-        cache = "max-age=604800" if kind == "font/woff2" else "private, max-age=86400" if kind == "image/jpeg" else "no-cache"
+        cache = "max-age=604800" if kind == "font/woff2" else "private, max-age=86400" if kind.startswith("image/") else "no-cache"
         for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), *SAFE, ("Cache-Control", cache), *extra):
             self.send_header(k, v)
         self.end_headers()

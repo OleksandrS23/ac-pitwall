@@ -270,10 +270,13 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public}.get(self.path)
+            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
+            track = re.fullmatch(r"/track/(photo|shape)/([\w.-]{1,100})", self.path)
+            if track:
+                work = lambda: {"image": base64.b64encode(getattr(app.game, "track_" + track[1])(track[2]) or b"").decode()}  # noqa: E731
             league = re.fullmatch(r"/league/(" + PERIOD.pattern + ")", self.path)
             if league and app.friends.load()["league"]:
                 work = lambda: app.league.table(league[1])  # noqa: E731

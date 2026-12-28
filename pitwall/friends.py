@@ -24,7 +24,7 @@ from .web import SAFE, WEB, Replies
 
 PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"config": 2, "live": 1, "vote": 1, "league": 10, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 # what a car may report, everything else is dropped
 OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
@@ -62,6 +62,13 @@ class Site:
                     value = None
                 self.kept[path] = (time.monotonic(), value)
             return value
+
+    def image(self, path):
+        """Not kept here: there are many, and the browser keeps them."""
+        try:
+            return base64.b64decode((_call(self.feed + path, timeout=5) or {}).get("image") or "")
+        except (Offline, urllib.error.HTTPError):
+            return b""
 
     def config(self):
         return self.ask("/config") or {"on": False, "lost": True}
@@ -224,6 +231,11 @@ def make_handler(site):
                 return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
             if path == "/api/vote":
                 return self.reply(200, site.ask("/vote"))
+            if path == "/api/races":
+                return self.reply(200, site.ask("/races"))
+            if re.fullmatch(r"/api/track/(photo|shape)/[\w.-]{1,100}", path):
+                image = site.image(path[4:])
+                return self.reply(200, image, "image/svg+xml" if "/shape/" in path else "image/png") if image else self.reply(404, {"error": "Not found."})
             if re.fullmatch(r"/api/league/(20\d\d(-(0[1-9]|1[0-2]))?|all)", path):
                 value = site.ask(path[4:])
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)

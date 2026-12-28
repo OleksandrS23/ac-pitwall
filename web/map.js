@@ -8,7 +8,7 @@ export class TrackMap {
     this.cars = new Map();
     this.selected = null;
     this.fps = 60;
-    this.late = null; this.behind = 100;
+    this.late = null; this.behind = this.wanted = 350;
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     canvas.addEventListener("click", e => {
       const box = canvas.getBoundingClientRect();
@@ -48,7 +48,7 @@ export class TrackMap {
       const late = now - newest;  // the clocks differ by this, plus the way here: the quickest answer tells best
       this.late = this.late == null || Math.abs(late - this.late) > 3000 ? late : Math.min(this.late + 0.2, late);
     }
-    this.behind = Math.min(1500, every * 1.6 + 30);
+    this.wanted = Math.min(1500, every * 1.6 + 100);  // reached slowly: a jump here would be a jump of every car
     for (const c of list) {
       seen.add(c.id);
       const old = this.cars.get(c.id), path = old?.path || [], t = c.ts || now - (this.late || 0), last = path[path.length - 1];
@@ -143,6 +143,7 @@ export class TrackMap {
   draw(now) {
     this.frame = requestAnimationFrame(t => this.draw(t));
     if (now - (this.drawn || 0) < 1000 / this.fps - 3) return;
+    this.behind += (this.wanted - this.behind) * Math.min(1, (now - (this.drawn || now)) / 2000);
     this.drawn = now;
     const g = this.ctx;
     if (!this.w) return;

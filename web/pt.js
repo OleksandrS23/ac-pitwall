@@ -876,5 +876,6 @@ export default {
  "Pick at least one car.": "Escolhe pelo menos um carro.",
  "From 1 slot for people, up to 60 slots in total.": "Pelo menos 1 lugar para pessoas, até 60 lugares no total.",
  "Cars of {0}": "Carros de {0}",
- "changed": "alterado"
+ "changed": "alterado",
+ "Stay on this one": "Ficar na mesma"
 };

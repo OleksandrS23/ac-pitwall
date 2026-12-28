@@ -228,7 +228,7 @@ function drawStatus(d) {
   if (d.pending && on && !p.children.length) {
     p.replaceChildren(h("div", { class: "notice" }, h("span", {}, T("Some saved changes only apply after a restart.")), button(T("Restart now"), b => power(b, "restart"), "main")));
   } else if (!(d.pending && on)) p.replaceChildren();
-  const v = d.vote && (d.vote.next || d.vote.kinds.length) ? d.vote : null, b = $("#ballot"), votes = v && (v.next ? T("Next: {0}", v.next) : v.kinds.map(k => `${k.id === "any" ? T("Surprise") : T(k.id)} ${k.votes}`).join(", "));
+  const v = d.vote && (d.vote.next || d.vote.kinds.length) ? d.vote : null, b = $("#ballot"), votes = v && (v.next ? T("Next: {0}", v.next) : v.kinds.map(k => `${k.id === "any" ? T("Surprise") : k.id === "stay" ? T("Stay on this one") : T(k.id)} ${k.votes}`).join(", "));
   if (!v) b.replaceChildren();
   else if (b.dataset.now !== votes || !b.children.length) {
     b.dataset.now = votes;
@@ -263,7 +263,7 @@ async function livePage(page) {
   const pick = id => { picked = picked === id ? null : id; map.selected = picked; shownCar = null; if (live) view?.live?.(live); };
   const map = new TrackMap(canvas, pick);
 
-  // The map is drawn at the chosen rate. The positions come on their own, up to 20 times a second: the server has no newer ones.
+  // The map is drawn at the chosen rate. The positions come on their own, 5 times a second: the way between two is worked out.
   const FPS = [10, 20, 30, 60];
   let left = false, ticker = 0;
   try { map.fps = FPS.find(r => r === Number(localStorage.getItem("pitwall-map-fps"))) || 60; } catch { /* private window */ }
@@ -274,7 +274,7 @@ async function livePage(page) {
   async function tick() {
     while (!left) {
       const began = performance.now();
-      let wait = 1000 / Math.min(map.fps, 20);
+      let wait = 200;
       if (document.hidden || !mapFor || !live?.state) wait = 500;
       else {
         try {

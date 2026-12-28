@@ -1,6 +1,7 @@
 import ast
 import http.client
 import json
+import math
 import os
 import re
 import struct
@@ -16,6 +17,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from fake_server import Fake  # noqa: E402
 from pitwall import drivers, files, friends, guard, schema  # noqa: E402
+from pitwall.vote import Closed  # noqa: E402
 from pitwall.app import App, host_ok, make_handler  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
@@ -1027,6 +1029,43 @@ class FriendsPage(Page):
         self.assertEqual(v.public()["next"], "Alg · F1")
         self.assertGreater(len(self.fake.calls), before)
         self.assertEqual(cast("Drift"), 409)
+
+    def test_vote_for_any_track_and_to_stay(self):
+        v, get = self.app.vote, lambda path: self.visit("/api/" + path)  # noqa: E731
+        points = [(300 * math.cos(i / 50), 0, 100 * math.sin(i / 50), i, i) for i in range(314)]
+        (self.root / "content/tracks/algarve/ai/fast_lane.ai").write_bytes(struct.pack("<iiii", 7, 314, 0, 0) + b"".join(struct.pack("<ffffi", *p) for p in points))
+        (self.root / "content/tracks/estoril/ui/preview.png").write_bytes(b"\x89PNG picture")
+        rot = {"active": True, "current": "alg", "runningClass": "gt", "tracks": ["alg", "est"], "racesDone": 0}
+        self.turn_on(vote=True, every=1)
+        self.enter()
+        v.look(0, rot, {"type": "Race"})
+        pub = v.public()
+        self.assertEqual(pub["here"], {"id": "alg+gt", "title": "Alg", "note": "GT", "photo": False, "votes": 0})
+        every = json.loads(get("races")[1])
+        self.assertEqual(({t["id"]: t["photo"] for t in every["tracks"]}, {c["id"] for c in every["classes"]}, every["here"]), ({"alg": False, "est": True}, {"gt", "drift"}, "alg+gt"))
+        kind = {c["id"]: c["kind"] for c in every["classes"]}
+        v.cast(pub["id"], "a", kind["drift"], "alg+drift")  # the same track with other cars: not among the suggestions
+        for wrong in ((kind["gt"], "alg+gt"), (kind["gt"], "est+gt"), (kind["drift"], "nope+drift"), ("stay", "alg+drift"), (kind["drift"], "alg")):  # on now, bots without a line, unknown
+            self.assertRaises(Closed, v.cast, pub["id"], "b", *wrong)
+        self.assertIn(("alg+drift", 1), [(r["id"], r["votes"]) for k in v.public()["kinds"] for r in k["races"]])
+        self.assertEqual(v.winner(v.ballot)["title"], "Alg")
+
+        # two of three want to stay: nothing changes and another vote opens
+        for who in "bc":
+            v.cast(pub["id"], who, "stay", "any")
+        calls, rot["racesDone"] = len(self.fake.calls), 1
+        v.look(5, rot, {"type": "Race"})
+        self.assertEqual(len(self.fake.calls), calls)
+        v.look(8, rot, {"type": "Race"})
+        self.assertNotEqual(v.public()["id"], pub["id"])
+        self.assertEqual((v.public()["next"], v.public()["here"]["votes"]), (None, 0))
+
+        code, shape = get("track/shape/alg")[:2]
+        self.assertEqual(code, 200)
+        self.assertIn(b"<polygon", shape)
+        self.assertEqual(get("track/photo/est")[:2], (200, b"\x89PNG picture"))
+        for none in ("track/photo/alg", "track/shape/est", "track/shape/nope", "track/photo/..", "track/other/alg"):
+            self.assertEqual(get(none)[0], 404, none)
 
     def test_vote_mixes_the_choices(self):
         many = [(t, "gt") for t in ("a1", "a2", "b", "c", "d", "e", "f")] + [("g", "f1")]

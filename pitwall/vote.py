@@ -1,8 +1,8 @@
 """The friends vote on what comes next: a kind of race, and a track for it. The change waits for the end of the race.
 
 The vote is open all the time while the server is on. The server counts the races that were driven to the end on a track:
-after the last one before a change the kind with the most votes wins, and the track with the most votes in it. Without any
-vote everything stays as it is. Whatever the owner changes in Pitwall goes first and starts a new vote.
+after the last one before a change the kind with the most votes wins, and the track with the most votes in it. Staying where
+they are is a choice like any other. Without any vote everything stays as it is. Whatever the owner changes in Pitwall goes first and starts a new vote.
 """
 import random
 import re
@@ -18,7 +18,7 @@ STEP = 3
 EVERY = (1, 2, 3, 5, 10)
 MOST = 6  # races to pick from in each kind
 VOTERS = 300
-ANY = "any"
+ANY, STAY = "any", "stay"
 KART = re.compile(r"kart|gpk", re.I)
 CHAT = {"en": "Vote for the next race at {0}", "pt": "Vota na proxima corrida em {0}"}
 
@@ -28,7 +28,8 @@ class Closed(Exception):
 
 
 class Ballot:
-    def __init__(self, key, done, kinds):
+    def __init__(self, key, done, kinds, whole, here):
+        self.whole, self.here = whole, here  # everything there is to choose from, and the race on now
         self.key, self.done, self.kinds, self.votes = key, done, kinds, {}  # kinds: {kind: [race, ...]}, votes: {who: (kind, race)}
         self.id, self.next, self.until, self.told, self.left = secrets.token_hex(4), None, 0, None, 1
 
@@ -59,6 +60,25 @@ class Vote(threading.Thread):
         order = {g: n for n, g in enumerate(GROUP_ORDER)}
         return dict(sorted(out.items(), key=lambda x: (order.get(x[0], len(order) - 1.5), x[0])))
 
+    def whole(self, known):
+        """Every track and every class that may be chosen. Which go together: see goes()."""
+        d, g = self.app.friends.load(), self.app.game
+        return {"tracks": [{"id": t["key"], "title": t["title"], "country": t["country"], "photo": t["photo"], "ai": t["ai"], "kart": bool(KART.search(f"{t['key']} {t['title']}"))}
+                           for t in g.tracks() if t["installed"] and t["key"] not in d["skipTracks"] and t["key"] in known],
+                "classes": [{"id": c["key"], "title": c["title"], "kind": c["group"], "bots": bool(c["bots"]), "kart": c["group"] == "Karts"}
+                            for c in g.classes() if not c["missing"] and c["models"] and c["group"] not in d["skipKinds"]]}
+
+    @staticmethod
+    def goes(t, c):
+        return t["kart"] == c["kart"] and (t["ai"] or not c["bots"])
+
+    @staticmethod
+    def race(b, ident):
+        """(kind, race) for a track and a class, or None when they may not be chosen."""
+        track, _, cls = ident.partition("+")
+        t, c = next((t for t in b.whole["tracks"] if t["id"] == track), None), next((c for c in b.whole["classes"] if c["id"] == cls), None)
+        return (c["kind"], {"id": ident, "title": t["title"], "note": c["title"], "photo": t["photo"]}) if t and c and ident != b.here["id"] and Vote.goes(t, c) else None
+
     def some(self, races):
         """A few of them: every class with the same chance, however many tracks it has, and each on another circuit.
         The ones of late come only when there is nothing else."""
@@ -75,9 +95,11 @@ class Vote(threading.Thread):
 
     def _new(self, key, done, known):
         g = self.app.game
-        tracks, classes = {t["key"]: t["title"] for t in g.tracks()}, {c["key"]: c["title"] for c in g.classes()}
-        kinds = {k: [{"id": f"{t}+{c}", "title": tracks[t], "note": classes[c]} for t, c in self.some(races)] for k, races in self.races(known, (key[0] or "").partition("+")[0]).items()}
-        return Ballot(key, done, kinds) if kinds else None
+        tracks, classes = {t["key"]: t for t in g.tracks()}, {c["key"]: c["title"] for c in g.classes()}
+        kinds = {k: [{"id": f"{t}+{c}", "title": tracks[t]["title"], "note": classes[c], "photo": tracks[t]["photo"]} for t, c in self.some(races)] for k, races in self.races(known, (key[0] or "").partition("+")[0]).items()}
+        track, cls = (key[0] or "").partition("+")[0], g.origin(key[1] or "")
+        here = {"id": f"{track}+{cls}", "title": tracks.get(track, {}).get("title", track), "note": classes.get(cls, cls), "photo": tracks.get(track, {}).get("photo", False)}
+        return Ballot(key, done, kinds, self.whole(known), here) if kinds else None
 
     # ------------------------------------------------------------ the vote
 
@@ -85,7 +107,9 @@ class Vote(threading.Thread):
         """A vote for a kind alone counts too: its track is then left to the others, or to chance."""
         with self.lock:
             b = self.ballot
-            if not b or b.id != ident or b.next or kind != ANY and kind not in b.kinds or race != ANY and race not in [r["id"] for r in b.kinds.get(kind, [])]:
+            if not b or b.id != ident or b.next or kind not in (ANY, STAY) and kind not in b.kinds:
+                raise Closed
+            if race != ANY and race not in [r["id"] for r in b.kinds.get(kind, [])] and (self.race(b, race) or [None])[0] != kind:
                 raise Closed
             if who not in b.votes and len(b.votes) >= VOTERS:
                 raise Closed
@@ -104,9 +128,12 @@ class Vote(threading.Thread):
         return self.chance.choice(options) if won == ANY else won
 
     def winner(self, b):
+        """The race that comes next, or None to stay."""
         kind = self._most([k for k, _ in b.votes.values()], list(b.kinds))
+        if kind == STAY:
+            return None
         ident = self._most([r for k, r in b.votes.values() if k == kind and r != ANY], [r["id"] for r in b.kinds[kind]])
-        return next(r for r in b.kinds[kind] if r["id"] == ident)
+        return next((r for r in b.kinds[kind] if r["id"] == ident), None) or self.race(b, ident)[1]
 
     def brief(self):
         """Just enough to know that there is a vote."""
@@ -120,8 +147,14 @@ class Vote(threading.Thread):
             if not b:
                 return None
             kinds, races = Counter(k for k, _ in b.votes.values()), Counter(b.votes.values())
-            return {"id": b.id, "next": b.next, "left": b.left, "any": kinds[ANY],
-                    "kinds": [{"id": k, "votes": kinds[k], "any": races[(k, ANY)], "races": [{**r, "votes": races[(k, r["id"])]} for r in rs]} for k, rs in b.kinds.items()]}
+            others = {k: [self.race(b, r)[1] for k2, r in races if k2 == k and r != ANY and r not in [x["id"] for x in rs]] for k, rs in b.kinds.items()}
+            return {"id": b.id, "next": b.next, "left": b.left, "any": kinds[ANY], "here": {**b.here, "votes": kinds[STAY]},
+                    "kinds": [{"id": k, "votes": kinds[k], "any": races[(k, ANY)], "races": [{**r, "votes": races[(k, r["id"])]} for r in rs + others[k]]} for k, rs in b.kinds.items()]}
+
+    def every(self):
+        """All the tracks and classes, for whoever wants something else than the suggestions."""
+        with self.lock:
+            return self.ballot and {"id": self.ballot.id, "here": self.ballot.here["id"], **self.ballot.whole}
 
     def look(self, now, rot, session):
         """One look at the race."""
@@ -141,6 +174,8 @@ class Vote(threading.Thread):
                 return
             if b.votes and any(n % d["every"] == 0 for n in range(b.done + 1, done + 1)):
                 after = self._finish(b, now)
+                if self.ballot is not b:
+                    return
             b.done, b.left = done, d["every"] - done % d["every"]
             if not b.next and session.get("type") == "Race" and b.left == 1 and b.told != done:
                 b.told = done
@@ -150,6 +185,10 @@ class Vote(threading.Thread):
 
     def _finish(self, b, now):
         race = self.winner(b)
+        if not race:
+            self.ballot = None  # they stay, and vote again for what comes after
+            print("vote: they stay", flush=True)
+            return None
         track, _, cls = race["id"].partition("+")
         b.next, b.until = f"{race['title']} · {race['note']}", now + 300
         self.recent.append(next(t["folder"] for t in self.app.game.tracks() if t["key"] == track))

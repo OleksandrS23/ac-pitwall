@@ -129,15 +129,17 @@ Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia 
 
 Liga em **Amigos → Votação para a próxima corrida**. A página ganha um separador, **Votar**, aberto sempre que o servidor está ligado.
 
-1. Cada um escolhe um **tipo de corrida**: F1, GT3, karts, etc.
-2. Depois uma **pista** para esse tipo, entre seis tiradas à sorte das que servem. As últimas em que se correu ficam de fora enquanto houver outras.
+1. A página sugere corridas, com a imagem de cada pista: até seis por cada **tipo de corrida** (F1, GT3, karts, etc.), tiradas à sorte das que servem. As últimas em que se correu ficam de fora enquanto houver outras.
+2. **Escolher entre todas as pistas** mostra-as todas, com pesquisa. Depois da pista escolhe-se a categoria.
 3. **O servidor só muda quando a corrida acabar, nunca antes.** Primeiro fazem-se o treino, a qualificação e a corrida até ao fim. Ganha o tipo com mais votos, e depois a pista com mais votos dentro desse tipo. Toda a gente tem de voltar a entrar, como em qualquer troca de pista.
 
 - **De quanto em quanto:** quantas corridas se fazem numa pista até os votos contarem: 1, 2, 3, 5 ou 10.
+- **Ficar na mesma** é uma escolha como as outras. Se ganhar, continuam a pista e a categoria e começa uma votação nova.
 - **Se ninguém votar, fica tudo como está.** **Surpresa** e um empate ficam à sorte.
 - **O voto pode mudar-se** até a corrida acabar. O chat do jogo lembra toda a gente durante a última corrida.
 - **Tu tens prioridade.** Quando mudas a pista ou a categoria na Pitwall, começa uma votação nova. Também podes apagar os votos, no topo da Pitwall.
-- **Tipos de corrida** e **Pistas:** tira o visto ao que nunca deve calhar. As categorias de karts só vão para pistas com *kart* ou *gpk* no nome. As que têm bots só vão para pistas com linha de IA. Quando uma categoria tem duas ou mais corridas guardadas, só calham as pistas dessas.
+- **Tipos de corrida** e **Pistas:** tira o visto ao que nunca deve calhar. As categorias de karts só vão para pistas com *kart* ou *gpk* no nome. As que têm bots só vão para pistas com linha de IA. Quando uma categoria tem duas ou mais corridas guardadas, só são sugeridas as pistas dessas. Na lista com todas as pistas podem escolher-se todas.
+- **Imagens:** a fotografia que veio com a pista, quando está no servidor (`content/tracks/<pista>/ui/preview.png`, ou na pasta do traçado). O desenho do traçado sai da linha de IA, por isso todas as pistas com bots têm um.
 - **Um voto por endereço de internet.** Outro browser não dá outro voto. Duas pessoas na mesma casa partilham um, e quem usar dados móveis pode votar mais uma vez. O código deixa os estranhos de fora. A Pitwall não guarda endereços.
 
 ## Classificação

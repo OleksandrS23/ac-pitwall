@@ -1,5 +1,7 @@
 """The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
 The page for the friends runs on the next port."""
+import zlib
+import random
 import json
 import math
 import os
@@ -26,6 +28,28 @@ CLASSES = [("gt3", "GT3", "Three brands, equal pace", CARS[:3], 4, 20), ("gt3-ca
            ("karts", "Karts", "Nobody lifts", CARS[4:5], 10, 4), ("classics", "Classic Grand Prix", "No aids at all", CARS[5:], 4, 16)]
 
 
+def lane(key):
+    """An invented track in the format of the game: every name another shape."""
+    r = random.Random(key)
+    waves = [(n, r.uniform(20, 260) / n, r.uniform(0, 6.3)) for n in (2, 3, 4, 5, 7)]
+    out = b""
+    for i in range(600):
+        a = i / 600 * 2 * math.pi
+        d = 420 + sum(h * math.sin(n * a + p) for n, h, p in waves)
+        out += struct.pack("<ffffi", 1.7 * d * math.cos(a), 0, d * math.sin(a), i * 5.0, i)
+    return struct.pack("<iiii", 7, 600, 0, 0) + out
+
+
+def scene(key):
+    """A picture without anything in it but a sky and hills, as a PNG."""
+    r, w, h = random.Random(key), 320, 180
+    sky, hill, hills = [r.randint(90, 200) for _ in range(3)], [r.randint(20, 90) for _ in range(3)], [(r.uniform(.01, .05), r.uniform(8, 26), r.uniform(0, 6)) for _ in range(3)]
+    top = [105 + sum(b * math.sin(a * x + c) for a, b, c in hills) for x in range(w)]
+    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (hill if y > top[x] else [min(255, c + y // 3) for c in sky])) for y in range(h))
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+
+
 def make(root):
     def put(rel, text):
         p = root / rel
@@ -42,7 +66,9 @@ def make(root):
         put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")
         put(f"content/tracks/{key}/ui/ui_track.json", f'{{"name": "{title}", "country": "{country}", "pitboxes": "{boxes}"}}')
         if ai:
-            put(f"content/tracks/{key}/ai/fast_lane.ai", struct.pack("<ii", 7, 0))
+            put(f"content/tracks/{key}/ai/fast_lane.ai", lane(key))
+        if boxes > 20:
+            put(f"content/tracks/{key}/ui/preview.png", scene(key))
     for key, name, brand, power in CARS:
         put(f"content/cars/{key}/data.acd", "x")
         put(f"content/cars/{key}/ui/ui_car.json", f'{{"name": "{name}", "brand": "{brand}", "bhp": "{power} bhp"}}')
