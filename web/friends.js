@@ -133,14 +133,14 @@ async function loadBoard(fresh) {
   if (!site?.on || !site.league || document.hidden || location.hash !== "#league") return;
   const today = new Date(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, asked = period || (period = month);
   let d;
-  try { d = await get("league/" + asked); } catch { if (!board.children.length) board.replaceChildren(h("p", { class: "muted" }, T("No connection. Try again."))); return; }
+  try { d = await get("league/" + asked); } catch { if (!boardKey) board.replaceChildren(h("p", { class: "muted" }, T("No connection. Try again."))); return; }
   if (asked !== period || !fresh && JSON.stringify(d) === boardKey) return;
   boardKey = JSON.stringify(d);
   const kind = period === "all" ? "all" : period.length === 4 ? "year" : "month", go = p => { period = p; loadBoard(true); };
   const tab = (k, label, p) => h("button", { type: "button", class: "btn", "aria-pressed": String(kind === k), onclick: () => kind !== k && go(p) }, label), list = kind === "month" ? d.months : d.years;
   const at = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
   const label = b => d.split === "kind" ? T(b.id) : b.id, b = d.boards.find(x => x.id === shelf) || d.boards.find(x => x.id === d.last);  // the one raced last, until somebody picks another
-  board.replaceChildren(
+  board.replaceChildren(h("div", {},  // h() leaves out what is not there, replaceChildren() would write it down
     h("div", { class: "row periods" }, tab("month", T("Month"), month), tab("year", T("Year"), month.slice(0, 4)), tab("all", T("All time"), "all"),
       kind !== "all" && h("select", { "aria-label": kind === "month" ? T("Month") : T("Year"), onchange: e => go(e.target.value) }, (list.includes(period) ? list : [period, ...list]).map(p => h("option", { value: p, selected: p === period }, kind === "month" ? monthName(p) : p)))),
     d.boards.length > 0 && h("div", { class: "row periods kinds", role: "group", "aria-label": T("Kind of race") }, d.boards.map(x => h("button", { type: "button", class: "btn", "aria-pressed": String(x === b), onclick: () => { shelf = x.id; loadBoard(true); } }, label(x)))),
@@ -150,7 +150,7 @@ async function loadBoard(fresh) {
         h("td", { class: "num" }, h("strong", {}, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.best + "."))))))
       : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
     b && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
-      h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points)))))))));
+      h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points))))))))));
 }
 
 // ---------------------------------------------------------------- the vote
@@ -321,6 +321,7 @@ function tabs() {
   if (votes) { drawn = ""; drawVote(); loadVote(); }
 }
 addEventListener("hashchange", () => { if (site) { tabs(); scrollTo(0, 0); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && site) { loadBoard(); loadVote(); } });
 function draw() {
   const name = site.title || "Pitwall";
   brand.textContent = document.title = name;
