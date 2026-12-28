@@ -634,5 +634,18 @@ export default {
  "Safety car: no car appears on track. The bots drop to that speed and stop overtaking, in any session, until you call it in.": "Safety car: não aparece nenhum carro na pista. Os bots abrandam para essa velocidade e deixam de ultrapassar, em qualquer sessão, até o recolheres.",
  "Safety car out: the bots slow down to {0} km/h.": "Safety car em pista: os bots abrandam para {0} km/h.",
  "Safety car in: racing again.": "Safety car recolhido: volta a corrida.",
- "Default sky": "Céu padrão"
+ "Default sky": "Céu padrão",
+ "Groups of saved races": "Grupos de corridas guardadas",
+ "All": "Todas",
+ "Group": "Grupo",
+ "Automatic: {0}": "Automático: {0}",
+ "Automatic, from the name": "Automático, pelo nome",
+ "The group is where the saved races of this class show up. Empty: Pitwall picks it from the name.": "O grupo é onde aparecem as corridas guardadas desta categoria. Vazio: a Pitwall escolhe pelo nome.",
+ "Single-seaters": "Monolugares",
+ "Endurance": "Resistência",
+ "One-make cups": "Troféus",
+ "Touring cars": "Turismos",
+ "Road cars": "Carros de estrada",
+ "Rally": "Ralis e WRC",
+ "Other": "Outros"
 };

@@ -104,6 +104,8 @@ main > section, main > div > section { margin-bottom: 24px; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; }
 .pair > section { margin-bottom: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; max-height: 210px; overflow-y: auto; padding: 4px; margin: -4px; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; } .groups .btn { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-color: var(--line); }
+.groups [aria-pressed=true], .groups .btn[aria-pressed=true]:hover { background: var(--text); color: #14191d; } .groups [aria-pressed=true] small { color: inherit; }
 .options { margin-top: 10px; max-height: 52vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
 .options.cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .option { display: flex; gap: 12px; align-items: center; padding: 9px 14px; cursor: pointer; min-height: 48px; border-bottom: 1px solid var(--line); }
@@ -117,7 +119,7 @@ main > section, main > div > section { margin-bottom: 24px; }
 .segments .btn:hover[aria-pressed=true] { background: var(--text); } .segments .btn:focus-visible { outline-offset: -3px; }
 .scope { margin-bottom: 20px; } .scope select { width: auto; max-width: 100%; }
 .field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 340px); gap: 6px 24px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
-.field label { font-weight: 600; } .field.changed label::after { content: " · alterado"; color: var(--yellow); font-weight: 400; }
+.field label { font-weight: 600; } .field.changed label:lang(pt)::after { content: " · alterado"; } .field.changed label::after { content: " · changed"; color: var(--yellow); font-weight: 400; }
 .field .input { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .field input[type=number] { max-width: 130px; text-align: right; font-variant-numeric: tabular-nums; }
 .split { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; }

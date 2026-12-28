@@ -27,7 +27,7 @@ def make(root):
         "[RACE]\nLAPS=10\nTIME=0\nWAIT_TIME=60\nIS_OPEN=2\n\n[DYNAMIC_TRACK]\nSESSION_START=96\nLAP_GAIN=30\n\n[WEATHER_0]\nGRAPHICS=3_clear_type=16\nBASE_TEMPERATURE_AMBIENT=20\nBASE_TEMPERATURE_ROAD=8\nWIND_BASE_SPEED_MIN=0\nWIND_BASE_SPEED_MAX=5\n")
     put("cfg/plugin_bot_driver_cfg.yml", "AiStrength: 88\nMaxBots: -1\nPersonalities:\n" + "".join(f"  - Name: {n}\n    Share: {s}\n" for n, s in (("Balanced", 40), ("DiveBomber", 20), ("Chill", 20), ("FuelSaver", 20))))
     put("cfg/extra_cfg.yml", "EnableWeatherFx: true\n")
-    put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS[:5]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\nClass: gt3\n")
+    put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS[:5]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\n  - lakeside+gt3-casual\n  - costa-norte+brisa-cup\nClass: gt3\n")
     put("current-preset", "costa-norte+gt3")
     for key, title, country, boxes, ai in TRACKS:
         put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")

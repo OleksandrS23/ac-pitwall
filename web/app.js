@@ -397,7 +397,9 @@ async function racePage(page) {
   await loadGame();
   let track = game.current.track, cls = game.current.class, qt = "", qc = "";
   const tl = h("div", { class: "options", role: "radiogroup", "aria-label": T("Track") }), cl = h("div", { class: "options", role: "radiogroup", "aria-label": T("Class") });
-  const sum = h("div", { class: "savebar always" }), ready = h("div", { class: "chips" });
+  const sum = h("div", { class: "savebar always" }), ready = h("div", { class: "chips" }), kinds = h("div", { class: "groups", role: "group", "aria-label": T("Groups of saved races") });
+  const groupOf = r => game.classes.find(c => c.key === r.split("+")[1])?.group || "Other";
+  let group = game.races.includes(`${track}+${cls}`) ? groupOf(`${track}+${cls}`) : "";
   const find = () => [game.tracks.find(t => t.key === track), game.classes.find(c => c.key === cls)];
   const problem = () => {
     const [t, c] = find();
@@ -412,15 +414,24 @@ async function racePage(page) {
     option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
   const drawC = () => cl.replaceChildren(...game.classes.filter(c => fold(c.title + " " + c.description + " " + c.key).includes(fold(qc))).map(c =>
     option("class", c, c.key === cls, `${plural(c.people, T("slot"), T("slots"))}, ${plural(c.bots, "bot", "bots")}${c.description ? " · " + c.description : ""}`, k => (cls = k))));
-  const drawR = () => ready.replaceChildren(...(game.races.length ? game.races.map(r => {
+  const drawR = () => {
+    const rank = g => (game.groups.indexOf(g) + 1 || 99), count = new Map();
+    for (const r of game.races) count.set(groupOf(r), (count.get(groupOf(r)) || 0) + 1);
+    if (!count.has(group)) group = "";
+    const pick = (g, name, n) => h("button", { type: "button", class: "btn", "aria-pressed": String(g === group), onclick: () => { group = g; drawR(); kinds.querySelector("[aria-pressed=true]").focus(); } }, name, h("small", {}, n));
+    kinds.replaceChildren(...(count.size > 1 ? [pick("", T("All"), game.races.length), ...[...count].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([g, n]) => pick(g, T(g), n))] : []));
+    const shown = game.races.filter(r => !group || groupOf(r) === group).map(r => [r, titleOf(game.classes, r.split("+")[1]), titleOf(game.tracks, r.split("+")[0])])
+      .sort((a, b) => rank(groupOf(a[0])) - rank(groupOf(b[0])) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
+    ready.replaceChildren(...(shown.length ? shown.map(([r]) => {
     const [t, c] = r.split("+");
     return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; drawT(); drawC(); summary(); sum.scrollIntoView({ block: "end" }); }, "chip");
-  }) : [h("p", { class: "muted" }, T("None saved yet. Pick a track and a class and press Save race."))]));
+    }) : [h("p", { class: "muted" }, T("None saved yet. Pick a track and a class and press Save race."))]));
+  };
   function summary() {
     const p = problem(), saved = game.races.includes(`${track}+${cls}`), [t, c] = find();
     const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
     sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes)),
-      h("div", { class: "row" }, button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
+      h("div", { class: "row" }, button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
         button(T("Change now"), async b => {
           const n = (live?.state?.cars || []).filter(x => !x.bot).length;
           if (n && !await ask(T("Change the race now?"), plural(n, T("person has to join the server again."), T("people have to join the server again.")), T("Change now"), true)) return;
@@ -428,7 +439,7 @@ async function racePage(page) {
         }, "main", { disabled: !!p })));
   }
   drawT(); drawC(); drawR(); summary();
-  page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), ready),
+  page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), kinds, ready),
     h("div", { class: "pair" }, h("section", {}, h("h2", {}, T("Track")), filterBox(T("Search tracks"), "ft", q => { qt = q; drawT(); }), tl),
       h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), sum);
   for (const box of [tl, cl]) { const on = box.querySelector("input:checked"); if (on) box.scrollTop = on.closest("label").offsetTop - box.offsetTop - 60; }
@@ -644,7 +655,7 @@ async function classesPage(page) {
   await loadGame();
   const cars = await api("cars"), byKey = new Map(cars.map(c => [c.key, c]));
   const list = h("div", { class: "cards" });
-  const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title), c.description && h("p", { class: "muted" }, c.description),
+  const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title, h("span", { class: "tag" }, T(c.group))), c.description && h("p", { class: "muted" }, c.description),
     h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${T("{0} for people", plural(c.people, T("slot"), T("slots")))} · ${plural(c.bots, "bot", "bots")}`),
     c.missing.length > 0 && h("p", { class: "error" }, T("Missing on the server: {0}", c.missing.join(", "))),
     h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Duplicate"), () => edit({ ...c, key: "", title: T("{0} (copy)", c.title) }, true)),
@@ -654,23 +665,26 @@ async function classesPage(page) {
     let q = "", touched = false;
     const title = h("input", { type: "text", id: "c-t", value: c.title, maxLength: 60 }), desc = h("input", { type: "text", id: "c-d", value: c.description, maxLength: 120 });
     const people = h("input", { type: "number", id: "c-p", min: 1, max: 60, value: c.people }), bots = h("input", { type: "number", id: "c-b", min: 0, max: 60, value: c.bots });
+    const names = [...new Set([...game.groups, ...game.classes.map(x => x.group)])];
+    const kind = h("input", { type: "text", id: "c-g", value: c.ownGroup ? T(c.ownGroup) : "", maxLength: 30, placeholder: c.group && !c.ownGroup ? T("Automatic: {0}", T(c.group)) : T("Automatic, from the name"), list: "c-gl" });
     const count = h("h2"), box = h("div", { class: "options cars" });
     const head = () => (count.textContent = plural(chosen.size, T("car chosen"), T("cars chosen")));
     const drawCars = () => box.replaceChildren(...cars.filter(x => fold(`${x.brand} ${x.name} ${x.key}`).includes(fold(q))).sort((a, b) => chosen.has(b.key) - chosen.has(a.key)).map(x => h("label", { class: "option" },
       h("input", { type: "checkbox", checked: chosen.has(x.key), onchange: e => { e.target.checked ? chosen.add(x.key) : chosen.delete(x.key); touched = true; head(); } }), h("span", {}, h("strong", {}, x.name), h("small", {}, [x.brand, x.power].filter(Boolean).join(" · ") || x.key)))));
     head(); drawCars();
-    for (const i of [title, desc, people, bots]) i.addEventListener("input", () => (touched = true));
+    for (const i of [title, desc, kind, people, bots]) i.addEventListener("input", () => (touched = true));
     dirty = () => touched;
     const back = async force => { if (!force && touched && !await ask(T("Leave without saving?"), "", T("Leave without saving"), true)) return; dirty = () => false; page.replaceChildren(...home); draw(); };
     const slug = () => fold(title.value).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
     page.replaceChildren(h("h1", {}, create ? T("New class") : T("Edit {0}", c.title)),
-      h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-p" }, T("Slots for people")), people, h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots),
+      h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-g" }, T("Group")), h("div", {}, kind, h("datalist", { id: "c-gl" }, names.map(g => h("option", { value: T(g) })))), h("label", { htmlFor: "c-p" }, T("Slots for people")), people, h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots),
         h("p", { class: "hint" }, T("From 1 slot for people and 0 for bots, up to 60 in total. Right now the server stops at {0} in total: you change that in Settings, under Server.", game.slots)),
+        h("p", { class: "hint" }, T("The group is where the saved races of this class show up. Empty: Pitwall picks it from the name.")),
         h("p", { class: "hint" }, T("Slots are shared out among the cars in order. For the damage, aids and fuel of this class, go to Settings."))),
       h("section", {}, count, filterBox(T("Search cars"), "cq", v => { q = v; drawCars(); }), box),
       h("div", { class: "savebar always" }, h("span", {}, T("Your friends need to have these cars installed.")), h("div", { class: "row" }, button(T("Cancel"), () => back()), button(T("Save"), async b => {
         const key = create ? slug() : c.key;
-        if (await act(b, () => api("class", { key, title: title.value, description: desc.value, models: [...chosen], people: people.value, bots: bots.value, create: !!create }))) { await loadGame(); poll(); back(true); }
+        if (await act(b, () => api("class", { key, title: title.value, description: desc.value, group: names.find(g => fold(T(g)) === fold(kind.value.trim())) || kind.value.trim(), models: [...chosen], people: people.value, bots: bots.value, create: !!create }))) { await loadGame(); poll(); back(true); }
       }, "main"))));
     scrollTo(0, 0);
   }

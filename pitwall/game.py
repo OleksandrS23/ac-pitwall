@@ -10,6 +10,24 @@ BOT_FILE = "cfg/plugin_bot_driver_cfg.yml"
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 
 
+# The group of a class, from its name. The first match wins; GROUP in [PRESET] of the class goes before all of this.
+GROUPS = [(name, re.compile(rf"\b(?:{words})\b", re.I)) for name, words in (
+    ("Karts", r"karts?|karting"), ("Drift", r"drift\w*"), ("Rally", r"wrc|rally\w*|rallye|rali\w*"),
+    ("One-make cups", r"cup|trofeo|troféu|taça"), ("GT1", "gt1"), ("GT2", "gt2"), ("GT3", "gt3"), ("GT4", "gt4"), ("GTE", "gte|lmgte"),
+    ("F1", r"f1|formula (?:1|one)"), ("Single-seaters", r"f[2-4]|f3000|formula|indy\w*"),
+    ("Endurance", r"lmp\d?|lmh|lmdh|le mans|group c|grupo c|endurance|prototypes?"),
+    ("Touring cars", r"touring|turismos?|dtm|btcc|wtcc|tcr"),
+    ("Road cars", r"jdm|suvs?|road|street|hyper ?cars?|hipercarros|super ?cars?|supercarros"),
+)]
+OTHER = "Other"
+GROUP_ORDER = ["F1", "Single-seaters", "GT3", "GT2", "GT4", "GT1", "GTE", "Endurance", "One-make cups", "Touring cars", "Rally", "Drift", "Karts", "Road cars", OTHER]
+
+
+def group_of(key, title):
+    text = f"{title} {key}".replace("-", " ").replace("_", " ")
+    return next((name for name, words in GROUPS if words.search(text)), OTHER)
+
+
 def split(preset):
     track, _, cls = (preset or "").partition("+")
     return track, cls
@@ -80,8 +98,9 @@ class Game:
             cars = [s for n, s in ini_read(self.store.read(f"presets/classes/{key}/entry_list.ini")).items() if n.upper().startswith("CAR_")]
             bots = [c for c in cars if c.get("AI", "").lower() in ("fixed", "auto")]
             models = list(dict.fromkeys(c.get("MODEL", "") for c in cars if c.get("MODEL")))
+            title, own = cfg.get("PRESET", {}).get("CLASS_TITLE") or key.upper(), cfg.get("PRESET", {}).get("GROUP", "")
             out.append({
-                "key": key, "title": cfg.get("PRESET", {}).get("CLASS_TITLE") or key.upper(),
+                "key": key, "title": title, "group": own or group_of(key, title), "ownGroup": own,
                 "description": cfg.get("PRESET", {}).get("DESCRIPTION", ""), "people": len(cars) - len(bots), "bots": len(bots),
                 "models": models, "missing": [m for m in models if not (self.root / "content/cars" / m / "data.acd").is_file()],
             })
@@ -184,7 +203,7 @@ class Game:
                     pool.setdefault(car["MODEL"], {}).setdefault(car.get("SKIN", ""), None)
         return {m: [s for s in skins if s] for m, skins in pool.items()}
 
-    def save_class(self, key, title, description, models, people, bots, create):
+    def save_class(self, key, title, description, models, people, bots, create, group=None):
         if not SLUG.fullmatch(key or ""):
             raise BadRequest("The code can only have lowercase letters, numbers and hyphens.")
         exists = key in self._folders("classes")
@@ -194,6 +213,8 @@ class Game:
             raise BadRequest("That class no longer exists.")
         title = schema.check({"label": "Name", "type": "text", "key": "TITLE"}, title)
         description = schema.check({"label": "Description", "type": "text", "key": "DESCRIPTION"}, description or "")
+        if group is not None:
+            group = schema.check({"label": "Group", "type": "text", "key": "GROUP"}, group)
         if not title:
             raise BadRequest("The name is missing.")
         known = {c["key"] for c in self.cars()}
@@ -219,6 +240,8 @@ class Game:
         cfg = self.store.read(base + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n"
         for s, k, v in (("SERVER", "CARS", ";".join(models)), ("PRESET", "CLASS_TITLE", title), ("PRESET", "DESCRIPTION", description or None)):
             cfg = ini_set(cfg, s, k, v)
+        if group is not None:
+            cfg = ini_set(cfg, "PRESET", "GROUP", group or None)
         self.store.write({base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
                          ("New class: " if create else "Class: ") + title)
 

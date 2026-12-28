@@ -17,6 +17,7 @@ from fake_server import Fake  # noqa: E402
 from pitwall import files, guard, schema  # noqa: E402
 from pitwall.app import App, host_ok, make_handler  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
+from pitwall.game import GROUP_ORDER, GROUPS, group_of  # noqa: E402
 
 BASE = """; comment stays
 [SERVER]
@@ -266,6 +267,21 @@ class Web(unittest.TestCase):
         self.assertEqual((self.root / "current-preset").read_text(), "alg+drift")
         self.assertEqual(yaml_read((self.root / "rotation.yml").read_text())["Class"], "drift")
         self.assertIsNone(self.get("live")["state"])
+
+    def test_groups(self):
+        self.assertEqual(sorted(GROUP_ORDER), sorted([name for name, _ in GROUPS] + ["Other"]))
+        for title, want in (("GT3 Night", "GT3"), ("F1 2026", "F1"), ("Kart GX270", "Karts"), ("Drift VDC 1", "Drift"), ("WRC 2024", "Rally"), ("Rally Legends", "Rally"),
+                            ("GT2 Moderno", "GT2"), ("Formula Abarth", "Single-seaters"), ("Grupo C", "Endurance"), ("Porsche GT3 Cup", "One-make cups"), ("Mazda MX-5 Cup", "One-make cups"),
+                            ("Turismos anos 90", "Touring cars"), ("Hipercarros", "Road cars"), ("BMW M", "Other")):
+            self.assertEqual(group_of("x", title), want, title)
+        group = lambda: next(c["group"] for c in self.get("game")["classes"] if c["key"] == "gt")
+        edit = {"key": "gt", "title": "GT3", "description": "", "models": ["a"], "people": 2, "bots": 3, "create": False}
+        self.post("class", **edit, group="My group")
+        self.assertEqual(group(), "My group")
+        self.post("class", **edit)  # without a group in the request it stays
+        self.assertEqual(group(), "My group")
+        self.post("class", **edit, group="")
+        self.assertEqual(group(), "GT3")
 
     def test_saved_races(self):
         self.assertEqual(self.get("game")["races"], ["alg+gt", "est+drift"])

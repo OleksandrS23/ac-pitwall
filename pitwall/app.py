@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import schema
 from .files import BadRequest, Store
-from .game import Game
+from .game import GROUP_ORDER, Game
 from .remote import Guard, Offline, Server
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -187,7 +187,7 @@ class App:
 
     def get_game(self, q):
         track, cls = self.game.current()
-        return {"tracks": self.game.tracks(), "classes": self.game.classes(), "races": self.game.ready_races(),
+        return {"tracks": self.game.tracks(), "classes": self.game.classes(), "races": self.game.ready_races(), "groups": GROUP_ORDER,
                 "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls}}
 
     def get_schema(self, q):
@@ -337,7 +337,7 @@ class App:
 
     def post_class(self, d):
         self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],
-                             d.get("people"), d.get("bots"), bool(d.get("create")))
+                             d.get("people"), d.get("bots"), bool(d.get("create")), None if d.get("group") is None else str(d["group"]))
         if d.get("key") == self.game.current()[1]:
             self.changed()
         return {"message": "Class saved."}
