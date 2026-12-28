@@ -28,6 +28,9 @@ jobs:
           grep -q Pitwall page.html
           curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
           docker run --rm pitwall python -c "import pitwall.guard"
+          docker run -d --name friends --user 999:1000 --read-only --tmpfs /tmp --cap-drop ALL -p 8097:8097 pitwall python -m pitwall.friends
+          for i in $(seq 10); do curl -fsS http://127.0.0.1:8097/api/site -o site.json && break; sleep 1; done
+          grep '"on": false' site.json
 
   image:
     needs: test

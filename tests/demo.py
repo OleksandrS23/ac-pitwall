@@ -1,13 +1,17 @@
-"""The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]"""
+"""The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
+The page for the friends runs on the next port."""
 import struct
 import sys
 import tempfile
+import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from fake_server import Fake  # noqa: E402
+from pitwall import friends  # noqa: E402
 from pitwall.app import App, make_handler  # noqa: E402
+from pitwall.feed import make_feed  # noqa: E402
 
 TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "Lakeside Park", "Canada", 30, True), ("old-harbour", "Old Harbour Street Circuit", "Malta", 18, True),
           ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
@@ -45,11 +49,24 @@ def make(root):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8095
     with tempfile.TemporaryDirectory() as tmp:
-        data = Path(tmp) / "data"
+        data, share = Path(tmp) / "data", Path(tmp) / "share"
         make(data)
+        share.mkdir()
+        for name, size in (("Lakeside Park 1.2.zip", 640), ("Vento GT3 pack.rar", 85), ("Karthalle Sued.7z", 210)):
+            with open(share / name, "wb") as f:
+                f.truncate(size * 1_000_000)
         url = Fake(data, "demo-admin").serve()[1]
-        print(f"http://127.0.0.1:{port} (create any password)")
+        app = App(data, tmp, url, url, share, True)
+        app.friends.save({"on": True, "downloads": True, "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
+        for item in app.friends.items():
+            app.friends.edit(item["id"], show=True)
+        app.friends.add("Old Harbour Street Circuit", url="https://example.com/old-harbour")
+        feed = ThreadingHTTPServer(("127.0.0.1", 0), make_feed(app))
+        site = friends.Limited(("127.0.0.1", port + 1), friends.make_handler(friends.Site(f"http://127.0.0.1:{feed.server_port}", share)))
+        for s in (feed, site):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)
         try:
-            ThreadingHTTPServer(("127.0.0.1", port), make_handler(App(data, tmp, url, url))).serve_forever()
+            ThreadingHTTPServer(("127.0.0.1", port), make_handler(app)).serve_forever()
         except KeyboardInterrupt:
             pass

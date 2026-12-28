@@ -91,4 +91,6 @@ No Content Manager: **Drive → Online**, junta `<endereço>:8081` e entra com a
 
 **Mods:** larga o ficheiro do carro ou da pista, tal como veio do site, na página **Mods**. Quem jogar instala-o também no próprio jogo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.
 
+**Uma página para os amigos**, para verem a corrida e sacarem os mods em qualquer browser: [como se liga](pagina-dos-amigos.md).
+
 **Atualizar:** a Pitwall vai buscar a imagem mais recente sempre que a app é atualizada ou guardada outra vez. O servidor do jogo fica na versão com que a Pitwall foi testada.

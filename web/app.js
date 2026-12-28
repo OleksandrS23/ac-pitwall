@@ -1,5 +1,6 @@
 import { TrackMap } from "/map.js";
 import pt from "/pt.js";
+import { h, lap, clock, plural } from "/ui.js";
 
 // ---------------------------------------------------------------- language
 
@@ -34,20 +35,6 @@ const langPicker = () => h("select", { class: "lang", "aria-label": "Language / 
 // ---------------------------------------------------------------- small helpers
 
 const $ = s => document.querySelector(s);
-
-/** Build an element. Text is always set as text, never as HTML. */
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k in el && !["list", "form", "min", "max", "step", "type"].includes(k)) el[k] = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  el.append(...kids.flat(Infinity).filter(x => x != null && x !== false).map(x => x instanceof Node ? x : String(x)));
-  return el;
-}
 
 class ApiError extends Error {}
 
@@ -105,10 +92,6 @@ function ask(title, text, yes, danger) {
   });
 }
 
-const lap = s => s == null ? "–" : `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, "0")}`;
-const clock = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
 // ---------------------------------------------------------------- state
 
 let view = null;          // the page shown: { leave(), live(data) }
@@ -119,7 +102,7 @@ let timer = 0, polling = false, dirty = () => false;
 
 const PAGES = [
   ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
-  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["advanced", T("Advanced"), advancedPage],
+  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["friends", T("Friends"), friendsPage], ["advanced", T("Advanced"), advancedPage],
 ];
 
 const titleOf = (list, key) => list?.find(x => x.key === key)?.title || key || "?";
@@ -793,7 +776,7 @@ async function modsPage(page) {
     sendMod(list[0], tell);
   };
 
-  let bar, count, canShare = false;
+  let bar, count, can = {};
   function progress() {
     if (!bar?.isConnected) {
       bar = h("progress", { max: 1, "aria-label": T("Sending") }); count = h("span", { class: "num muted" });
@@ -814,10 +797,14 @@ async function modsPage(page) {
 
   function report(job) {
     const picks = new Map(job.items.filter(x => x.pick).map(x => [x.key, true])), names = {};
-    const share = h("input", { type: "checkbox", checked: true, id: "m-share" });
+    const offers = [can.share && ["file", T("The file, to download from there")], ["link", T("Only a link to the site of the author")], ["", T("Nothing")]].filter(Boolean);
+    const url = h("input", { type: "url", id: "m-url", placeholder: "https://", maxLength: 500, "aria-label": T("Link of the author") });
+    let offer = offers[0][0] === "file" ? "file" : "";
+    const radios = offers.map(([v, label]) => h("label", { class: "row keep" }, h("input", { type: "radio", name: "offer", value: v, checked: v === offer, onchange: () => { offer = v; url.hidden = v !== "link"; } }), label));
+    url.hidden = true;
     const install = button(T("Install on the server"), async b => {
       const chosen = job.items.filter(x => picks.get(x.key)).map(x => ({ key: x.key, layouts: Object.fromEntries((names[x.key] || []).filter(n => n.on.checked).map(n => [n.config, n.title.value])) }));
-      if (await act(b, () => api("mod-install", { id: job.id, picks: chosen, share: canShare && share.checked }))) {
+      if (await act(b, () => api("mod-install", { id: job.id, picks: chosen, offer: can.friends ? offer : "", url: url.value }))) {
         await loadGame(); poll(); refresh();
         const cars = job.items.some(x => x.kind === "car" && picks.get(x.key));
         if (cars && await ask(T("Car installed"), T("To race with it, put it in a class. Everybody who plays also needs the mod on their own PC."), T("Go to the classes"))) location.hash = "#classes";
@@ -839,13 +826,14 @@ async function modsPage(page) {
     top.replaceChildren(h("section", { class: job.items.length > 1 ? "" : "one" }, h("h2", {}, job.name), h("div", { class: "cards mods" }, cards),
       job.programs.length > 0 && h("p", { class: "warn" }, T("It brings programs: {0}. Pitwall does not copy them. Do not open them on your PC unless you trust who made them.", job.programs.join(", "))),
       h("p", { class: "hint" }, T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
-      good && canShare && h("label", { class: "row keep" }, share, T("Keep the whole file for the players to download")),
+      good && can.friends && h("fieldset", { class: "offer" }, h("legend", {}, T("What your friends see on their page")), radios, url,
+        can.share && h("p", { class: "hint" }, T("Some authors do not allow their files to be shared again. For those, use the link."))),
       h("div", { class: "row end" }, button(good ? T("Cancel") : T("Try another file"), async b => { await act(b, () => api("mod-discard", { id: job.id })); refresh(); }), good && install)));
     update();
   }
 
-  function draw({ job, done, share }) {
-    canShare = share;
+  function draw({ job, done, share, friends }) {
+    can = { share, friends };
     if (sending) progress();
     else if (!job || job.state === "sending") top.replaceChildren(picker());
     else if (job.state === "reading") top.replaceChildren(h("section", { class: "panel" }, h("h2", {}, job.name), h("progress", { "aria-label": T("Looking inside") }), h("p", { class: "muted" }, T("Looking inside and counting the pit boxes. A large track can take a few minutes."))));
@@ -867,6 +855,49 @@ async function modsPage(page) {
 }
 
 // ---------------------------------------------------------------- advanced
+
+// ---------------------------------------------------------------- friends
+
+async function friendsPage(page) {
+  const d = await api("friends"), GUIDE = "https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/" + (lang === "pt" ? "pagina-dos-amigos.md" : "friends.md");
+  const guide = text => h("a", { href: GUIDE, target: "_blank", rel: "noopener noreferrer" }, text);
+  const intro = [h("h1", {}, T("Friends")), h("p", { class: "lead" }, T("A separate page where your friends see the race live and download the mods. Nothing on it can change the server."))];
+  if (!d.active) return void page.replaceChildren(...intro, h("section", { class: "panel" }, h("p", {}, T("It is an extra that has to be added to docker-compose.yml first.")), guide(T("How to set it up"))));
+
+  const box = (id, on) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: on });
+  const on = box("f-on", d.on), all = box("f-all", d.all), files = box("f-files", d.downloads);
+  const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
+  const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
+  const values = () => ({ on: on.checked, all: all.checked, downloads: files.checked, title: title.value, code: code.value, note: note.value });
+  const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
+  const again = () => { dirty = () => false; friendsPage(page); };
+  const field = (input, label, help, wide) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : wide ? " long" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), help && h("small", {}, help)), h("div", { class: "input" }, input));
+
+  const rows = d.items.map(x => {
+    const show = box("s" + x.id, x.show);
+    show.setAttribute("aria-label", T("Show {0} to your friends", x.name));
+    show.addEventListener("change", async () => { if (!await act(show, () => api("friends-item", { id: x.id, show: show.checked }))) show.checked = !show.checked; });
+    const name = h("input", { type: "text", value: x.name, maxLength: 120, "aria-label": T("Name"), onchange: () => act(null, () => api("friends-item", { id: x.id, name: name.value })) });
+    return h("li", {}, show, h("div", {}, name, h("small", {}, x.url || `${x.file} · ${mb(x.size)}`)),
+      x.url && button(T("Remove"), async b => { if (await act(b, () => api("friends-item", { id: x.id, remove: true }))) again(); }, "quiet"));
+  });
+  const ln = h("input", { type: "text", id: "l-n", required: true, maxLength: 120 }), lu = h("input", { type: "url", id: "l-u", required: true, maxLength: 500, placeholder: "https://" });
+  page.replaceChildren(...intro,
+    h("section", { class: "panel" }, h("h2", {}, T("The page")),
+      field(on, T("Turned on"), T("While it is off, whoever opens it only sees that it is closed.")),
+      field(title, T("Name of the page")),
+      field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
+      field(files, T("Downloads"), T("They always need the code below.")),
+      field(code, T("Code for your friends"), T("If you leave it empty, Pitwall makes one up. A new code locks out whoever only has the old one.")),
+      field(all, T("Ask for the code to see the race too"), T("Without this, anybody with the address sees the race and the names of the drivers.")),
+      h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
+    h("section", { class: "panel" }, h("h2", {}, T("Downloads")),
+      h("p", { class: "hint" }, d.folder ? T("Every mod you install on the Mods page can show up here by itself. Files you put in the folder yourself start hidden.") : T("There is no folder for the files, so only links work."), " ", guide(T("How it works"))),
+      d.folder && !d.writable && h("p", { class: "warn" }, T("Pitwall cannot write in the folder of the downloads, so new mods are not kept there. Check who owns it.")),
+      rows.length > 0 && h("ul", { class: "offers" }, rows),
+      h("form", { class: "addlink", onsubmit: async e => { e.preventDefault(); if (await act(e.submitter, () => api("friends-link", { name: ln.value, url: lu.value }))) again(); } },
+        h("label", { htmlFor: "l-n" }, T("Name")), ln, h("label", { htmlFor: "l-u" }, T("Link of the author")), lu, h("button", { class: "btn", type: "submit" }, T("Add link")))));
+}
 
 async function advancedPage(page) {
   const [history, files] = await Promise.all([api("history"), api("files")]);

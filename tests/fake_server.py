@@ -10,7 +10,7 @@ from threading import Thread
 class Fake:
     def __init__(self, data, password="teste-admin"):
         self.data, self.password = data, password
-        self.running, self.calls, self.tracks, self.t0 = True, [], None, time.time()
+        self.running, self.calls, self.asked, self.tracks, self.t0 = True, [], [], None, time.time()
 
     def pos(self, s):
         a = s * 2 * math.pi
@@ -52,6 +52,7 @@ class Fake:
         return {"rotation": {"active": True, "current": track, "runningClass": cls, "tracks": tracks}}
 
     def answer(self, method, path, body, headers):
+        self.asked.append(path)
         if path in ("/status", "/start", "/stop", "/restart", "/logs"):  # the guard
             if method == "POST":
                 self.calls.append(path)

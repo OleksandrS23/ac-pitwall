@@ -91,4 +91,6 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 
 **Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.
 
+**A page for your friends**, to watch the race and download the mods from any browser: [how to set it up](friends.md).
+
 **Update:** Pitwall gets the newest image every time the app is updated or saved again. The game server stays on the version Pitwall was tested with.

@@ -27,6 +27,7 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 - **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
 - **Classes and tracks:** build groups of cars, and add the tracks it finds in the server's folder.
 - **Mods:** drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, and the last 5 can be undone.
+- **Friends' page (optional):** a separate page, for any browser, where your friends watch the race and download the mods they are missing. They cannot change anything. [How to set it up](docs/friends.md) ([em português](docs/pagina-dos-amigos.md)).
 - **Undo:** every change keeps a copy of the files from before.
 - **English and Portuguese.**
 
@@ -54,7 +55,7 @@ With AssettoServer-AI-Race already running in Docker:
 
 ## Safety
 
-- It is meant for a private network. **Do not publish the port on the internet.**
+- It is meant for a private network. **Do not publish its port on the internet.** Only the [friends' page](docs/friends.md) is made for that: it runs in a container of its own that knows no password and can change nothing.
 - The page has **no access to Docker**. A second container (`pitwall-guard`) does, without any port, and it only knows how to look at, start, stop and restart one container.
 - Only configuration files can be opened, never anything outside the server's data folder.
 - From a mod, only the data files the server needs are copied. Programs that come with it are never copied nor run.
@@ -65,11 +66,11 @@ With AssettoServer-AI-Race already running in Docker:
 Python's standard library and plain JavaScript, nothing to install or build.
 
 ```
-python3 tests/demo.py                    # the page with a pretend server
+python3 tests/demo.py                    # both pages with a pretend server
 python3 -m unittest discover -s tests    # the tests
 ```
 
-**Languages:** the texts in the code are English. `web/pt.js` has the Portuguese ones, with the English text as key. For another language, copy that file, import it in `web/app.js` and add it to `LANGS`. A test checks that no text is missing.
+**Languages:** the texts in the code are English. `web/pt.js` and `web/friends-pt.js` have the Portuguese ones, with the English text as key. For another language, copy those files, import them in `web/app.js` and `web/friends.js` and add it to `LANGS`. A test checks that no text is missing.
 
 ## Licence and credits
 

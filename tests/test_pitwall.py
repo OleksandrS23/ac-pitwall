@@ -15,8 +15,9 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from fake_server import Fake  # noqa: E402
-from pitwall import files, guard, schema  # noqa: E402
+from pitwall import files, friends, guard, schema  # noqa: E402
 from pitwall.app import App, host_ok, make_handler  # noqa: E402
+from pitwall.feed import make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
 from pitwall.game import GROUP_ORDER, GROUPS, group_of  # noqa: E402
 
@@ -418,7 +419,7 @@ class Web(Page):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "game", "files", "mods", "remote", "schema"):
+        for name in ("app", "game", "feed", "files", "mods", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))
@@ -431,6 +432,13 @@ class Web(Page):
         self.assertEqual(sorted(t for t in used - set(pt) - same), [])
         for en, other in pt.items():
             self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", other)), en)
+
+    def test_the_friends_page_is_translated(self):
+        web = Path(__file__).parent.parent / "web"
+        pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
+        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / "friends.js").read_text(encoding="utf-8")))
+        used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
+        self.assertEqual(sorted(used - set(pt)), [])
 
     def test_every_default_is_allowed(self):
         for f in schema.SERVER_FIELDS.values():
@@ -624,14 +632,154 @@ class ModsPage(Page):
         self.cookie = keep
         self.assertEqual(self.raw("outro", 0, b"x")[0], 400)
 
-    def test_the_whole_file_is_kept_for_the_players(self):
+    def shared(self):
         share = Path(self.tmp.name) / "share"
         share.mkdir()
-        self.app.mods.share = share
-        data = zipped(CAR)
-        job = self.send("Carro & Novo.zip", data)
-        self.assertEqual(self.post("mod-install", id=job["id"], share=True, picks=[{"key": 0}])[0], 200)
+        self.app.friends.folder, self.app.friends.active = share, True
+        return share
+
+    def test_the_friends_get_what_was_chosen(self):
+        share, data = self.shared(), zipped(CAR)
+        pick = {"picks": [{"key": 0}]}
+        self.assertEqual(self.post("mod-install", id=self.send("Carro & Novo.zip", data)["id"], offer="file", **pick)[0], 200)
         self.assertEqual([(p.name, p.read_bytes() == data) for p in share.iterdir()], [("Carro _ Novo.zip", True)])
+        item, = self.get("friends")["items"]
+        self.assertEqual((item["file"], item["size"], item["show"]), ("Carro _ Novo.zip", len(data), True))
+        self.assertEqual(self.post("mod-undo", id=self.get("mods")["done"][0]["id"])[0], 200)
+        self.assertFalse(self.get("friends")["items"][0]["show"])  # it left the server, so nobody needs it
+
+        job = self.send("outro.zip", data)
+        self.assertEqual(self.post("mod-install", id=job["id"], offer="link", url="javascript:alert(1)", **pick)[0], 400)
+        self.assertEqual(self.post("mod-install", id=job["id"], offer="link", url="https://example.com/car", **pick)[0], 200)
+        self.assertEqual([x.get("url") for x in self.get("friends")["items"]], ["https://example.com/car", None])
+        self.assertEqual(self.post("mod-install", id=self.send("nada.zip", data)["id"], **pick)[0], 200)
+        self.assertEqual((len(self.get("friends")["items"]), len(list(share.iterdir()))), (2, 1))
+
+
+class FriendsPage(Page):
+    def setUp(self):
+        super().setUp()
+        self.share = Path(self.tmp.name) / "share"
+        self.share.mkdir()
+        (self.share / "Serra do Vento.zip").write_bytes(bytes(range(256)) * 40)
+        (self.share / "segredo.zip").write_bytes(b"x")
+        self.app.friends.folder, self.app.friends.active = self.share, True
+        self.feed = ThreadingHTTPServer(("127.0.0.1", 0), make_feed(self.app))
+        self.site = friends.Site(f"http://127.0.0.1:{self.feed.server_port}", self.share, downloads=1)
+        self.out = friends.Limited(("127.0.0.1", 0), friends.make_handler(self.site))
+        for s in (self.feed, self.out):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.pass_ = ""
+
+    def tearDown(self):
+        for s in (self.out, self.feed):
+            s.shutdown()
+            s.server_close()
+        super().tearDown()
+
+    def turn_on(self, **more):
+        self.assertEqual(self.post("friends", **{"on": True, "downloads": True, "title": "Liga", "note": "Domingo", "code": "corrida7", "all": False, **more})[0], 200)
+        self.assertEqual(self.post("friends-item", id="f:Serra do Vento.zip", show=True)[0], 200)
+        self.site.kept.clear()
+
+    def visit(self, path, body=None, method=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.out.server_port, timeout=10)
+        c.request(method or ("GET" if body is None else "POST"), path, body, {"Cookie": self.pass_, "X-Pitwall": "1", **headers})
+        r = c.getresponse()
+        raw = r.read()
+        self.heads = dict(r.getheaders())
+        c.close()
+        return r.status, raw
+
+    def enter(self, code="corrida7", ip="203.0.113.5"):
+        r = self.visit("/api/code", json.dumps({"code": code}), **{"X-Real-IP": ip})
+        if r[0] == 200:
+            self.pass_ = self.heads["Set-Cookie"].split(";")[0]
+        return r[0]
+
+    def test_off_until_it_is_turned_on(self):
+        self.assertEqual(json.loads(self.visit("/api/site")[1])["on"], False)
+        for path in ("/api/live", "/api/cars", "/api/map", "/files/Serra%20do%20Vento.zip"):
+            self.assertEqual(self.visit(path)[0], 403, path)
+        self.assertEqual(self.enter(), 403)
+        self.assertEqual(self.visit("/")[0], 200)
+
+    def test_nothing_private_comes_out(self):
+        self.turn_on()
+        everything = b"".join(self.visit(p)[1] for p in ("/", "/api/site", "/api/live", "/api/cars", "/api/map"))
+        self.assertEqual(json.loads(self.visit("/api/live")[1])["cars"][0]["name"], "Ana Duarte")
+        for secret in ("teste-admin", "corrida7", self.app.friends.load()["secret"], "PASSWORD", "ping", "strength", "segredo", "Serra do Vento"):
+            self.assertNotIn(secret.encode(), everything, secret)
+        for path in ("/api/session", "/api/settings", "/api/friends", "/config", "/index.html", "/app.js", "/../pitwall/app.py", "/files/", "/%2e%2e/etc/passwd"):
+            self.assertIn(self.visit(path)[0], (403, 404), path)
+        for path in ("/api/power", "/api/live", "/api/login", "/"):
+            self.assertEqual(self.visit(path, "{}")[0], 404, path)
+        self.assertEqual(self.visit("/", method="PUT", body="x")[0], 501)
+
+    def test_the_server_is_off(self):
+        self.turn_on()
+        self.fake.running, before = False, len(self.fake.asked)
+        d = json.loads(self.visit("/api/live")[1])
+        self.assertEqual((d["running"], "cars" in d, self.visit("/api/cars")[1]), (False, False, b"[]"))
+        self.assertNotIn("/api/admin/state", self.fake.asked[before:])
+
+    def test_the_code(self):
+        self.turn_on()
+        self.assertEqual(self.enter("errado"), 400)
+        self.assertEqual(self.visit("/files/Serra%20do%20Vento.zip")[0], 403)
+        self.assertEqual(self.enter(), 200)
+        self.assertIn("HttpOnly", self.heads["Set-Cookie"])
+        self.assertEqual([x["file"] for x in json.loads(self.visit("/api/site")[1])["items"]], ["Serra do Vento.zip"])
+        self.assertEqual(self.visit("/files/segredo.zip")[0], 403)  # it is in the folder, but hidden
+        self.assertEqual(self.visit("/files/..%2fdata%2fcfg%2fserver_cfg.ini")[0], 403)
+        self.turn_on(code="outro-codigo")
+        self.assertEqual(self.visit("/files/Serra%20do%20Vento.zip")[0], 403)
+        for _ in range(friends.TRIES):
+            self.assertEqual(self.enter("errado", "203.0.113.9"), 400)
+        self.assertEqual(self.enter("outro-codigo", "203.0.113.9"), 429)
+        self.assertEqual(self.enter("outro-codigo", "203.0.113.10"), 200)
+
+    def test_the_code_for_everything(self):
+        self.turn_on(all=True)
+        d = json.loads(self.visit("/api/site")[1])
+        self.assertEqual((d["shut"], d["note"], d["count"]), (True, "", 0))
+        self.assertEqual(self.visit("/api/live")[0], 403)
+        self.enter()
+        self.assertEqual(self.visit("/api/live")[0], 200)
+
+    def test_downloads_can_be_resumed(self):
+        self.turn_on()
+        self.enter()
+        whole, path = (self.share / "Serra do Vento.zip").read_bytes(), "/files/Serra%20do%20Vento.zip"
+        self.assertEqual(self.visit(path), (200, whole))
+        tag = self.heads["ETag"]
+        for want, part in (("bytes=100-199", whole[100:200]), ("bytes=10000-", whole[10000:]), ("bytes=-5", whole[-5:])):
+            self.assertEqual(self.visit(path, Range=want, **{"If-Range": tag}), (206, part), want)
+        self.assertEqual(self.visit(path, Range="bytes=5-9", **{"If-Range": '"old"'})[0], 200)
+        self.assertEqual(self.visit(path, Range="bytes=99999-")[0], 416)
+        self.assertEqual(self.visit(path, method="HEAD"), (200, b""))
+        self.site.slots.acquire()
+        self.assertEqual(self.visit(path)[0], 503)
+        self.site.slots.release()
+
+    def test_the_settings(self):
+        self.assertEqual(self.post("friends", on=True, downloads=True)[0], 200)
+        self.assertEqual(len(self.get("friends")["code"]), 8)  # made up, because downloads need one
+        self.assertEqual(self.post("friends", on=True, code="abc")[0], 400)
+        self.assertEqual(self.post("friends-link", name="Pista", url="ftp://x/y")[0], 400)
+        self.assertEqual(self.post("friends-link", name="Pista", url="https://example.com/p")[0], 200)
+        link = next(x for x in self.get("friends")["items"] if x.get("url"))
+        self.assertEqual(self.post("friends-item", id=link["id"], name="Outra")[0], 200)
+        self.assertEqual(self.post("friends-item", id=link["id"], remove=True)[0], 200)
+        self.assertEqual(self.post("friends-item", id="f:segredo.zip", remove=True)[0], 400)
+        self.assertEqual(self.post("friends-item", id="f:nada.zip", show=True)[0], 400)
+        self.assertEqual(sorted(x["file"] for x in self.get("friends")["items"]), ["Serra do Vento.zip", "segredo.zip"])
+        self.assertEqual(os.stat(self.app.friends.file).st_mode & 0o77, 0)
+
+    def test_without_pitwall_it_says_so(self):
+        self.site.feed = "http://127.0.0.1:1"
+        d = json.loads(self.visit("/api/site")[1])
+        self.assertEqual((d["on"], d["lost"]), (False, True))
 
 
 class GuardOnly(unittest.TestCase):

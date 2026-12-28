@@ -188,10 +188,9 @@ def line_state(p):
 
 
 class Mods:
-    def __init__(self, game, on_change=lambda: None, share=None):
-        """share: a folder where the whole files are kept for the players to download. Without it they are thrown away."""
-        self.game, self.on_change = game, on_change
-        self.share = Path(share) if share and Path(share).is_dir() and os.access(share, os.W_OK) else None
+    def __init__(self, game, on_change=lambda: None, friends=None):
+        """friends: where the whole files go for the friends to download (feed.py). Without it they are thrown away."""
+        self.game, self.on_change, self.friends = game, on_change, friends
         self.base = game.root / ".pitwall-mods"
         self.old = self.base / "undo"
         self.lock = threading.RLock()
@@ -199,6 +198,10 @@ class Mods:
         self._sweep()
 
     # ------------------------------------------------------------ receiving
+
+    @property
+    def can_keep(self):
+        return bool(self.friends and self.friends.writable)
 
     @property
     def _work(self):
@@ -274,7 +277,8 @@ class Mods:
             if self.job and self.job["state"] != "reading" and time.time() - self.job["at"] > STALE:
                 self._sweep()
                 self.job = None
-            return {"job": None if not self.job else {k: v for k, v in self.job.items() if k != "at"}, "done": self.history(), "share": bool(self.share)}
+            return {"job": None if not self.job else {k: v for k, v in self.job.items() if k != "at"}, "done": self.history(),
+                    "friends": bool(self.friends and self.friends.active), "share": self.can_keep}
 
     # ------------------------------------------------------------ the report
 
@@ -288,7 +292,7 @@ class Mods:
             print("mod:", type(e).__name__, e, flush=True)
             result = {"state": "failed", "error": "The file is damaged or incomplete. Download it again."}
         with self.lock:
-            if result["state"] == "failed" or not self.share:
+            if result["state"] == "failed" or not self.can_keep:
                 (self._work / "file").unlink(missing_ok=True)
             job.update(result, at=time.time())
 
@@ -420,20 +424,24 @@ class Mods:
     # ------------------------------------------------------------ installing
 
     def _keep_file(self, name):
-        """Copy the file as it came to the players' folder. It is another disk or mount, so it is a real copy, made aside and renamed at the end."""
+        """Copy the file as it came to the friends' folder. Returns its name there. It is another disk or mount, so it is a real copy, made aside and renamed at the end."""
         name = re.sub(r"[^\w .()\-]", "_", name).strip(". ") or "mod"
-        part = self.share / f".{name}.part"
+        folder = self.friends.folder
+        part = folder / f".{name}.part"
         try:
             shutil.copyfile(self._work / "file", part)
-            os.replace(part, self.share / name)
-            return True
+            os.replace(part, folder / name)
+            return name
         except OSError as e:
             part.unlink(missing_ok=True)
-            print("mod: could not keep the file for the players:", e, flush=True)
-            return False
+            print("mod: could not keep the file for the friends:", e, flush=True)
+            return ""
 
-    def install(self, ident, picks, share=False):
-        """Returns False when it was installed but the file could not be kept for the players."""
+    def install(self, ident, picks, offer="", url=""):
+        """offer: what the friends get to see, "file", "link" (with the url of the author) or nothing.
+        Returns False when it was installed but the file could not be kept for them."""
+        if offer == "link":
+            url = self.friends.link(url)
         with self.lock:
             job = self._mine(ident, "ready")
             items = {x["key"]: x for x in job["items"]}
@@ -483,7 +491,15 @@ class Mods:
                         pass  # it stays under "Found on the server, not added yet"
             for old in sorted(self.old.iterdir())[:-KEEP]:
                 shutil.rmtree(old, ignore_errors=True)
-            kept = self._keep_file(job["name"]) if share and self.share else True
+            kept, mods = True, [(x["kind"], x["folder"]) for x, _ in chosen]
+            title = ", ".join(x["name"] for x, _ in chosen) if len(chosen) < 4 else job["name"].rsplit(".", 1)[0]
+            if offer == "link":
+                self.friends.add(title, url=url, mods=mods)
+            elif offer == "file" and self.can_keep:
+                file = self._keep_file(job["name"])
+                if file:
+                    self.friends.add(title, file=file, mods=mods)
+                kept = bool(file)
             self._sweep()
             self.job = None
             track, cls = self.game.current()
@@ -542,4 +558,6 @@ class Mods:
                     os.rename(saved / rel, dest)
             shutil.rmtree(gone, ignore_errors=True)
             shutil.rmtree(saved, ignore_errors=True)
+            if self.friends and fresh:
+                self.friends.hide([(x["kind"], x["folder"]) for x in fresh])
             self.on_change()

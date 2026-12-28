@@ -15,14 +15,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import schema
+from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import GROUP_ORDER, Game
 from .mods import MAX_PART, Mods
 from .remote import Guard, Offline, Server
+from .web import Replies, save_private
 
-WEB = Path(__file__).resolve().parent.parent / "web"
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json"}
 SESSION_DAYS = 30
 SETUP_MINUTES = 60
 
@@ -47,14 +46,6 @@ class Auth:
         except (OSError, ValueError):
             return {}
 
-    @staticmethod
-    def _save(p, data):
-        tmp = p.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.replace(tmp, p)
-
     @property
     def configured(self):
         return self.file.is_file()
@@ -71,7 +62,7 @@ class Auth:
         if not isinstance(password, str) or not 1 <= len(password) <= 200:
             raise BadRequest("Type a password, up to 200 characters.")
         salt = secrets.token_hex(16)
-        self._save(self.file, {"salt": salt, "hash": self._hash(password, salt)})
+        save_private(self.file, {"salt": salt, "hash": self._hash(password, salt)})
         self.sessions = {}
 
     def setup(self, password):
@@ -112,7 +103,7 @@ class Auth:
         now = time.time()
         self.sessions = {k: v for k, v in self.sessions.items() if v > now}
         self.sessions[hashlib.sha256(token.encode()).hexdigest()] = now + SESSION_DAYS * 86400
-        self._save(self.sessions_file, self.sessions)
+        save_private(self.sessions_file, self.sessions)
         return token
 
     def valid(self, token):
@@ -121,11 +112,11 @@ class Auth:
     def logout(self, token):
         with self.lock:
             if self.sessions.pop(hashlib.sha256((token or "").encode()).hexdigest(), None):
-                self._save(self.sessions_file, self.sessions)
+                save_private(self.sessions_file, self.sessions)
 
 
 class App:
-    def __init__(self, data, state, ac_url, guard_url, share=None):
+    def __init__(self, data, state, ac_url, guard_url, share=None, friends=False):
         self.store = Store(data, Path(state) / "backups")
         self.game = Game(self.store)
         self.auth = Auth(state)
@@ -134,7 +125,8 @@ class App:
         self.dirty_file = Path(state) / "changed-at"
         self.safety_file = Path(state) / "safety-car"
         self.lock = threading.RLock()
-        self.mods = Mods(self.game, self.changed, share)
+        self.friends = Friends(Path(state), Path(share) if share else None, friends)
+        self.mods = Mods(self.game, self.changed, self.friends)
 
     # ------------------------------------------------------------ helpers
 
@@ -377,12 +369,32 @@ class App:
         return {"ok": True}
 
     def post_mod_install(self, d):
-        kept = self.mods.install(str(d.get("id", "")), d.get("picks"), bool(d.get("share")))
-        return {"message": "Installed on the server." if kept else "Installed on the server, but the file could not be kept for the players. Check the space and the owner of that folder."}
+        kept = self.mods.install(str(d.get("id", "")), d.get("picks"), str(d.get("offer") or ""), d.get("url"))
+        return {"message": "Installed on the server." if kept else "Installed on the server, but the file could not be kept for your friends. Check the space and the owner of that folder."}
 
     def post_mod_undo(self, d):
         self.mods.undo(str(d.get("id", "")))
         return {"message": "Undone. The server's folder is as it was before."}
+
+    # ------------------------------------------------------------ the friends' page
+
+    def get_friends(self, q):
+        return self.friends.state()
+
+    def post_friends(self, d):
+        self.friends.save(d)
+        return {"message": "Saved. Your friends see it in a few seconds."}
+
+    def post_friends_code(self, d):
+        return {"code": new_code()}
+
+    def post_friends_link(self, d):
+        self.friends.add(d.get("name") or "", url=self.friends.link(d.get("url")))
+        return {"message": "Link added."}
+
+    def post_friends_item(self, d):
+        self.friends.edit(str(d.get("id", "")), d.get("name"), d.get("show"), bool(d.get("remove")))
+        return {"message": "Link removed." if d.get("remove") else "Saved. Your friends see it in a few seconds."}
 
     def post_file(self, d):
         rel, text = str(d.get("path", "")), d.get("text")
@@ -417,7 +429,7 @@ def host_ok(host):
 
 
 def make_handler(app):
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(Replies, BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version, sys_version = "pitwall", ""
         timeout = 30
@@ -428,20 +440,6 @@ def make_handler(app):
             except CookieError:
                 return ""
             return c.value if c else ""
-
-        def reply(self, code, body, kind="application/json", extra=()):
-            if not isinstance(body, bytes):
-                body = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace")
-            self.send_response(code)
-            for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff"),
-                         ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
-                         ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
-                                                     "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
-                         ("Cache-Control", "max-age=604800" if kind == "font/woff2" else "private, max-age=86400" if kind == "image/jpeg" else "no-cache"), *extra):
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
 
         def cookie(self, token):
             age = SESSION_DAYS * 86400 if token else 0
@@ -475,11 +473,7 @@ def make_handler(app):
         def _get(self):
             url = urllib.parse.urlsplit(self.path)
             if not url.path.startswith("/api/"):
-                name = "index.html" if url.path == "/" else url.path.lstrip("/")
-                p = (WEB / name).resolve()
-                if WEB not in p.parents or not p.is_file() or p.suffix not in TYPES:
-                    return self.reply(404, {"error": "Not found."})
-                return self.reply(200, p.read_bytes(), TYPES[p.suffix])
+                return self.page("index.html" if url.path == "/" else url.path.lstrip("/"))
             if url.path == "/api/session":
                 return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open})
             if not app.auth.valid(self.token()):
@@ -551,9 +545,11 @@ def make_handler(app):
 
 def main():
     data, state = os.environ.get("AC_DATA", "/data"), os.environ.get("PITWALL_STATE", "/state")
-    port = int(os.environ.get("PORT", "8095"))
+    port, feed = int(os.environ.get("PORT", "8095")), os.environ.get("FEED_PORT", "")
     Path(state).mkdir(parents=True, exist_ok=True)
-    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"))
+    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"), bool(feed))
+    if feed:  # only what the friends may see, for their container: this port is never published
+        threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(feed)), make_feed(app)).serve_forever, daemon=True).start()
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 

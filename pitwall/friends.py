@@ -1,0 +1,216 @@
+"""The page for your friends: the race live and the mods to download. Only to look at, nothing here can change the server.
+
+Run it in a container of its own: python -m pitwall.friends. It knows no password of the game and has none of its files, only
+the folder with the downloads, read only. What it shows comes from the feed of Pitwall (feed.py). See docs/friends.md.
+"""
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .remote import Offline, _call
+from .web import SAFE, Replies
+
+PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
+         "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
+KEEP = {"/config": 2, "/live": 1, "/cars": 0.1, "/map": 5}  # seconds an answer serves everybody
+TRIES, BLOCK, ALL_TRIES = 8, 900, 200
+
+
+class Busy(Exception):
+    pass
+
+
+class Site:
+    def __init__(self, feed, folder, downloads=6):
+        self.feed, self.folder = feed.rstrip("/"), Path(folder)
+        self.kept, self.locks = {}, {k: threading.Lock() for k in KEEP}
+        self.slots = threading.BoundedSemaphore(downloads)
+        self.fails, self.lock = {}, threading.Lock()
+
+    def ask(self, path):
+        with self.locks[path]:
+            at, value = self.kept.get(path, (0, None))
+            if not at or time.monotonic() - at > KEEP[path]:
+                try:
+                    value = _call(self.feed + path, timeout=5)
+                except (Offline, urllib.error.HTTPError):
+                    value = None
+                self.kept[path] = (time.monotonic(), value)
+            return value
+
+    def config(self):
+        return self.ask("/config") or {"on": False, "lost": True}
+
+    @staticmethod
+    def pass_for(conf):
+        return hmac.new(conf["secret"].encode(), conf["code"].encode(), hashlib.sha256).hexdigest()
+
+    def try_code(self, conf, code, who):
+        """The code, with a limit of wrong ones for each address and another for all of them together."""
+        with self.lock:
+            now = time.time()
+            self.fails = {k: v for k, v in self.fails.items() if v[1] > now}
+            if self.fails.get(who, (0,))[0] >= TRIES or sum(v[0] for v in self.fails.values()) >= ALL_TRIES:
+                raise Busy("Too many wrong codes. Wait 15 minutes.")
+            if conf.get("code") and hmac.compare_digest(str(code).strip().encode(), conf["code"].encode()):
+                self.fails.pop(who, None)
+                return self.pass_for(conf)
+            self.fails[who] = (self.fails.get(who, (0,))[0] + 1, now + BLOCK)
+            return None
+
+
+def make_handler(site):
+    class Handler(Replies, BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version, sys_version, timeout = "pitwall", "", 60
+
+        def who(self):
+            """The visitor's address. The proxy in front says it, and only a machine of the own network can be that proxy."""
+            peer = self.client_address[0]
+            try:
+                if ipaddress.ip_address(peer).is_private:
+                    return str(ipaddress.ip_address(self.headers.get("X-Real-IP", "").strip()))
+            except ValueError:
+                pass
+            return peer
+
+        def known(self, conf):
+            try:
+                c = SimpleCookie(self.headers.get("Cookie", "")).get("pitwall_friend")
+            except CookieError:
+                return False
+            return bool(c and conf.get("code")) and hmac.compare_digest(c.value.encode(), site.pass_for(conf).encode())
+
+        def run(self, work):
+            try:
+                work()
+            except Busy as e:
+                self.reply(429, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+            except (KeyError, TypeError, ValueError, AttributeError):
+                self.reply(400, {"error": "Invalid request."})
+
+        def do_GET(self):
+            self.run(self._get)
+
+        do_HEAD = do_GET
+
+        def _get(self):
+            path = urllib.parse.urlsplit(self.path).path
+            if path in PAGES:
+                return self.page(PAGES[path])
+            if path == "/robots.txt":
+                return self.reply(200, b"User-agent: *\nDisallow: /\n", "text/plain")
+            conf = site.config()
+            known = self.known(conf)
+            if path == "/api/site":
+                shut = conf["on"] and conf["all"] and not known
+                return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
+                                        "note": "" if shut else conf.get("note", ""), "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+            if not conf["on"] or conf["all"] and not known:
+                return self.reply(403, {"error": "Not available."})
+            if path in ("/api/live", "/api/cars", "/api/map"):
+                value = site.ask(path[4:])
+                return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
+            if path.startswith("/files/"):
+                name = urllib.parse.unquote(path[7:])
+                if not known or not any(x.get("file") == name for x in conf["items"]):
+                    return self.reply(403, {"error": "Type the code on the page first."})
+                return self._file(name)
+            self.reply(404, {"error": "Not found."})
+
+        def _file(self, name):
+            p = site.folder / name
+            # the name came from the list, but the folder may have changed since
+            if p.parent != site.folder or p.is_symlink() or not p.is_file():
+                return self.reply(404, {"error": "Not found."})
+            if not site.slots.acquire(blocking=False):
+                return self.reply(503, {"error": "Too many downloads at the same time. Try again in a few minutes."}, extra=(("Retry-After", "120"),))
+            try:
+                with open(p, "rb") as f:
+                    info = os.fstat(f.fileno())
+                    size, tag = info.st_size, f'"{info.st_mtime_ns:x}-{info.st_size:x}"'
+                    first, last, code = 0, size - 1, 200
+                    want = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+                    if want and any(want.groups()) and self.headers.get("If-Range", tag) == tag:
+                        a, b = want.groups()
+                        first, last = (int(a), min(int(b), last) if b else last) if a else (max(0, size - int(b)), last)
+                        code = 206
+                        if first > last:
+                            return self.reply(416, {"error": "Invalid request."}, extra=(("Content-Range", f"bytes */{size}"),))
+                    self.send_response(code)
+                    for k, v in (("Content-Type", "application/octet-stream"), ("Content-Length", str(last - first + 1)), ("Accept-Ranges", "bytes"), ("ETag", tag),
+                                 ("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(name)), ("Cache-Control", "private, no-cache"), ("X-Accel-Buffering", "no"),
+                                 *([("Content-Range", f"bytes {first}-{last}/{size}")] if code == 206 else []), *SAFE):
+                        self.send_header(k, v)
+                    self.end_headers()
+                    if self.command != "HEAD" and size:
+                        self.wfile.flush()
+                        self.connection.sendfile(f, first, last - first + 1)
+            finally:
+                site.slots.release()
+
+        def do_POST(self):
+            self.run(self._post)
+
+        def _post(self):
+            size = int(self.headers.get("Content-Length") or 0)
+            if self.path != "/api/code" or not 0 < size <= 1000 or self.headers.get("X-Pitwall") != "1":
+                self.close_connection = True
+                return self.reply(404, {"error": "Not found."})
+            d, conf = json.loads(self.rfile.read(size)), site.config()
+            if not conf["on"]:
+                return self.reply(403, {"error": "Not available."})
+            token = site.try_code(conf, d["code"], self.who())
+            if not token:
+                return self.reply(400, {"error": "That is not the code."})
+            safe = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            self.reply(200, {"ok": True}, extra=(("Set-Cookie", f"pitwall_friend={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000{safe}"),))
+
+        def log_message(self, fmt, *args):
+            if self.command == "GET" and self.path.startswith("/files/") or self.command == "POST":
+                print(time.strftime("%H:%M:%S"), self.path, args[1] if len(args) > 1 else "", flush=True)
+
+    return Handler
+
+
+class Limited(ThreadingHTTPServer):
+    """No more than a fixed number of visitors at once, so that the small container cannot be filled up."""
+    daemon_threads = True
+    room = threading.BoundedSemaphore(150)
+
+    def process_request(self, request, client_address):
+        if not self.room.acquire(blocking=False):
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.room.release()
+
+    def handle_error(self, request, client_address):
+        pass  # somebody closed the page halfway
+
+
+def main():
+    port = int(os.environ.get("PORT", "8097"))
+    site = Site(os.environ.get("FEED_URL", "http://pitwall:8098"), os.environ.get("PITWALL_SHARE", "/share"), max(1, int(os.environ.get("MAX_DOWNLOADS", "6"))))
+    print(f"The friends' page on port {port}", flush=True)
+    Limited((os.environ.get("BIND", "0.0.0.0"), port), make_handler(site)).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
