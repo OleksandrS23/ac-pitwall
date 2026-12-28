@@ -391,6 +391,13 @@ class App:
 
     def post_friends(self, d):
         self.friends.save(d)
+        rel = "cfg/csp_extra_options.ini"
+        old = self.store.read(rel)
+        new = self.friends.script(old)
+        if new.strip() != old.strip():
+            self.store.write({rel: new}, "Data of the cars")
+            self.changed()
+            return {"message": "Saved. The data of the cars changes from the next start of the server."}
         return {"message": "Saved. Your friends see it in a few seconds."}
 
     def post_friends_code(self, d):

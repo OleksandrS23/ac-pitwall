@@ -1,11 +1,13 @@
 """The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
 The page for the friends runs on the next port."""
 import json
+import math
 import os
 import struct
 import sys
 import tempfile
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -60,6 +62,20 @@ def past(root):
     (root / "stats/players.json").write_text(json.dumps(data), "utf-8")
 
 
+def drive(site, fake):
+    """What the game of Ana would send about her car."""
+    while True:
+        conf, me = site.config(), next(c for c in fake.timing()["cars"] if c["id"] == 0)
+        if conf["on"]:
+            t, hard = me["lap"] + me["lf"], me["brk"]
+            wheel = lambda n: {"tyreCoreTemperature": 84 + 9 * math.sin(t * 9 + n), "tyreInsideTemperature": 92 + 14 * math.sin(t * 9 + n), "tyreMiddleTemperature": 85 + 9 * math.sin(t * 9 + n), "tyreOutsideTemperature": 74 + 12 * math.sin(t * 7 + n),  # noqa: E731
+                               "tyreOptimumTemperature": 85, "tyrePressure": 26.4 + .5 * math.sin(t + n), "tyreWear": .012 * (t - 3) + .004 * n, "discTemperature": (610 if hard else 380) - 90 * (n > 1) + 40 * math.sin(t * 30), "suspensionDamage": 0, "isBlown": False}
+            site.report(conf, {"slot": 0, "key": site.key_for(conf, 0), "wheels": [wheel(n) for n in range(4)], "car": {
+                "fuel": max(3, 44 - 2.7 * (t - 3)), "maxFuel": 110, "fuelPerLap": 2.7, "engineLifeLeft": 965, "gearboxDamage": .02, "waterTemperature": 88, "gas": me["thr"], "brake": .85 if hard else 0, "clutch": 0, "rpm": me["rpm"], "rpmLimiter": 8600, "absMode": 3, "absModes": 9,
+                "absInAction": hard, "tractionControlMode": 4, "tractionControlModes": 9, "tractionControlInAction": me["thr"] > .97, "brakeBias": .56, "drsPresent": False, "isLapValid": True, "wheelsOutside": 0, "gx": 1.6 * math.sin(t * 19), "gz": 1.4 if hard else -.5, "front": 14, "rear": 0, "left": 0, "right": 0}})
+        time.sleep(.25)
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8095
     with tempfile.TemporaryDirectory() as tmp:
@@ -70,16 +86,19 @@ if __name__ == "__main__":
         for name, size in (("Lakeside Park 1.2.zip", 640), ("Vento GT3 pack.rar", 85), ("Karthalle Sued.7z", 210)):
             with open(share / name, "wb") as f:
                 f.truncate(size * 1_000_000)
-        url = Fake(data, "demo-admin", float(os.environ.get("LAP", 110))).serve()[1]
+        fake = Fake(data, "demo-admin", float(os.environ.get("LAP", 110)))
+        url = fake.serve()[1]
         app = App(data, tmp, url, url, share, True)
-        app.friends.save({"on": True, "downloads": True, "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
+        app.friends.save({"on": True, "downloads": True, "telemetry": True, "address": "http://127.0.0.1", "game": "127.0.0.1", "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
         for item in app.friends.items():
             app.friends.edit(item["id"], show=True)
         app.friends.add("Old Harbour Street Circuit", url="https://example.com/old-harbour")
         feed = ThreadingHTTPServer(("127.0.0.1", 0), make_feed(app))
-        site = friends.Limited(("127.0.0.1", port + 1), friends.make_handler(friends.Site(f"http://127.0.0.1:{feed.server_port}", share)))
+        page = friends.Site(f"http://127.0.0.1:{feed.server_port}", share)
+        site = friends.Limited(("127.0.0.1", port + 1), friends.make_handler(page))
         for s in (feed, site):
             threading.Thread(target=s.serve_forever, daemon=True).start()
+        threading.Thread(target=drive, args=(page, fake), daemon=True).start()
         print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)
         try:
             ThreadingHTTPServer(("127.0.0.1", port), make_handler(app)).serve_forever()

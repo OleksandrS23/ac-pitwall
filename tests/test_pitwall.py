@@ -728,6 +728,69 @@ class FriendsPage(Page):
             self.pass_ = self.heads["Set-Cookie"].split(";")[0]
         return r[0]
 
+    def tell(self, slot=0, key=None, car=None, wheels=None, **more):
+        body = {"slot": slot, "key": self.site.key_for(self.site.config(), slot) if key is None else key, "car": car or {"fuel": 30.5}, "wheels": wheels or [{"tyrePressure": 26}] * 4, **more}
+        return self.visit("/api/telemetry", json.dumps(body))[0]
+
+    def test_data_of_the_cars(self):
+        ini = self.root / "cfg" / "csp_extra_options.ini"
+        self.turn_on()
+        self.assertEqual(self.visit("/telemetry.lua?s=0")[0], 404)  # off until somebody turns it on
+        self.assertEqual(self.tell(key="x"), 404)
+        self.assertFalse(ini.exists())
+        for wrong in ("", "ftp://liga.example", "https://liga.example/'x", "https://a b"):
+            self.assertEqual(self.post("friends", on=True, telemetry=True, address=wrong)[0], 400, wrong)
+        self.turn_on(telemetry=True, address="https://liga.example/", lang="pt")
+        self.assertIn("SCRIPT='https://liga.example/telemetry.lua?s={SessionID}'", ini.read_text("utf-8"))
+
+        code, lua = self.visit("/telemetry.lua?s=0")
+        self.assertEqual(code, 200)
+        self.assertIn(b"https://liga.example/api/telemetry", lua)
+        self.assertNotRegex(lua.decode(), r"@(URL|SLOT|KEY|HELLO)@")
+        self.assertNotIn(b"corrida7", lua)
+        self.assertEqual(self.visit("/telemetry.lua?s=../x")[0], 404)
+
+        conf = self.site.config()
+        self.assertNotEqual(self.site.key_for(conf, 0), self.site.key_for(conf, 1))
+        self.assertEqual(self.tell(key=self.site.key_for(conf, 1)), 403)  # nobody speaks for another car
+        self.assertEqual(self.tell(slot=True), 403)
+        self.assertEqual(self.tell(slot=9999, key="x"), 403)
+        self.assertGreaterEqual(self.visit("/api/telemetry", "{")[0], 400)
+        self.assertEqual(self.visit("/api/telemetry", "x" * 7000)[0], 404)
+        self.assertEqual(self.tell(car={"fuel": 30.5, "isLapValid": False, "maxFuel": 1e9, "gas": "<b>", "secret": 1}, wheels=[{"tyreWear": .1, "x": 1}] * 9), 200)
+        said = self.site.reports[0][1]
+        self.assertEqual({k: v for k, v in said.items() if k != "wheels"}, {"fuel": 30.5, "isLapValid": False})
+        self.assertEqual(said["wheels"], [{"tyreWear": .1}] * 4)
+
+        self.turn_on(telemetry=False)
+        self.assertNotIn("PITWALL", ini.read_text("utf-8"))
+        self.assertEqual(self.tell(), 404)
+
+    def test_button_to_join(self):
+        link = lambda: json.loads(self.visit("/api/site")[1])["join"]  # noqa: E731
+        self.assertEqual(link(), "")
+        for wrong in ("http://liga.example", "liga.example/x", "liga.example&x=1"):
+            self.assertEqual(self.post("friends", on=True, game=wrong)[0], 400, wrong)
+        self.turn_on(game="127.0.0.1")
+        self.assertRegex(link(), r"^https://acstuff\.club/s/q:race/online/join\?ip=127\.0\.0\.1&httpPort=\d+$")
+        self.turn_on(game="localhost:9700")
+        self.assertTrue(link().endswith("ip=127.0.0.1&httpPort=9700"))
+        self.turn_on(game="127.0.0.1", all=True)
+        self.assertEqual(link(), "")  # not for whoever does not have the code
+
+    def test_other_scripts_of_the_server_stay(self):
+        mine = "[EXTRA_RULES]\nALLOW_WRONG_WAY = 1\n\n[SCRIPT_1]\nSCRIPT='https://other.example/a.lua'\n"
+        ini = self.root / "cfg" / "csp_extra_options.ini"
+        ini.write_text(mine, "utf-8")
+        for address in ("https://one.example", "https://two.example"):
+            self.turn_on(telemetry=True, address=address)
+        text = ini.read_text("utf-8")
+        self.assertTrue(text.startswith(mine.rstrip()))
+        self.assertEqual(text.count("PITWALL"), 1)
+        self.assertIn("two.example", text)
+        self.turn_on(telemetry=False)
+        self.assertEqual(ini.read_text("utf-8").strip(), mine.strip())
+
     def test_off_until_it_is_turned_on(self):
         self.assertEqual(json.loads(self.visit("/api/site")[1])["on"], False)
         for path in ("/api/live", "/api/cars", "/api/map", "/files/Serra%20do%20Vento.zip"):

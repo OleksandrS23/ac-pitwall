@@ -6,7 +6,7 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 
 É opcional, e está desligada até a ligares.
 
-![A página dos amigos, com a ficha de um piloto aberta](friends.png)
+![A página dos amigos, com o painel de um piloto aberto](friends.png)
 
 *Imagem da demonstração, com pistas, carros e pilotos inventados.*
 
@@ -101,20 +101,52 @@ Precisas de um nome que aponte para tua casa, por exemplo um grátis do [DuckDNS
 
 O proxy usa as portas 80 e 443. Se já funciona para outros sites, não há nada para abrir no router. **Não encaminhes a 8097**: sem o proxy não há HTTPS.
 
+## Um botão para entrar na corrida
+
+Em **Amigos → Endereço do jogo**, escreve o nome que aponta para tua casa, por exemplo `o-teu-nome.duckdns.org`. Com o servidor ligado, a página mostra **Entrar na corrida**. Abre o Content Manager no teu servidor, e é lá que se escreve a password. A Pitwall não a dá a ninguém.
+
+O jogo não passa pelo proxy. No router, encaminha estas portas para a máquina do servidor:
+
+| Porta | Para quê |
+|---|---|
+| 9600 TCP e UDP | O jogo |
+| O `HTTP_PORT` do teu servidor, por exemplo 8081 TCP | O Content Manager pergunta aqui os carros, a pista e a porta do jogo |
+
+A segunda também dá para a página de administração do servidor, por isso mantém essa password comprida. Se a porta tiver outro número no router, ou se o teu servidor receber as duas coisas na mesma porta, escreve-a também: `o-teu-nome.duckdns.org:9600`. Se os teus amigos entram por Tailscale, escreve o endereço Tailscale e não encaminhes nada.
+
 ## Tudo sobre um piloto
 
-Carrega num nome da lista ou num carro do mapa. A ficha mostra:
+Carrega num nome da lista ou num carro do mapa. Abre-se um painel que enche a janela. No computador cabe tudo sem scroll, por isso pode ficar aberto num segundo monitor: carrega em **Ecrã inteiro**. O ecrã não se apaga. **Esc** fecha.
 
-- **Neste momento:** velocidade, mudança, rotações, acelerador, travão, e como vai a volta comparada com a melhor dele, naquele ponto da pista.
-- **Contra os outros:** quem vai à frente e atrás, a quantos segundos e metros, e quem fez a melhor última volta. Carrega num deles para passares à ficha dele.
-- **Volta a volta:** todas as voltas desde o início da sessão, com setores, posição e velocidade máxima.
+- **Neste momento:** velocidade, mudança, rotações, pedais, e como vai a volta comparada com a melhor dele, naquele ponto da pista.
+- **O carro:** pneus, travões, combustível, motor, caixa, danos e forças. Vê em baixo.
+- **Contra os outros:** quem vai à frente e atrás, a quantos segundos e metros, e quem fez a melhor última volta. Carrega em qualquer nome para passares a esse piloto.
+- **Volta a volta:** as voltas desde o início da sessão, com setores, posição e velocidade máxima.
 - **Neste servidor até agora:** corridas, vitórias, pódios, distância, segurança e a melhor volta em cada pista.
 
-Com **Sou eu**, a ficha abre sozinha sempre que estiveres em pista. Fica só naquele browser e não é uma conta: só se lembra do nome.
+Com **Sou eu**, o painel abre sozinho sempre que estiveres em pista. Fica só naquele browser e não é uma conta: só se lembra do nome.
+
+### Pneus, travões, combustível e danos
+
+O servidor não sabe isto. Só o jogo de cada piloto sabe, por isso é cada jogo que o envia. Para ligar, abre **Amigos** na Pitwall:
+
+1. **Endereço da página:** o que os teus amigos abrem, por exemplo `https://corridas.o-teu-nome.duckdns.org`.
+2. **Dados dos carros:** ligado. Guarda e volta a ligar o servidor.
+
+Os teus amigos não instalam nada. Quando entram, o [Custom Shaders Patch](https://acstuff.club/patch/) vai buscar um pequeno script à tua página e corre-o enquanto estiverem no servidor. Quem joga sem o patch não tem estes dados no painel. O resto funciona na mesma.
+
+- **O que é enviado:** o estado do próprio carro, quatro vezes por segundo. Nenhuma conta, nenhum ficheiro, nada sobre o computador. Podes ler [o script todo](../web/telemetry.lua).
+- **Quem vê:** as mesmas pessoas que veem a corrida. Não fica guardado: desaparece segundos depois de o carro sair.
+- **Avisa os teus amigos.** Aparece uma mensagem curta no jogo quando entram.
+- **Cores:** azul é frio, verde está bom, laranja e vermelho é quente demais, sempre ao lado do número. Cada pneu tem três faixas: fora, meio e dentro.
+- **Um traço nos travões** quer dizer que esse carro não tem temperatura de travões no jogo.
+- **Os bots** só têm o desgaste dos pneus.
+
+A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` e não mexe no resto do ficheiro. Se desligares, sai de lá.
 
 Por baixo da corrida há uma lista de quem já correu no servidor, que também funciona com ele desligado. Podes desligar estas estatísticas em **Amigos**. As contas Steam nunca aparecem.
 
-*Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. O desgaste dos pneus só se sabe nos bots: o servidor não conhece o dos jogadores. Os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
+*Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. Os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
 
 ## Como funcionam os downloads
 
@@ -143,7 +175,9 @@ Por baixo da corrida há uma lista de quem já correu no servidor, que também f
 |---|---|
 | **Amigos** diz que é preciso juntar primeiro | Falta `FEED_PORT` no serviço `pitwall`. |
 | A página diz que não consegue chegar ao server | `pitwall` e `pitwall-friends` precisam da mesma rede (`friends`), e o `FEED_URL` da mesma porta que o `FEED_PORT`. |
-| A ficha de um piloto fica vazia | O `LiveView` está desligado em `cfg/plugin_web_portal_cfg.yml`. Liga-o e reinicia o servidor. |
+| **Entrar na corrida** abre o Content Manager, mas não encontra o servidor | As portas do jogo não estão encaminhadas para o servidor, ou o endereço precisa de outra porta. Experimenta de fora de casa: há routers que não deixam usar o próprio endereço por dentro. |
+| O painel fica à espera dos dados do carro | O servidor não voltou a ligar desde que ativaste isto, o piloto não tem o Custom Shaders Patch, ou o endereço da página está errado. |
+| O painel de um piloto fica vazio | O `LiveView` está desligado em `cfg/plugin_web_portal_cfg.yml`. Liga-o e reinicia o servidor. |
 | A Pitwall não consegue escrever na pasta | O dono é outro. Corre outra vez o `chown` do passo 1. |
 | "Demasiados códigos errados" | Depois de 8 códigos errados, esse endereço espera 15 minutos. |
 | O proxy diz 502 | O endereço ou a porta do passo 2 não é o que está no proxy. |

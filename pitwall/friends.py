@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -19,12 +20,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .remote import Offline, _call
-from .web import SAFE, Replies
+from .web import SAFE, WEB, Replies
 
 PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
 KEEP = {"config": 2, "live": 1, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
+# what a car may report, everything else is dropped
+OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
+       "absInAction", "tractionControlMode", "tractionControlModes", "tractionControlInAction", "brakeBias", "drsPresent", "drsAvailable", "drsActive", "kersPresent", "kersCharge", "isLapValid", "wheelsOutside",
+       "manualPitsSpeedLimiterEnabled", "gx", "gz", "front", "rear", "left", "right"}
+WHEEL = {"tyreCoreTemperature", "tyreInsideTemperature", "tyreMiddleTemperature", "tyreOutsideTemperature", "tyreOptimumTemperature", "tyrePressure", "tyreWear", "tyreFlatSpot", "discTemperature", "suspensionDamage", "isBlown"}
+HELLO = {"en": "The friends page of this server shows live data of your car.", "pt": "A pagina dos amigos deste server mostra os dados do teu carro ao vivo."}
 
 
 class Busy(Exception):
@@ -37,6 +44,7 @@ class Site:
         self.kept, self.locks = {}, {}
         self.slots = threading.BoundedSemaphore(downloads)
         self.fails, self.lock = {}, threading.Lock()
+        self.reports, self.found = {}, {}  # slot: when, and what the car said about itself
 
     def ask(self, path):
         with self.lock:
@@ -53,6 +61,47 @@ class Site:
 
     def config(self):
         return self.ask("/config") or {"on": False, "lost": True}
+
+    @staticmethod
+    def key_for(conf, slot):
+        return hmac.new(conf["cars"].encode(), str(slot).encode(), hashlib.sha256).hexdigest()[:24]
+
+    def script(self, conf, slot):
+        """The little program for the game of the driver in this slot."""
+        text = (WEB / "telemetry.lua").read_text("utf-8")
+        for word, value in (("URL", conf["address"] + "/api/telemetry"), ("SLOT", str(slot)), ("KEY", self.key_for(conf, slot)), ("HELLO", HELLO[conf["lang"]])):
+            text = text.replace(f"@{word}@", value)
+        return text.encode()
+
+    def report(self, conf, d):
+        """Keep the last thing a car said. False when the key is not the one of its slot."""
+        slot = d["slot"]
+        if type(slot) is not int or not 0 <= slot < 256 or not hmac.compare_digest(str(d["key"]).encode(), self.key_for(conf, slot).encode()):
+            return False
+
+        def clean(x, names):
+            return {k: v if isinstance(v, bool) else round(float(v), 3) for k, v in x.items() if k in names and isinstance(v, (bool, int, float)) and abs(v) < 1e6}
+        self.reports[slot] = (time.monotonic(), {**clean(d["car"], OWN), "wheels": [clean(w, WHEEL) for w in d["wheels"][:4]]})
+        return True
+
+    def driver(self, ident):
+        d = self.ask(f"/driver/{ident}")
+        at, own = self.reports.get(ident, (0, None))
+        return {**d, "own": own if own and not d["bot"] and time.monotonic() - at < 4 else None} if d else None
+
+    def join(self, conf):
+        """The link that opens Content Manager on the server. It wants the HTTP port, and finds the one of the game by itself."""
+        if not conf.get("game"):
+            return ""
+        host, _, port = conf["game"].partition(":")
+        at, ip = self.found.get(host, (-999, None))
+        if time.monotonic() - at > 60:  # by number, since not every part of the game takes a name. A home connection changes its number now and then
+            try:
+                ip = socket.gethostbyname(host)
+            except OSError:
+                ip = ip or host
+            self.found = {host: (time.monotonic(), ip)}
+        return f"https://acstuff.club/s/q:race/online/join?ip={ip}&httpPort={port or conf['port']}"
 
     @staticmethod
     def pass_for(conf):
@@ -116,18 +165,23 @@ def make_handler(site):
             if path == "/robots.txt":
                 return self.reply(200, b"User-agent: *\nDisallow: /\n", "text/plain")
             conf = site.config()
+            if path == "/telemetry.lua":  # asked for by the game, which has no code to type
+                slot = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)).get("s", "")
+                if not conf["on"] or not conf["telemetry"] or not re.fullmatch(r"\d{1,3}", slot):
+                    return self.reply(404, {"error": "Not found."})
+                return self.reply(200, site.script(conf, int(slot)), "text/x-lua; charset=utf-8")
             known = self.known(conf)
             if path == "/api/site":
                 shut = conf["on"] and conf["all"] and not known
                 return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
-                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
             if not conf["on"] or conf["all"] and not known:
                 return self.reply(403, {"error": "Not available."})
             if path in ("/api/live", "/api/cars", "/api/map"):
                 value = site.ask(path[4:])
                 return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
             if path == "/api/drivers" or re.fullmatch(r"/api/driver/\d{1,3}", path):
-                value = site.ask(path[4:])
+                value = site.ask("/drivers") if path == "/api/drivers" else site.driver(int(path[12:]))
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
             if re.fullmatch(r"/api/picture/\d{1,3}", path):
                 value = site.ask(path[4:])
@@ -175,6 +229,11 @@ def make_handler(site):
 
         def _post(self):
             size = int(self.headers.get("Content-Length") or 0)
+            if self.path == "/api/telemetry" and 0 < size <= 6000 and self.headers.get("X-Pitwall") == "1":
+                d, conf = json.loads(self.rfile.read(size)), site.config()
+                if not conf["on"] or not conf["telemetry"]:
+                    return self.reply(404, {"error": "Not found."})
+                return self.reply(200, {"ok": True}) if site.report(conf, d) else self.reply(403, {"error": "Not available."})
             if self.path != "/api/code" or not 0 < size <= 1000 or self.headers.get("X-Pitwall") != "1":
                 self.close_connection = True
                 return self.reply(404, {"error": "Not found."})
@@ -188,7 +247,7 @@ def make_handler(site):
             self.reply(200, {"ok": True}, extra=(("Set-Cookie", f"pitwall_friend={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000{safe}"),))
 
         def log_message(self, fmt, *args):
-            if self.command == "GET" and self.path.startswith("/files/") or self.command == "POST":
+            if self.command == "GET" and self.path.startswith("/files/") or self.command == "POST" and self.path != "/api/telemetry":
                 print(time.strftime("%H:%M:%S"), self.path, args[1] if len(args) > 1 else "", flush=True)
 
     return Handler

@@ -5,12 +5,14 @@ no access to its files and no way to change anything. All it can do is ask this 
 for the few things below.
 """
 import base64
+import hashlib
 import json
 import os
 import re
 import secrets
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
 from .drivers import Follower, alias, profiles
@@ -18,6 +20,7 @@ from .files import BadRequest
 from .web import Replies, save_private
 
 KINDS = (".zip", ".rar", ".7z", ".txt", ".pdf")
+SCRIPT = "SCRIPT_90-PITWALL"
 ON_MAP = ("id", "bot", "pos", "x", "z", "vx", "vz", "ts", "inPit")
 IN_LIST = ("id", "name", "bot", "pos", "laps", "best", "last", "inPit")
 SESSION = ("type", "name", "timeLeft", "laps", "leaderLap")
@@ -46,7 +49,7 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "secret": "", "salt": "", "items": {}, **d}
+        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "lang": "en", "secret": "", "salt": "", "items": {}, **d}
         d["salt"] = d["salt"] or d["secret"]  # settings saved before the statistics came
         return d
 
@@ -69,7 +72,7 @@ class Friends:
 
     def state(self):
         d = self.load()
-        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats")}}
+        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game")}}
 
     def save(self, new):
         with self.lock:
@@ -78,6 +81,14 @@ class Friends:
                 d[k] = bool(new.get(k))
             d["stats"], d["salt"] = bool(new.get("stats", True)), d["salt"] or secrets.token_hex(16)
             d["title"], d["note"] = str(new.get("title") or "").strip()[:80], str(new.get("note") or "").strip()[:2000]
+            d["telemetry"], d["address"], d["lang"] = bool(new.get("telemetry")), str(new.get("address") or "").strip().rstrip("/"), "pt" if new.get("lang") == "pt" else "en"
+            if d["address"] and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", d["address"]):
+                raise BadRequest("The address of the page has to look like https://races.example.com, with nothing after it.")
+            d["game"] = str(new.get("game") or "").strip()
+            if d["game"] and not re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", d["game"]):
+                raise BadRequest("The address of the game has to look like races.example.com, without http:// and with nothing after it.")
+            if d["telemetry"] and not d["address"]:
+                raise BadRequest("The data of the cars needs the address of the page: the game of each driver sends it there.")
             code = str(new.get("code") or "").strip()
             if not code and (d["downloads"] or d["all"]):
                 code = new_code()
@@ -93,6 +104,14 @@ class Friends:
         if not re.fullmatch(r"https?://[^\s\"'<>\\]{3,500}", url):
             raise BadRequest("That link does not look right. It has to start with http:// or https://.")
         return url
+
+    def script(self, text):
+        """The server's csp_extra_options.ini with or without the line that makes the game of each driver send its data."""
+        d = self.load()
+        text = re.sub(r"(?ms)^\[" + SCRIPT + r"\]\s*?$.*?(?=^\[|\Z)", "", text)
+        if d["on"] and d["telemetry"]:
+            text = text.rstrip() + ("\n\n" if text.strip() else "") + f"[{SCRIPT}]\nSCRIPT='{d['address']}/telemetry.lua?s={{SessionID}}'\n"
+        return text
 
     def add(self, name, file="", url="", mods=()):
         with self.lock:
@@ -131,13 +150,13 @@ class Friends:
             if hit:
                 save_private(self.file, d)
 
-    def public(self):
+    def public(self, port=9601):
         """For the friends' container only. The code goes along because that container is the one that checks it."""
         d = self.load()
         if not d["on"]:
             return {"on": False}
         items = [{k: v for k, v in x.items() if k != "show"} for x in self.items(d) if x["show"]] if d["downloads"] else []
-        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "secret")}, "items": items}
+        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "lang", "secret")}, "port": port, "cars": hashlib.sha256(("cars" + d["salt"]).encode()).hexdigest(), "items": items}
 
 
 class Feed:
@@ -184,11 +203,12 @@ class Feed:
 
     def live(self):
         state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()[:3]
+        gaps = {c["id"]: c["int"] for c in (self.follower.book.frame or {}).get("cars", [])}
         out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state)}
         if state:
             s, w = state.get("session") or {}, state.get("weather") or {}
             out |= {"session": {k: s.get(k) for k in SESSION}, "weather": {k: w.get(k) for k in WEATHER}, "safetyCar": self.app.safety_car(),
-                    "cars": [{**{k: c.get(k) for k in IN_LIST}, "car": cars.get(c.get("model"), {}).get("name") or c.get("model"), "who": self._who(c)} for c in state.get("cars", [])]}
+                    "cars": [{**{k: c.get(k) for k in IN_LIST}, "car": cars.get(c.get("model"), {}).get("name") or c.get("model"), "who": self._who(c), "int": gaps.get(c.get("id"))} for c in state.get("cars", [])]}
         return out
 
     def cars(self):
@@ -240,7 +260,7 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": app.friends.public, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers}.get(self.path)
+            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731

@@ -6,7 +6,7 @@ A separate page where your friends watch the race live, on the map and in the ti
 
 It is optional, and off until you turn it on.
 
-![The page for the friends, with the card of a driver open](friends.png)
+![The page for the friends, with the dashboard of a driver open](friends.png)
 
 *Picture of the demo, with invented tracks, cars and drivers.*
 
@@ -101,20 +101,52 @@ You need a name that points to your home, for example a free one from [DuckDNS](
 
 The proxy uses the ports 80 and 443. If it already works for other sites, there is nothing to open on the router. **Do not forward 8097**: without the proxy there is no HTTPS.
 
+## A button to join the race
+
+Under **Friends → Address of the game**, write the name that points to your home, for example `your-name.duckdns.org`. While the server is on, the page shows **Join the race**. It opens Content Manager on your server, and asks for the password there. Pitwall does not give the password to anybody.
+
+The game does not go through the reverse proxy. On your router, forward these ports to the machine with the server:
+
+| Port | For |
+|---|---|
+| 9600 TCP and UDP | The game itself |
+| The `HTTP_PORT` of your server, for example 8081 TCP | Content Manager asks here for the cars, the track and the port of the game |
+
+The second one also leads to the admin page of the server, so keep the admin password long. If the port has another number on your router, or your server takes both on one port, write it too: `your-name.duckdns.org:9600`. If your friends come in through Tailscale, write the Tailscale address instead and forward nothing.
+
 ## Everything about a driver
 
-Press a name in the list or a car on the map. The card shows:
+Press a name in the list or a car on the map. A dashboard opens and fills the window. On a computer everything fits without scrolling, so it can stay open on a second monitor: press **Full screen**. The screen stays awake. **Esc** closes it.
 
-- **Right now:** speed, gear, revs, throttle, brake, and how the lap compares with the driver's own best one, at that point of the track.
-- **Against the others:** who is ahead and behind, by how many seconds and metres, and who had the better last lap. Press one to go to their card.
-- **Lap by lap:** every lap since the session began, with sectors, position and top speed.
+- **Right now:** speed, gear, revs, pedals, and how the lap compares with the driver's own best one, at that point of the track.
+- **The car:** tyres, brakes, fuel, engine, gearbox, damage and forces. See below.
+- **Against the others:** who is ahead and behind, by how many seconds and metres, and who had the better last lap. Press any name to go to that driver.
+- **Lap by lap:** the laps since the session began, with sectors, position and top speed.
 - **On this server so far:** races, wins, podiums, distance, safety rating and best lap on each track.
 
-With **This is me**, the card opens by itself whenever you are on track. It is kept in that browser only, and it is no account: it only remembers the name.
+With **This is me**, the dashboard opens by itself whenever you are on track. It is kept in that browser only, and it is no account: it only remembers the name.
+
+### Tyres, brakes, fuel and damage
+
+The server does not know these. Only the game of each driver does, so each game has to send them. To turn it on, open **Friends** in Pitwall:
+
+1. **Address of the page:** the one your friends open, for example `https://races.your-name.duckdns.org`.
+2. **Data of the cars:** on. Save, and start the server again.
+
+Your friends install nothing. When they join, [Custom Shaders Patch](https://acstuff.club/patch/) gets a small script from your page and runs it while they are on the server. Whoever plays without the patch has no such data on the dashboard. Everything else works.
+
+- **What is sent:** the state of the own car, four times a second. No account, no file, nothing about the computer. You can read [the whole script](../web/telemetry.lua).
+- **Who sees it:** the same people who see the race. It is not stored: it is gone a few seconds after the car leaves.
+- **Say so to your friends.** A short message shows up in the game when they join.
+- **Colours:** blue is cold, green is right, orange and red are too hot, always next to the number. Each tyre has three strips: outside, middle and inside.
+- **A dash at the brakes** means that this car has no temperature for them in the game.
+- **Bots** only have the tyre wear.
+
+Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and leaves the rest of that file alone. Turning it off takes it out.
 
 Below the race is a list of everybody who raced on the server, which also works while it is off. You can turn those statistics off under **Friends**. Steam accounts are never shown.
 
-*Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. The tyre wear of players is not known to the server, only that of the bots. The live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
+*Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. The live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
 
 ## How the downloads work
 
@@ -143,7 +175,9 @@ Below the race is a list of everybody who raced on the server, which also works 
 |---|---|
 | **Friends** says it has to be added first | `FEED_PORT` is missing in the `pitwall` service. |
 | The page says it cannot reach the server | `pitwall` and `pitwall-friends` need the same network (`friends`), and `FEED_URL` the same port as `FEED_PORT`. |
-| A driver's card stays empty | `LiveView` is off in `cfg/plugin_web_portal_cfg.yml`. Turn it on and restart the server. |
+| **Join the race** opens Content Manager, but it finds no server | The ports of the game are not forwarded to the server, or the address needs another port. Try from outside your home: some routers do not let you use your own address from inside. |
+| The dashboard waits for the data of the car | The server was not started again since you turned it on, the driver has no Custom Shaders Patch, or the address of the page is wrong. |
+| A driver's dashboard stays empty | `LiveView` is off in `cfg/plugin_web_portal_cfg.yml`. Turn it on and restart the server. |
 | Pitwall cannot write in the folder | Its owner is another one. Run the `chown` of step 1 again. |
 | "Too many wrong codes" | After 8 wrong codes, that address waits 15 minutes. |
 | The proxy says 502 | The address or the port of step 2 is not the one in the proxy. |

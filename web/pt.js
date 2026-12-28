@@ -792,5 +792,15 @@ export default {
  "In which classes do they race?": "Em que categorias correm?",
  "Make a new class": "Criar uma categoria nova",
  "Each car gets a slot for people and its share of the bots.": "Cada carro fica com um lugar para pessoas e a sua parte dos bots.",
- "Not now": "Agora não"
+ "Not now": "Agora não",
+ "Data of the cars": "Dados dos carros",
+ "Address of the page": "Endereço da página",
+ "The one your friends open. The data of the cars is sent there.": "O que os teus amigos abrem. Os dados dos carros são enviados para lá.",
+ "Tyres, brakes, fuel and damage of each driver. The game of everybody with Custom Shaders Patch sends them by itself. It applies from the next start of the server.": "Pneus, travões, combustível e danos de cada piloto. O jogo de quem tiver o Custom Shaders Patch envia-os sozinho. Conta a partir do próximo arranque do server.",
+ "The address of the page has to look like https://races.example.com, with nothing after it.": "O endereço da página tem de ser como https://corridas.exemplo.com, sem nada a seguir.",
+ "The data of the cars needs the address of the page: the game of each driver sends it there.": "Os dados dos carros precisam do endereço da página: é para lá que o jogo de cada piloto os envia.",
+ "Saved. The data of the cars changes from the next start of the server.": "Guardado. Os dados dos carros mudam no próximo arranque do server.",
+ "Address of the game": "Endereço do jogo",
+ "Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.": "Dá aos teus amigos um botão que abre o Content Manager no teu server. Vazio, não há botão. Escreve uma porta, como em corridas.exemplo.com:9600, só se os teus amigos chegarem à porta HTTP do servidor por outro número.",
+ "The address of the game has to look like races.example.com, without http:// and with nothing after it.": "O endereço do jogo tem de ser do género corridas.exemplo.com, sem http:// e sem nada a seguir."
 };

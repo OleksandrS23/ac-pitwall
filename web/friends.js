@@ -23,8 +23,8 @@ async function get(path) {
   return r.json();
 }
 
-const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "/" }, "Pitwall"), main = h("main", { id: "page" }), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
-$("#root").replaceChildren(h("header", { class: "top" }, brand, status,
+const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "/" }, "Pitwall"), join = h("a", { class: "btn main join", target: "_blank", rel: "noopener noreferrer", hidden: true, title: T("Opens Content Manager. You need the password of the server.") }, T("Join the race")), main = h("main", { id: "page" }), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
+$("#root").replaceChildren(h("header", { class: "top" }, brand, status, join,
   h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => { remember("pitwall-friends-lang", e.target.value); location.reload(); } }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name)))), nav, main);
 const say = (kind, title, text) => status.replaceChildren(h("span", { class: "dot " + kind }), h("span", {}, h("strong", {}, title), text && h("small", {}, text)));
 
@@ -79,15 +79,17 @@ const card = new DriverCard({
   onme: name => { me = me === name ? "" : name; remember("pitwall-friends-me", me); card.mine(me === name); drawPlayers(); },
 });
 let mark = () => {};  // tells the map and the list which car is picked
+let stage = null, home = null;  // the map, and where it stands while no dashboard is open
 
 /** Open the card of a car on track, or of a player who is not there now. Without either it closes. */
 function choose(id, who = null, name = "", look = true) {
   if (who && id == null) { const here = onTrack.find(c => c.who === who); if (here) id = here.id; }
   const c = onTrack.find(x => x.id === id);
   if (c) { who = c.who; name = c.name; }
-  if (id == null && !who) card.close(); else {
-    card.open(id, who, name, me && me === name);
-    if (look) { card.el.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); card.title.focus({ preventScroll: true }); }
+  if (id == null && !who) { card.close(); if (stage && home) home.append(stage); } else {
+    card.open(id, who, name, me && me === name, stage);
+    if (id != null) card.title.focus({ preventScroll: true }); else if (stage && home) home.append(stage);
+    if (look && id == null) { card.el.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); card.title.focus({ preventScroll: true }); }
   }
   mark(id);
 }
@@ -125,19 +127,25 @@ function race() {
 
   function show(d) {
     last = d; on = d.running;
+    join.hidden = !on || !site.join;
+    if (site.join) join.href = site.join;
     const cars = onTrack = d.cars || [], people = cars.filter(c => !c.bot).length, bots = cars.length - people;
     say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}` : T("The server is off"));
     if (!on) {
-      picked = null; mapFor = null; map.setTrack(null); list.replaceChildren(); head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
+      mapFor = null; map.setTrack(null); list.replaceChildren(); head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
       empty.textContent = T("The map appears by itself when the server is on.");
       return;
     }
     const own = me && !shut && card.el.hidden && cars.find(c => !c.bot && c.name === me);
     if (own) { picked = map.selected = own.id; choose(own.id, null, "", false); return; }
+    // the driver of the dashboard came back in another slot, or after a change of track
+    const back = card.id != null && !card.el.hidden && cars.find(c => c.name === card.name && c.id !== card.id);
+    if (back && !cars.some(c => c.name === card.name && c.id === card.id)) { choose(back.id, null, "", false); return; }
     const s = d.session, w = d.weather, run = s.type === "Race", best = Math.min(...cars.map(c => c.best ?? Infinity));
     head.replaceChildren(h("strong", {}, SESSION[s.type] || s.name || ""), d.safetyCar ? h("span", { class: "sc" }, `Safety car · ${d.safetyCar} km/h`) : "",
       h("span", { class: "num" }, run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0))),
       h("span", {}, [w.time, w.type && w.type !== "None" && sky(w.type), T("air {0}° · track {1}° · grip {2}%", Math.round(w.ambient), Math.round(w.road), Math.round(w.grip * 100))].filter(Boolean).join(" · ")));
+    card.board(cars, [h("strong", {}, `${d.track} · ${d.class}`), h("span", {}, [SESSION[s.type] || s.name, run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0)), d.safetyCar && "Safety car", w.time, T("track {0}°", Math.round(w.road))].filter(Boolean).join(" · "))]);
     list.replaceChildren(...(cars.length ? cars.map(c => h("li", { class: (c.bot ? "" : "person ") + (c.id === picked ? "on" : "") },
       h("button", { type: "button", onclick: () => pick(c.id), "aria-pressed": String(c.id === picked) }, h("b", {}, c.pos), h("span", { class: "who" }, c.name, !c.bot && c.name === me ? h("em", {}, T("you")) : "", h("small", {}, c.inPit ? T("In the pits") : c.car)),
         h("span", { class: "num laps" }, h("span", { class: c.best && c.best === best ? "best" : "" }, lap(c.best)), h("small", {}, run ? plural(c.laps, T("lap"), T("laps")) : T("last {0}", lap(c.last))))))) : [h("li", { class: "none" }, T("No cars on track yet."))]));
@@ -171,12 +179,13 @@ function race() {
   }
   watching = true; current = map;
   slow(); quick();
-  return h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), h("div", { class: "canvas" }, canvas, empty)), card.el, h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them."))));
+  stage = h("div", { class: "stage" }, canvas, empty); home = h("div", { class: "canvas" }, stage);
+  return h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them."))));
 }
 
 // ---------------------------------------------------------------- the page
 
-const live = h("div"), rest = h("div"), note = h("div"), racing = h("div", {}, live, note, people);
+const live = h("div"), rest = h("div"), note = h("div"), racing = h("div", { class: "tabbed" }, live, card.el, note, people);
 
 /** Two pages, the race and the downloads. The race stays alive behind the other one. */
 function tabs() {
@@ -192,7 +201,7 @@ function draw() {
   const name = site.title || "Pitwall";
   brand.textContent = document.title = name;
   if (!site.on || site.shut) {
-    live.replaceChildren(); note.replaceChildren(); people.replaceChildren(); card.close(); watching = false; current?.destroy(); current = null;
+    join.hidden = true; live.replaceChildren(); note.replaceChildren(); people.replaceChildren(); card.close(); watching = false; current?.destroy(); current = null;
     say("off", site.lost ? T("No connection") : site.shut ? T("Closed") : T("Closed for now"));
     tabs();
     return rest.replaceChildren(site.shut ? codeForm(T("Type the code you were given to come in.")) : h("p", { class: "lead" }, site.lost ? T("The page cannot reach the server right now. It tries again by itself.") : T("This page is turned off. Come back later.")));

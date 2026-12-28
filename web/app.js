@@ -888,10 +888,12 @@ async function friendsPage(page) {
   if (!d.active) return void page.replaceChildren(...intro, h("section", { class: "panel" }, h("p", {}, T("It is an extra that has to be added to docker-compose.yml first.")), guide(T("How to set it up"))));
 
   const box = (id, on) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: on });
-  const on = box("f-on", d.on), stats = box("f-stats", d.stats), all = box("f-all", d.all), files = box("f-files", d.downloads);
+  const on = box("f-on", d.on), stats = box("f-stats", d.stats), all = box("f-all", d.all), tele = box("f-tele", d.telemetry), files = box("f-files", d.downloads);
+  const address = h("input", { type: "url", id: "f-address", value: d.address, maxLength: 200, placeholder: "https://races.example.com" });
+  const game = h("input", { type: "text", id: "f-game", value: d.game, maxLength: 200, placeholder: "races.example.com", autocapitalize: "none", spellcheck: false });
   const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
   const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
-  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, downloads: files.checked, title: title.value, code: code.value, note: note.value });
+  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
   const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
   const again = () => { dirty = () => false; friendsPage(page); };
   const field = (input, label, help, wide) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : wide ? " long" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), help && h("small", {}, help)), h("div", { class: "input" }, input));
@@ -911,6 +913,9 @@ async function friendsPage(page) {
       field(title, T("Name of the page")),
       field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
       field(stats, T("Statistics of the drivers"), T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.")),
+      field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
+      field(tele, T("Data of the cars"), T("Tyres, brakes, fuel and damage of each driver. The game of everybody with Custom Shaders Patch sends them by itself. It applies from the next start of the server.")),
+      field(address, T("Address of the page"), T("The one your friends open. The data of the cars is sent there.")),
       field(files, T("Downloads"), T("They always need the code below.")),
       field(code, T("Code for your friends"), T("If you leave it empty, Pitwall makes one up. A new code locks out whoever only has the old one.")),
       field(all, T("Ask for the code to see the race too"), T("Without this, anybody with the address sees the race and the names of the drivers.")),
