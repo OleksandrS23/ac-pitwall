@@ -144,6 +144,8 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 
 Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the last races below.
 
+**Every kind of race has a table of its own:** F1, GT3, karts and so on, with the groups of your classes. Points of one never count in another. If you prefer a table for every single class, change it at **One table for each**.
+
 - **When points are given:** at the end of every race with people in it, by the final classification of the server. Races count from when you turn this on.
 - **Points:** a list with the winner first. It starts with 25, 18, 15, 12, 10, 8, 6, 4, 2, 1. Make it longer and more places score.
 - **Places count against:** everybody, with the bots, or only people. With only people, a race needs at least two of them to give points.

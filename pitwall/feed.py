@@ -52,7 +52,7 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "start": False, "idle": 0, "vote": False, "every": 3, "skipKinds": [], "skipTracks": [], "league": False, "points": POINTS, "against": "all", "fastest": False, "lang": "en", "secret": "", "salt": "", "items": {}, **d}
+        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "start": False, "idle": 0, "vote": False, "every": 3, "skipKinds": [], "skipTracks": [], "league": False, "points": POINTS, "against": "all", "fastest": False, "split": "kind", "lang": "en", "secret": "", "salt": "", "items": {}, **d}
         d["salt"] = d["salt"] or d["secret"]  # settings saved before the statistics came
         return d
 
@@ -75,7 +75,7 @@ class Friends:
 
     def state(self):
         d = self.load()
-        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "every", "skipKinds", "skipTracks", "league", "points", "against", "fastest")}}
+        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "every", "skipKinds", "skipTracks", "league", "points", "against", "fastest", "split")}}
 
     def save(self, new):
         with self.lock:
@@ -90,6 +90,7 @@ class Friends:
             d["start"], d["idle"] = bool(new.get("start")), new.get("idle") if new.get("idle") in MINUTES else 0
             d["vote"], d["every"] = bool(new.get("vote")), new.get("every") if new.get("every") in EVERY else 3
             d["league"], d["fastest"], d["against"] = bool(new.get("league")), bool(new.get("fastest")), "people" if new.get("against") == "people" else "all"
+            d["split"] = "class" if new.get("split") == "class" else "kind"
             d["points"] = parse_points(new["points"]) if "points" in new else d["points"]
             for k in ("skipKinds", "skipTracks"):
                 d[k] = sorted({str(x)[:120] for x in new.get(k) or []})[:2000]

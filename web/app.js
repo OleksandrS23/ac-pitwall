@@ -903,13 +903,14 @@ async function friendsPage(page) {
   const kinds = h("div", { class: "ticks" }, ticks(d.kinds.map(k => [k, T(k)]), d.skipKinds)), tracks = h("div", { class: "ticks" }, ticks(d.tracks.map(t => [t.key, t.title]), d.skipTracks));
   const off = el => [...el.querySelectorAll("input:not(:checked)")].map(x => x.dataset.key);
   const league = box("f-league", d.league), fastest = box("f-fastest", d.fastest), points = h("input", { type: "text", id: "f-points", value: d.points.join(", "), maxLength: 300, autocomplete: "off" });
+  const split = h("select", { id: "f-split" }, [["kind", T("Kind of race: F1, GT3, karts…")], ["class", T("Class: GT3 Sprint, GT3 Night…")]].map(([k, label]) => h("option", { value: k, selected: k === d.split }, label)));
   const against = h("select", { id: "f-against" }, [["all", T("Everybody, bots too")], ["people", T("Only people")]].map(([k, label]) => h("option", { value: k, selected: k === d.against }, label)));
   const day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const results = d.results.map(r => h("li", {}, h("div", {}, h("strong", {}, r.title), h("small", {}, `${day.format(r.at * 1000)} · ${r.people.map(p => `${p.place}. ${p.name} +${p.points}`).join(", ")}`)),
     button(T("Take out"), async b => { if (await ask(T("Take this race out?"), T("Its points are gone for everybody."), T("Take out"), true) && await act(b, () => api("league-remove", { id: r.id }))) again(); }, "quiet")));
   const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
   const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
-  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), league: league.checked, points: points.value, against: against.value, fastest: fastest.checked, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
+  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), league: league.checked, points: points.value, against: against.value, split: split.value, fastest: fastest.checked, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
   const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
   const again = () => { dirty = () => false; friendsPage(page); };
   const field = (input, label, help, wide) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : wide ? " long" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), help && h("small", {}, help)), h("div", { class: "input" }, input));
@@ -946,6 +947,7 @@ async function friendsPage(page) {
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
     h("section", { class: "panel" }, h("h2", {}, T("Leaderboard")),
       field(league, T("Points for every race"), T("The page gets a tab with the points of the month, of the year and altogether. Races count from when you turn this on.")),
+      field(split, T("One table for each"), T("Points of one never count in another. A change also counts for the races so far.")),
       field(points, T("Points"), T("The winner first. A change also counts for the races so far."), true),
       field(against, T("Places count against"), T("With only people, a race needs at least two of them to give points.")),
       field(fastest, T("One more point for the fastest lap")),

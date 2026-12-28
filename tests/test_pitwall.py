@@ -825,10 +825,10 @@ class FriendsPage(Page):
         lg, state = self.app.league, lambda at, *rows: {"cars": [{"name": "Ana", "guid": "111", "bot": False}, {"name": "AI-X", "bot": True}], "lastRace": {"at": at, "rows": [{"pos": i + 1, "name": n, "bot": n.startswith("AI"), "laps": laps, "gap": "", "best": best} for i, (n, laps, best) in enumerate(rows)]}}  # noqa: E731
         when = lambda y, m: time.mktime((y, m, 15, 20, 0, 0, 0, 0, -1))  # noqa: E731
 
-        def table(period):
+        def table(period, kind="Other"):
             self.site.kept.clear()
             code, raw = self.visit("/api/league/" + period)
-            return {p["name"]: (p["points"], p["races"], p["wins"]) for p in json.loads(raw)["table"]} if code == 200 else code
+            return {p["name"]: (p["points"], p["races"], p["wins"]) for b in json.loads(raw)["boards"] if b["id"] == kind for p in b["table"]} if code == 200 else code
         self.turn_on()
         self.assertEqual(table("all"), 404)  # off until somebody turns it on
         self.assertEqual(self.post("friends", on=True, points="25, x")[0], 400)
@@ -848,6 +848,16 @@ class FriendsPage(Page):
         self.turn_on(league=True, points="10, 5, 3", against="people", fastest=True)  # counts for the races so far too
         self.assertEqual(table("2026-11"), {"Ana": (10, 1, 1), "Rui": (5, 1, 0), "Eva": (0, 1, 0)})
         self.assertNotIn(b"111", self.visit("/api/league/all")[1])
+        self.app.game.set_next_start("alg", "drift")  # another kind of race: a table of its own
+        self.assertTrue(lg.look(state("23:00", ("Ana", 3, "1:41.000"), ("Rui", 3, "1:42.000")), when(2026, 10)))
+        self.assertEqual(table("2026-10", "Drift"), {"Ana": (11, 1, 1), "Rui": (5, 1, 0)})
+        self.assertEqual(table("2026-10"), {})
+        self.assertEqual(json.loads(self.visit("/api/league/all")[1])["last"], "Drift")
+        self.turn_on(league=True, points="10, 5, 3", split="class")
+        self.site.kept.clear()
+        self.assertEqual([b["id"] for b in json.loads(self.visit("/api/league/all")[1])["boards"]], ["Drift", "GT"])
+        self.assertEqual(self.post("league-remove", id=self.get("friends")["results"][0]["id"])[0], 200)
+        self.turn_on(league=True, points="10, 5, 3", against="people", fastest=True)
         raw = self.get("friends")["results"]
         self.assertEqual([p["name"] for p in raw[0]["people"]], ["Rui", "Ana"])
         self.assertEqual(self.post("league-remove", id=raw[0]["id"])[0], 200)

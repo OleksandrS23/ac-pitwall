@@ -1,4 +1,4 @@
-"""The points of the friends, by month, by year and altogether.
+"""The points of the friends in every kind of race, by month, by year and altogether.
 
 The server only remembers the last race. Each one with people in it is written down as it ended (results.json in Pitwall's own
 state folder), and the points are worked out when somebody looks: another way to give points also counts for the races so far.
@@ -12,6 +12,7 @@ import time
 
 from .drivers import alias
 from .files import BadRequest
+from .game import GROUP_ORDER, OTHER
 from .web import save_private
 
 STEP = 5
@@ -60,7 +61,11 @@ class League(threading.Thread):
     def load(self):
         try:
             d = json.loads(self.file.read_text("utf-8"))
-            return d if isinstance(d.get("races"), list) else {"last": "", "races": []}
+            if not isinstance(d.get("races"), list):
+                return {"last": "", "races": []}
+            for r in d["races"]:
+                r.setdefault("kind", OTHER)
+            return d
         except (OSError, ValueError, AttributeError):
             return {"last": "", "races": []}
 
@@ -92,20 +97,23 @@ class League(threading.Thread):
             people = any(not r.get("bot") for r in rows)
             if people:
                 track, cls = self.app.game.current()
-                titles = {t["key"]: t["title"] for t in self.app.game.tracks()}, {c["key"]: c["title"] for c in self.app.game.classes()}
-                d["races"] = d["races"][-KEEP + 1:] + [{"id": secrets.token_hex(4), "at": round(now), "track": titles[0].get(track, track), "class": titles[1].get(cls, cls), "rows": [
+                titles, c = {t["key"]: t["title"] for t in self.app.game.tracks()}, next((c for c in self.app.game.classes() if c["key"] == cls), {})
+                d["races"] = d["races"][-KEEP + 1:] + [{"id": secrets.token_hex(4), "at": round(now), "track": titles.get(track, track), "class": c.get("title") or cls, "kind": c.get("group") or OTHER, "rows": [
                     {**{k: r.get(k) for k in ("name", "laps", "gap", "best")}, "bot": bool(r.get("bot")), **({} if r.get("bot") else {"account": self._account(r.get("name"))})} for r in rows]}]
             save_private(self.file, d)
         return people
 
     def table(self, period):
-        """What the friends' page shows for '2026-12', '2026' or 'all'. No accounts, only the names used for the drivers there."""
+        """What the friends' page shows for '2026-12', '2026' or 'all': one table for each kind of race, or for each class.
+        Points of one never count in another. No accounts, only the names used for the drivers there."""
         d, races, now = self.app.friends.load(), self.load()["races"], time.localtime()
         months = sorted({time.strftime("%Y-%m", time.localtime(r["at"])) for r in races} | {time.strftime("%Y-%m", now)}, reverse=True)
-        people, shown = {}, []
+        boards, last = {}, None
         for race in races:
             if period != "all" and not time.strftime("%Y-%m", time.localtime(race["at"])).startswith(period):
                 continue
+            last = race["class"] if d["split"] == "class" else race["kind"]
+            people, shown = boards.setdefault(last, ({}, []))
             rows = []
             for r, place, n in score(race, d):
                 who = alias(d["salt"], r["account"] or "name " + str(r["name"]))
@@ -113,10 +121,11 @@ class League(threading.Thread):
                 p["name"], p["known"] = r["name"], bool(r["account"])  # the name used last
                 p["points"], p["races"], p["wins"], p["podiums"], p["best"] = p["points"] + n, p["races"] + 1, p["wins"] + (place == 1), p["podiums"] + (place <= 3), min(p["best"], place)
                 rows.append({"id": who, "name": r["name"], "place": place, "points": n})
-            won = race["rows"][0]
-            shown.append({"at": race["at"], "track": race["track"], "class": race["class"], "of": len(race["rows"]), "winner": won["name"], "people": rows})
-        order = sorted(people.values(), key=lambda p: (-p["points"], -p["wins"], -p["podiums"], p["best"], p["name"] or ""))
-        return {"period": period, "months": months, "years": sorted({m[:4] for m in months}, reverse=True), "table": order, "races": shown[:-16:-1], "count": len(shown)}
+            shown.append({"at": race["at"], "track": race["track"], "class": race["class"], "of": len(race["rows"]), "winner": race["rows"][0]["name"], "people": rows})
+        order = {g: n for n, g in enumerate(GROUP_ORDER)} if d["split"] == "kind" else {}
+        return {"period": period, "months": months, "years": sorted({m[:4] for m in months}, reverse=True), "last": last, "split": d["split"], "boards": [
+            {"id": k, "table": sorted(people.values(), key=lambda p: (-p["points"], -p["wins"], -p["podiums"], p["best"], p["name"] or "")), "races": shown[:-16:-1]}
+            for k, (people, shown) in sorted(boards.items(), key=lambda x: (order.get(x[0], len(order)), x[0].lower()))]}
 
     def recent(self):
         """For Pitwall itself: the last races, to take one out."""

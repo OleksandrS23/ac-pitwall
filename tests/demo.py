@@ -105,7 +105,9 @@ if __name__ == "__main__":
             grid = [(p[0], p[1]) for i, p in enumerate(names) if (n + i) % 5] + [(b, None) for b in bots]
             grid.sort(key=lambda g: (len(g[0]) * 7 + n * 13 + ord(g[0][-1]) * (n + 3)) % 11 + (3 if g[1] is None else 0))
             app.league.names.update(names)
+            app.game.current = lambda c=("gt3", "karts", "gt3-casual")[n % 3]: ("costa-norte", c)
             app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (13 - n) * 5 * 86400)
+        del app.game.current
         threading.Thread(target=drive, args=(page, fake), daemon=True).start()
         print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)
         try:

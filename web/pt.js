@@ -843,5 +843,9 @@ export default {
  "Last races": "Últimas corridas",
  "Race taken out. The points are worked out without it.": "Corrida tirada. Os pontos já não a contam.",
  "That race is no longer there.": "Essa corrida já não existe.",
- "The points have to be numbers with commas, the winner first. For example: 25, 18, 15, 12, 10.": "Os pontos têm de ser números com vírgulas, o vencedor primeiro. Por exemplo: 25, 18, 15, 12, 10."
+ "The points have to be numbers with commas, the winner first. For example: 25, 18, 15, 12, 10.": "Os pontos têm de ser números com vírgulas, o vencedor primeiro. Por exemplo: 25, 18, 15, 12, 10.",
+ "One table for each": "Uma tabela por cada",
+ "Points of one never count in another. A change also counts for the races so far.": "Os pontos de uma nunca contam na outra. Uma mudança também conta para as corridas já feitas.",
+ "Kind of race: F1, GT3, karts…": "Tipo de corrida: F1, GT3, karts…",
+ "Class: GT3 Sprint, GT3 Night…": "Categoria: GT3 Sprint, GT3 Noite…"
 };

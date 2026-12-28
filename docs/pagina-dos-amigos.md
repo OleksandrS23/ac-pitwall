@@ -144,6 +144,8 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 
 Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e as últimas corridas por baixo.
 
+**Cada tipo de corrida tem a sua tabela:** F1, GT3, karts, etc., conforme os grupos das tuas categorias. Os pontos de uma nunca contam na outra. Se preferires uma tabela por cada categoria, muda em **Uma tabela por cada**.
+
 - **Quando se ganham pontos:** no fim de cada corrida com pessoas, pela classificação final do servidor. As corridas contam a partir do momento em que ligas isto.
 - **Pontos:** uma lista com o vencedor primeiro. Começa com 25, 18, 15, 12, 10, 8, 6, 4, 2, 1. Se a fizeres maior, pontuam mais lugares.
 - **Os lugares contam contra:** toda a gente, com os bots, ou só pessoas. Só com pessoas, uma corrida precisa de pelo menos duas para dar pontos.

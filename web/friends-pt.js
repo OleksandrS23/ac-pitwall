@@ -215,5 +215,6 @@ export default {
  "Best place": "Melhor lugar",
  "Last races": "Últimas corridas",
  "won by {0}": "ganhou {0}",
- "No races with people in this period yet. Finish one and the points show up here.": "Ainda não há corridas com pessoas neste período. Acaba uma e os pontos aparecem aqui."
+ "No races with people in this period yet. Finish one and the points show up here.": "Ainda não há corridas com pessoas neste período. Acaba uma e os pontos aparecem aqui.",
+ "Kind of race": "Tipo de corrida"
 };

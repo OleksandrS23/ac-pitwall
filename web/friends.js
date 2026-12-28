@@ -124,7 +124,7 @@ let site = null, watching = false, current = null;
 // ---------------------------------------------------------------- the points
 
 const board = h("div");
-let period = "", boardKey = "", boardTimer = 0;
+let period = "", shelf = "", boardKey = "", boardTimer = 0;
 const monthName = m => { const d = new Date(m + "-15T12:00"), s = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { month: "long", year: "numeric" }).format(d); return s[0].toUpperCase() + s.slice(1); };
 
 async function loadBoard(fresh) {
@@ -139,14 +139,17 @@ async function loadBoard(fresh) {
   const kind = period === "all" ? "all" : period.length === 4 ? "year" : "month", go = p => { period = p; loadBoard(true); };
   const tab = (k, label, p) => h("button", { type: "button", class: "btn", "aria-pressed": String(kind === k), onclick: () => kind !== k && go(p) }, label), list = kind === "month" ? d.months : d.years;
   const at = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
+  const label = b => d.split === "kind" ? T(b.id) : b.id, b = d.boards.find(x => x.id === shelf) || d.boards.find(x => x.id === d.last);  // the one raced last, until somebody picks another
   board.replaceChildren(
     h("div", { class: "row periods" }, tab("month", T("Month"), month), tab("year", T("Year"), month.slice(0, 4)), tab("all", T("All time"), "all"),
       kind !== "all" && h("select", { "aria-label": kind === "month" ? T("Month") : T("Year"), onchange: e => go(e.target.value) }, (list.includes(period) ? list : [period, ...list]).map(p => h("option", { value: p, selected: p === period }, kind === "month" ? monthName(p) : p)))),
-    d.table.length ? h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
-      h("tbody", {}, d.table.map((p, i) => h("tr", { class: i < 3 ? "first" : "" }, h("td", {}, h("b", {}, i + 1)), h("td", {}, p.known && site.stats ? h("button", { type: "button", class: "link", onclick: () => { location.hash = "#race"; setTimeout(() => choose(null, p.id, p.name)); } }, p.name) : p.name, p.name === me ? h("small", {}, T("you")) : ""),
+    d.boards.length > 0 && h("div", { class: "row periods kinds", role: "group", "aria-label": T("Kind of race") }, d.boards.map(x => h("button", { type: "button", class: "btn", "aria-pressed": String(x === b), onclick: () => { shelf = x.id; loadBoard(true); } }, label(x)))),
+    b && h("h2", {}, label(b)),
+    b ? h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
+      h("tbody", {}, b.table.map((p, i) => h("tr", { class: i < 3 ? "first" : "" }, h("td", {}, h("b", {}, i + 1)), h("td", {}, p.known && site.stats ? h("button", { type: "button", class: "link", onclick: () => { location.hash = "#race"; setTimeout(() => choose(null, p.id, p.name)); } }, p.name) : p.name, p.name === me ? h("small", {}, T("you")) : ""),
         h("td", { class: "num" }, h("strong", {}, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.best + "."))))))
       : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
-    d.races.length > 0 && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, d.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
+    b && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
       h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points)))))))));
 }
 
