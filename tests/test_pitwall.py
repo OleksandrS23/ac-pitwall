@@ -788,6 +788,10 @@ class FriendsPage(Page):
         self.assertNotIn(b"7656", b"".join(self.visit(p)[1] for p in ("/api/live", "/api/driver/0", "/api/drivers")))
         for path in ("/api/driver/200", "/api/driver/x", "/api/driver/0/..", "/api/picture/200", "/api/picture/0"):
             self.assertEqual(self.visit(path)[0], 404, path)
+        f = self.app.friends.file
+        f.write_text(json.dumps({k: v for k, v in json.loads(f.read_text()).items() if k not in ("salt", "stats")}))  # settings of an older version
+        self.site.kept.clear()
+        self.assertEqual(len(json.loads(self.visit("/api/drivers")[1])["drivers"]), 1)
         self.turn_on(stats=False)
         self.site.kept.clear()
         self.assertEqual(json.loads(self.visit("/api/drivers")[1])["drivers"], [])

@@ -46,7 +46,9 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        return {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "secret": "", "salt": "", "items": {}, **d}
+        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "secret": "", "salt": "", "items": {}, **d}
+        d["salt"] = d["salt"] or d["secret"]  # settings saved before the statistics came
+        return d
 
     def files(self):
         out = {}

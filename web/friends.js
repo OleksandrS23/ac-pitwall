@@ -137,7 +137,7 @@ function race() {
     const s = d.session, w = d.weather, run = s.type === "Race", best = Math.min(...cars.map(c => c.best ?? Infinity));
     head.replaceChildren(h("strong", {}, SESSION[s.type] || s.name || ""), d.safetyCar ? h("span", { class: "sc" }, `Safety car · ${d.safetyCar} km/h`) : "",
       h("span", { class: "num" }, run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0))),
-      h("span", {}, `${w.time} · ${sky(w.type)} · ` + T("air {0}° · track {1}° · grip {2}%", Math.round(w.ambient), Math.round(w.road), Math.round(w.grip * 100))));
+      h("span", {}, [w.time, w.type && w.type !== "None" && sky(w.type), T("air {0}° · track {1}° · grip {2}%", Math.round(w.ambient), Math.round(w.road), Math.round(w.grip * 100))].filter(Boolean).join(" · ")));
     list.replaceChildren(...(cars.length ? cars.map(c => h("li", { class: (c.bot ? "" : "person ") + (c.id === picked ? "on" : "") },
       h("button", { type: "button", onclick: () => pick(c.id), "aria-pressed": String(c.id === picked) }, h("b", {}, c.pos), h("span", { class: "who" }, c.name, !c.bot && c.name === me ? h("em", {}, T("you")) : "", h("small", {}, c.inPit ? T("In the pits") : c.car)),
         h("span", { class: "num laps" }, h("span", { class: c.best && c.best === best ? "best" : "" }, lap(c.best)), h("small", {}, run ? plural(c.laps, T("lap"), T("laps")) : T("last {0}", lap(c.last))))))) : [h("li", { class: "none" }, T("No cars on track yet."))]));
