@@ -2,7 +2,7 @@
 
 [English](friends.md)
 
-Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Se deixares, também podem ligar o servidor e votar na próxima corrida. Não podem mudar as tuas definições.
+Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Se deixares, também podem ligar o servidor, votar na próxima corrida e juntar pontos. Não podem mudar as tuas definições.
 
 É opcional, e está desligada até a ligares.
 
@@ -129,6 +129,8 @@ Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia 
 
 Liga em **Amigos → Votação para a próxima corrida**. A página ganha um separador, **Votar**, aberto sempre que o servidor está ligado.
 
+![A votação, com a imagem de cada pista](vote.png)
+
 1. A página sugere corridas, com a imagem de cada pista: até seis por cada **tipo de corrida** (F1, GT3, karts, etc.), tiradas à sorte das que servem. As últimas em que se correu ficam de fora enquanto houver outras.
 2. **Escolher entre todas as pistas** mostra-as todas, com pesquisa. Depois da pista escolhe-se a categoria.
 3. **O servidor só muda quando a corrida acabar, nunca antes.** Primeiro fazem-se o treino, a qualificação e a corrida até ao fim. Ganha o tipo com mais votos, e depois a pista com mais votos dentro desse tipo. Toda a gente tem de voltar a entrar, como em qualquer troca de pista.
@@ -146,6 +148,8 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 
 Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e as últimas corridas por baixo.
 
+![A classificação](leaderboard.png)
+
 **Cada tipo de corrida tem a sua tabela:** F1, GT3, karts, etc., conforme os grupos das tuas categorias. Os pontos de uma nunca contam na outra. Se preferires uma tabela por cada categoria, muda em **Uma tabela por cada**.
 
 - **Quando se ganham pontos:** no fim de cada corrida com pessoas, pela classificação final do servidor. As corridas contam a partir do momento em que ligas isto.
@@ -157,6 +161,8 @@ Liga em **Amigos → Classificação**. A página ganha um separador com os pont
 - **Tirar uma corrida**, por exemplo um teste, faz-se em **Últimas corridas**, na Pitwall.
 
 Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página só mostra nomes, nunca contas.
+
+**Para começar do zero:** para o servidor, muda o nome a esse ficheiro e volta a ligar. As estatísticas dos pilotos são outro ficheiro, `stats/players.json`, na pasta de dados do servidor, e recomeçam da mesma maneira. O servidor tem de estar parado, porque volta a escrevê-las quando se desliga.
 
 ## Tudo sobre um piloto
 

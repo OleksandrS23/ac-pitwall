@@ -2,7 +2,7 @@
 
 [Português](pagina-dos-amigos.md)
 
-A separate page where your friends watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. If you allow it, they can also start the server and vote on the next race. They cannot change your settings.
+A separate page where your friends watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. If you allow it, they can also start the server, vote on the next race and collect points. They cannot change your settings.
 
 It is optional, and off until you turn it on.
 
@@ -129,6 +129,8 @@ The server needs a password for this. Without one, anybody could start it.
 
 Turn it on under **Friends → Vote for the next race**. The page gets a tab, **Vote**, which is open whenever the server is on.
 
+![The vote, with a picture of each track](vote.png)
+
 1. The page suggests races, with a picture of each track: up to six for each **kind of race** (F1, GT3, karts and so on), picked at random among the ones that fit. The last ones raced stay out while there are others.
 2. **Choose from every track** shows them all, with a search. After the track comes the class.
 3. **The server changes when the race is over, never before.** Practice, qualifying and the race are driven to the end first. The kind with the most votes wins, and then the track with the most votes in it. Everybody has to join again, as with any change of track.
@@ -146,6 +148,8 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 
 Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the last races below.
 
+![The leaderboard](leaderboard.png)
+
 **Every kind of race has a table of its own:** F1, GT3, karts and so on, with the groups of your classes. Points of one never count in another. If you prefer a table for every single class, change it at **One table for each**.
 
 - **When points are given:** at the end of every race with people in it, by the final classification of the server. Races count from when you turn this on.
@@ -156,7 +160,7 @@ Turn it on under **Friends → Leaderboard**. The page gets a tab with the point
 - **You can change your mind.** Pitwall keeps how every race ended and works out the points when somebody looks, so another list of points also counts for the races so far.
 - **Take a race out** under **Last races** in Pitwall, for example a test.
 
-The results are in `results.json`, in the state folder of Pitwall. The page only shows names, never accounts.
+The results are in `results.json`, in the state folder of Pitwall. The page only shows names, never accounts. [How to start again](../README.md#where-things-are-kept).
 
 ## Everything about a driver
 

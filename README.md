@@ -1,35 +1,72 @@
 # Pitwall
 
-Run your private Assetto Corsa server from a phone or a computer: live track map, race, settings, bots, car classes and tracks. No more editing files by hand.
+[![Tests](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml/badge.svg)](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/OleksandrS23/ac-pitwall?label=release)](https://github.com/OleksandrS23/ac-pitwall/releases/latest) [![Licence](https://img.shields.io/github/license/OleksandrS23/ac-pitwall?label=licence)](LICENSE)
+
+Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
 ![The live page: track map with every car, times and quick controls](docs/live.png)
 
-| Settings, with the basics first | On the phone |
-|---|---|
-| ![Settings in categories](docs/settings.png) | <img src="docs/phone.png" alt="The live page on a phone" width="260"> |
+*All pictures are of the demo, with invented tracks, cars and drivers.*
 
-*Pictures of the demo, with invented tracks, cars and drivers.*
+**[Install](#install)** · **[A server from zero](docs/private-server.md)** · **[A page for your friends](docs/friends.md)** · **Em português: [servidor de raiz](docs/servidor-privado.md), [página dos amigos](docs/pagina-dos-amigos.md)**
+
+## For you
+
+### Put a race together
+
+Pick a track and a class, and change the cars, the slots and the rules right there: tyre wear, fuel, damage, driving aids, sessions, weather and grip. **Change without saving** keeps it to that race. Or save it in the class, or in a new one.
+
+![The Race page, with the cars and the rules of a class](docs/race.png)
+
+### And the rest of the server
+
+| | |
+|---|---|
+| **Live** | The track with every car at up to 60 fps, times, session, weather, chat, safety car, and the level of each bot. |
+| **Settings** | About 85, in categories, with the basics first. Set them for everything, for one track or for one class. The page says which value really applies, and why. |
+| **Bots** | How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
+| **Classes** | Groups of cars with rules of their own, general rules for all the others, and the livery of each slot picked from its picture. |
+| **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
+| **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, and the last 5 can be undone. |
+| **Undo** | Every change of the settings keeps a copy of the files from before. |
+
+| Settings, with the basics first | On the phone, for you | And for your friends |
+|---|---|---|
+| ![Settings in categories](docs/settings.png) | <img src="docs/phone.png" alt="The live page on a phone" width="230"> | <img src="docs/phone-vote.png" alt="The vote on a phone" width="230"> |
+
+## For your friends
+
+An optional page that opens in any browser. It cannot change your settings, and every part of it is off until you turn it on. [How to set it up](docs/friends.md).
+
+### Vote on the next race
+
+Suggestions with a picture of each track, or any track from the whole list. Or stay on the same one. The server only changes when the race is over.
+
+![The vote, with a picture of each track](docs/vote.png)
+
+### Everything about a driver
+
+A dashboard that fills a second monitor: gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage, sent by the driver's own game.
+
+![The dashboard of a driver](docs/friends.png)
+
+### Points by month and by year
+
+A table for each kind of race, with your own list of points.
+
+![The leaderboard](docs/leaderboard.png)
+
+They can also **join with one button**, **start the server** with the password of the game, and **download the mods** they are missing. When nobody is left, the server can stop by itself.
+
+**In English and Portuguese**, both pages.
 
 ## What you need
 
-- **[AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the AssettoServer version with racing bots, running in Docker. Pitwall uses its `BotDriverPlugin`, `WebPortalPlugin` and `ServerToolsPlugin`, and its `cfg/`, `presets/tracks/` and `presets/classes/` folders.
+- **[AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the AssettoServer version with racing bots, running in Docker. Pitwall uses its `BotDriverPlugin`, `WebPortalPlugin` and `ServerToolsPlugin`, and its `cfg/`, `presets/tracks/` and `presets/classes/` folders. No server yet? [Start from zero](docs/private-server.md).
 - Docker, ZimaOS or CasaOS on the same machine.
 - A private network such as [Tailscale](https://tailscale.com).
 
-The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the original server of the game do not work yet. The normal AssettoServer is next.
-
-## What it does
-
-- **Live:** the track with every car at up to 60 fps, times, session, weather, chat, safety car, and each bot's level.
-- **Race:** pick a track and a class and change now, or keep the pair for later. The cars of the class are right there, to take some out, add others or change the slots for people and bots. So are the rules: tyre wear, fuel, damage, aids, sessions, weather and grip, with switches. Change without saving to have them for that race only (until the next change of race, or until the server stops), save them in the class, or make a new class out of them. Saved races are sorted into groups (F1, GT3, Drift, Karts, Rally and so on) by the name of the class, and you can choose another group for a class.
-- **Settings:** about 85, in categories, with the basics first and the rest under *Advanced*. Set them for everything, for one track or for one class. The page says which value really applies and why.
-- **Bots:** how many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart.
-- **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
-- **Classes and tracks:** build groups of cars with rules of their own, set the general rules for all the others, and add the tracks it finds in the server's folder.
-- **Mods:** drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, asks in which classes a new car should race, and the last 5 can be undone.
-- **Friends' page (optional):** a separate page, for any browser, where your friends watch the race, see everything about each driver on a full screen dashboard (gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage), join with one button, start the server, vote on the next race and collect points by month and year and download the mods they are missing. They cannot change your settings. [How to set it up](docs/friends.md) ([em português](docs/pagina-dos-amigos.md)).
-- **Undo:** every change keeps a copy of the files from before.
-- **English and Portuguese.**
+The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the original server of the game do not work yet.
 
 ## Install
 
@@ -52,6 +89,17 @@ With AssettoServer-AI-Race already running in Docker:
 **Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image. The installed version is under the name, at the top of the page.
 
 **Forgot the password?** Delete `auth.json` in the state folder and restart the app.
+
+## Where things are kept
+
+| What | Where |
+|---|---|
+| Races, wins, laps and best laps of each driver | `stats/players.json`, in the data folder of the server |
+| The races that count for the leaderboard | `results.json`, in the state folder of Pitwall |
+| The settings and the downloads of the friends' page | `friends.json`, in the state folder |
+| Your password | `auth.json`, in the state folder |
+
+**To start the statistics or the leaderboard again:** stop the server first, since it writes its statistics once more when it stops. Then rename `players.json` or `results.json`, and start it. To take out a single race, use **Friends → Last races**.
 
 ## Safety
 

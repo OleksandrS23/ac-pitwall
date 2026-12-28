@@ -41,7 +41,7 @@ No PC com o jogo, abre a Linha de Comandos e corre isto. Se o jogo estiver noutr
 set AC=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa
 set OUT=%USERPROFILE%\Desktop\ac-data
 robocopy "%AC%\content\cars" "%OUT%\content\cars" data.acd collider.kn5 ui_car.json ui_skin.json preview.jpg /S
-robocopy "%AC%\content\tracks" "%OUT%\content\tracks" *.kn5 *.ini *.ai *.json map.png /S
+robocopy "%AC%\content\tracks" "%OUT%\content\tracks" *.kn5 *.ini *.ai *.json map.png preview.png /S
 robocopy "%AC%\system\data" "%OUT%\system\data" surfaces.ini
 ```
 
@@ -87,6 +87,7 @@ No Content Manager: **Drive → Online**, junta `<endereço>:8081` e entra com a
 | A Pitwall não abre | O Tailscale tem de estar ligado no aparelho que estás a usar, e o endereço no ficheiro tem de ser o do servidor. |
 | Uma categoria diz que faltam carros | Copia esses carros do jogo, como no passo 3. |
 | Os bots não andam numa pista | Não tem linha de IA, ou é antiga. A página **Pistas** diz quais. |
+| Uma corrida por tempo continua minutos depois de o vencedor acabar, e ele não fica em primeiro no resultado | É um erro desta versão do servidor do jogo: todos menos o vencedor fazem mais uma volta. As corridas por voltas acabam bem: usa **Voltas da corrida** em vez de **Tempo da corrida**. |
 | Um amigo é expulso ao entrar | O carro ou a pista dele é outra versão. Todos precisam dos mesmos ficheiros. |
 
 **Mods:** larga o ficheiro do carro ou da pista, tal como veio do site, na página **Mods**. Quem jogar instala-o também no próprio jogo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.

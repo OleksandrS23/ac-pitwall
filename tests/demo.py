@@ -20,7 +20,7 @@ from pitwall.app import App, make_handler  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
 
 TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "Lakeside Park", "Canada", 30, True), ("old-harbour", "Old Harbour Street Circuit", "Malta", 18, True),
-          ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
+          ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("passo", "Passo del Vento", "Italy", 26, True), ("fjordring", "Fjordring", "Norway", 24, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
 CARS = [("vento_gt3", "Vento GT3", "Vento", 540), ("aro_r8c", "Aro R8 Cup", "Aro", 520), ("lince_gt3", "Lince GT3 Evo", "Lince", 550), ("brisa_mx", "Brisa MX Cup", "Brisa", 160),
         ("kart_270", "Kart 270", "Rua Kart", 9), ("faisca_79", "Faísca 312 (1979)", "Faísca", 510)]
 CASUAL = "ABS_ALLOWED=2\nTC_ALLOWED=2\nSTABILITY_ALLOWED=1\nAUTOCLUTCH_ALLOWED=1\nTYRE_BLANKETS_ALLOWED=1\nDAMAGE_MULTIPLIER=0\nFUEL_RATE=0\nTYRE_WEAR_RATE=0\n"
@@ -30,6 +30,9 @@ CLASSES = [("gt3", "GT3", "Three brands, equal pace", CARS[:3], 4, 20), ("gt3-ca
 
 def lane(key):
     """An invented track in the format of the game: every name another shape."""
+    if key == "costa-norte":  # the one on the live map
+        points = [Fake.pos(None, i / 600) for i in range(600)]
+        return struct.pack("<iiii", 7, 600, 0, 0) + b"".join(struct.pack("<ffffi", x, 0, z, i * 5.0, i) for i, (x, z) in enumerate(points))
     r = random.Random(key)
     waves = [(n, r.uniform(20, 260) / n, r.uniform(0, 6.3)) for n in (2, 3, 4, 5, 7)]
     out = b""
@@ -40,14 +43,27 @@ def lane(key):
     return struct.pack("<iiii", 7, 600, 0, 0) + out
 
 
-def scene(key):
-    """A picture without anything in it but a sky and hills, as a PNG."""
-    r, w, h = random.Random(key), 320, 180
-    sky, hill, hills = [r.randint(90, 200) for _ in range(3)], [r.randint(20, 90) for _ in range(3)], [(r.uniform(.01, .05), r.uniform(8, 26), r.uniform(0, 6)) for _ in range(3)]
-    top = [105 + sum(b * math.sin(a * x + c) for a, b, c in hills) for x in range(w)]
-    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (hill if y > top[x] else [min(255, c + y // 3) for c in sky])) for y in range(h))
+def scene(key, w=480, h=270):
+    """An invented landscape as a PNG: a sky, a low sun and four rows of hills."""
+    r = random.Random(key + "!")
+    top, low, near = [(24, 52, 92), (242, 158, 96), (28, 44, 40)] if r.random() < .4 else [(58, 118, 178), (214, 226, 222), (30, 66, 48)] if r.random() < .6 else [(52, 58, 84), (226, 186, 170), (36, 40, 58)]
+    mix = lambda a, b, k: tuple(x + (y - x) * k for x, y in zip(a, b))  # noqa: E731
+    sun, rows = (w * r.uniform(.2, .8), h * r.uniform(.3, .5)), []
+    ridges = []
+    for n in range(4):
+        waves = [(f * r.uniform(.7, 1.3), a, r.uniform(0, 6.3)) for f, a in ((.008, 26), (.021, 12), (.055, 4), (.13, 1.6))]
+        ridges.append(([h * (.5 + n * .13) + sum(a * math.sin(f * x + c) for f, a, c in waves) for x in range(w)], mix(low, near, .28 + n * .24)))
+    for y in range(h):
+        row = bytearray(1)
+        for x in range(w):
+            c = mix(top, low, min(1, y / (h * .62)))
+            c = mix(c, (255, 244, 214), max(0, 1 - math.hypot(x - sun[0], y - sun[1]) / 120) ** 2 * .8)
+            for line, colour in ridges:
+                c = mix(c, colour, max(0, min(1, y - line[x])))
+            row += bytes(int(max(0, min(255, v))) for v in c)
+        rows.append(bytes(row))
     part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(rows))) + part(b"IEND", b"")
 
 
 def make(root):
@@ -60,7 +76,7 @@ def make(root):
         "[RACE]\nLAPS=10\nTIME=0\nWAIT_TIME=60\nIS_OPEN=2\n\n[DYNAMIC_TRACK]\nSESSION_START=96\nLAP_GAIN=30\n\n[WEATHER_0]\nGRAPHICS=3_clear_type=16\nBASE_TEMPERATURE_AMBIENT=20\nBASE_TEMPERATURE_ROAD=8\nWIND_BASE_SPEED_MIN=0\nWIND_BASE_SPEED_MAX=5\n")
     put("cfg/plugin_bot_driver_cfg.yml", "AiStrength: 88\nMaxBots: -1\nPersonalities:\n" + "".join(f"  - Name: {n}\n    Share: {s}\n" for n, s in (("Balanced", 40), ("DiveBomber", 20), ("Chill", 20), ("FuelSaver", 20))))
     put("cfg/extra_cfg.yml", "EnableWeatherFx: true\n")
-    put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS[:5]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\n  - lakeside+gt3-casual\n  - costa-norte+brisa-cup\nClass: gt3\n")
+    put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS if t[4]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\n  - lakeside+gt3-casual\n  - costa-norte+brisa-cup\nClass: gt3\n")
     put("current-preset", "costa-norte+gt3")
     for key, title, country, boxes, ai in TRACKS:
         put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")
@@ -74,7 +90,7 @@ def make(root):
         put(f"content/cars/{key}/ui/ui_car.json", f'{{"name": "{name}", "brand": "{brand}", "bhp": "{power} bhp"}}')
     for key, title, text, cars, people, bots in CLASSES:
         put(f"presets/classes/{key}/entry_list.ini", "\n".join(f"[CAR_{i}]\nMODEL={cars[i % len(cars)][0]}\nSKIN=\n" + ("AI=fixed\n" if i >= people else "") for i in range(people + bots)))
-        put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n{CASUAL if key == 'gt3-casual' else ''}\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n")
+        put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n{CASUAL if key == 'gt3-casual' else ''}\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n" + ("GROUP=Single-seaters\n" if key == "classics" else ""))
 
 
 def past(root):

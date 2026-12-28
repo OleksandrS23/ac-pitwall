@@ -41,7 +41,7 @@ On the PC with the game, open the Command Prompt and run this. If the game is in
 set AC=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa
 set OUT=%USERPROFILE%\Desktop\ac-data
 robocopy "%AC%\content\cars" "%OUT%\content\cars" data.acd collider.kn5 ui_car.json ui_skin.json preview.jpg /S
-robocopy "%AC%\content\tracks" "%OUT%\content\tracks" *.kn5 *.ini *.ai *.json map.png /S
+robocopy "%AC%\content\tracks" "%OUT%\content\tracks" *.kn5 *.ini *.ai *.json map.png preview.png /S
 robocopy "%AC%\system\data" "%OUT%\system\data" surfaces.ini
 ```
 
@@ -87,6 +87,7 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 | Pitwall does not open | Tailscale must be on in the device you are using, and the address in the file must be the server's. |
 | A class says cars are missing | Copy those cars from the game, as in step 3. |
 | The bots do not move on a track | It has no AI line, or an old one. The **Tracks** page says which. |
+| A race by time goes on for minutes after the winner finished, and the winner is not first in the result | A mistake in this version of the game server: everybody but the winner drives one more lap. Races by laps end well: set **Race laps** instead of **Race time**. |
 | A friend is thrown out on joining | Their car or track is another version. Everybody needs the same files. |
 
 **Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.
