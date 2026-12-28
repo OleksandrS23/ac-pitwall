@@ -146,6 +146,17 @@ form.row input { flex: 1; }
 .console { max-height: 380px; overflow: auto; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; } .console:empty { display: none; }
 .editor { min-height: 420px; resize: vertical; white-space: pre; overflow: auto; } .editor + .row { margin-top: 10px; }
 
+.drop { display: grid; justify-items: center; gap: 4px; padding: 44px 20px; border: 2px dashed var(--edge); border-radius: 10px; text-align: center; cursor: pointer; }
+.drop strong { font-size: 18px; font-weight: 600; } .drop:hover, .drop.over { background: var(--panel); border-color: var(--yellow); } #mod:focus-visible + .drop { outline: 3px solid var(--yellow); outline-offset: 2px; }
+progress { width: 100%; height: 12px; accent-color: var(--yellow); margin: 6px 0 12px; }
+.one { max-width: 640px; } .row.keep { flex-wrap: nowrap; margin-bottom: 14px; } .keep input { flex: none; }
+.cards.mods { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); margin-bottom: 14px; } .cards .mod > :last-child { margin-top: 0; }
+.modhead { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; } .modhead input { margin-top: 4px; } .modhead strong { font-size: 18px; font-weight: 600; } .modhead label { min-width: 0; overflow-wrap: anywhere; }
+.checks { list-style: none; margin: 0 0 12px; padding: 0; } .checks li { position: relative; padding: 3px 0 3px 26px; } .checks li::before { position: absolute; left: 2px; font-weight: 600; }
+.checks .ok::before { content: "✓"; color: var(--green); } .checks .warn { color: var(--text); } .checks .warn::before { content: "!"; left: 6px; color: var(--orange); } .checks .bad { color: var(--red); } .checks .bad::before { content: "✕"; }
+.layouts .hint { margin-bottom: 8px; } .layout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; margin-bottom: 10px; } .layout small { grid-column: 2; }
+main a { color: var(--text); }
+
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--edge); border-radius: 12px; padding: 22px; width: min(440px, calc(100vw - 32px)); }
 dialog.wide { width: min(1000px, calc(100vw - 32px)); } dialog.wide .liveries { max-height: 60vh; overflow-y: auto; margin-top: 14px; padding: 4px; }
 .liveries { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 46%), 1fr)); gap: 12px; }

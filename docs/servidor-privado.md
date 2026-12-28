@@ -89,6 +89,6 @@ No Content Manager: **Drive → Online**, junta `<endereço>:8081` e entra com a
 | Os bots não andam numa pista | Não tem linha de IA, ou é antiga. A página **Pistas** diz quais. |
 | Um amigo é expulso ao entrar | O carro ou a pista dele é outra versão. Todos precisam dos mesmos ficheiros. |
 
-**Mods:** instala-os primeiro no jogo, corre outra vez o passo 3 e copia só o que for novo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.
+**Mods:** larga o ficheiro do carro ou da pista, tal como veio do site, na página **Mods**. Quem jogar instala-o também no próprio jogo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.
 
 **Atualizar:** a Pitwall vai buscar a imagem mais recente sempre que a app é atualizada ou guardada outra vez. O servidor do jogo fica na versão com que a Pitwall foi testada.

@@ -89,6 +89,6 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 | The bots do not move on a track | It has no AI line, or an old one. The **Tracks** page says which. |
 | A friend is thrown out on joining | Their car or track is another version. Everybody needs the same files. |
 
-**Mods:** install them in the game first, run step 3 again and copy only what is new. Many authors ask you not to upload their files again: send your friends the link of the mod.
+**Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.
 
 **Update:** Pitwall gets the newest image every time the app is updated or saved again. The game server stays on the version Pitwall was tested with.

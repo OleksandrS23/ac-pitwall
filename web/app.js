@@ -119,7 +119,7 @@ let timer = 0, polling = false, dirty = () => false;
 
 const PAGES = [
   ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
-  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["advanced", T("Advanced"), advancedPage],
+  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["advanced", T("Advanced"), advancedPage],
 ];
 
 const titleOf = (list, key) => list?.find(x => x.key === key)?.title || key || "?";
@@ -735,9 +735,135 @@ async function tracksPage(page) {
         const name = h("input", { type: "text", value: t.title, maxLength: 80, "aria-label": T("Track name") });
         return h("article", { class: "panel" }, name, h("p", { class: "muted" }, `${t.folder}${t.config ? " / " + t.config : ""}${t.boxes ? " · " + T("{0} pit boxes", t.boxes) : ""}`), h("p", { class: t.ai === "ok" ? "" : "warn" }, state[t.ai]),
           button(T("Add"), async b => { if (await act(b, () => api("track", { folder: t.folder, config: t.config, title: name.value }))) tracksPage(page); }, "main"));
-      })) : h("p", {}, T("Copy the folder of the track to") + " ", h("code", {}, "data/content/tracks"), " " + T("on the server and come back here. It shows up by itself."))),
+      })) : h("p", {}, T("Copy the folder of the track to") + " ", h("code", {}, "data/content/tracks"), " " + T("on the server and come back here. It shows up by itself."), " ", h("a", { href: "#mods" }, T("Or drop the zip on the Mods page."))),
     h("section", {}, h("h2", {}, T("On the server ({0})", game.tracks.length)), h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Country"), T("Pit boxes"), "Bots"].map(x => h("th", { scope: "col" }, x)))),
-      h("tbody", {}, game.tracks.map(t => h("tr", {}, h("td", {}, h("strong", {}, t.title), h("small", {}, t.key)), h("td", {}, t.country || "–"), h("td", { class: "num" }, t.boxes ?? "–"), h("td", {}, !t.installed ? h("span", { class: "error" }, T("Files missing")) : t.ai ? T("Yes") : T("No")))))))));
+      h("tbody", {}, game.tracks.map(t => h("tr", {}, h("td", {}, h("strong", {}, t.title), h("small", {}, t.key)), h("td", {}, t.country || "–"), h("td", { class: "num" }, t.boxes ?? "–"), h("td", {}, !t.installed ? h("span", { class: "error" }, T("Files missing")) : t.ai ? T("Yes") : T("No"))))))))));
+}
+
+// ---------------------------------------------------------------- mods
+
+const PART = 4 * 1024 * 1024;
+let sending = null;       // the upload goes on while other pages are open: { name, size, got, stop }
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+/** Send a file in pieces. A piece that fails is sent again, so a phone can lose the network for a moment. */
+async function sendMod(file, tell) {
+  if (sending) return;
+  sending = { name: file.name, size: file.size, got: 0, stop: null };
+  tell();
+  let id = "";
+  try {
+    ({ id } = await api("mod-start", { name: file.name, size: file.size }));
+    for (let fails = 0; sending.got < file.size;) {
+      if (sending.stop) throw new ApiError("");
+      let r, d;
+      try {
+        r = await fetch(`/api/mod-part?id=${id}&at=${sending.got}`, { method: "POST", headers: { "X-Pitwall": "1", "Content-Type": "application/octet-stream" }, body: file.slice(sending.got, sending.got + PART) });
+        d = await r.json();
+      } catch {
+        if (++fails > 8) throw new ApiError(T("The upload stopped. Check the connection and try again."));
+        await pause(1000 * fails);
+        continue;
+      }
+      if (r.status === 401) { start(); throw new ApiError(T("Your session ended. Sign in again.")); }
+      if (!r.ok) throw new ApiError(said(d.error) || T("That did not work."));
+      fails = 0; sending.got = d.got; tell();
+    }
+    await api("mod-check", { id });
+  } catch (e) {
+    if (id) api("mod-discard", { id }).catch(() => {});
+    if (e.message) toast(e instanceof ApiError ? e.message : T("Something went wrong on the page."), true);
+  } finally {
+    sending = null;
+    tell();
+  }
+}
+
+async function modsPage(page) {
+  const top = h("div"), past = h("section");
+  let wait = 0, here = true;
+  const when = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+  page.replaceChildren(h("h1", {}, "Mods"), h("p", { class: "lead" }, T("Drop here the file of a car or a track. Pitwall looks inside, tells you if it is good, and only installs it when you say so.")), top, past);
+
+  const tell = () => { if (here) sending ? progress() : refresh(); };
+  const take = list => {
+    if (!list?.length) return;
+    if (list.length > 1) toast(T("One file at a time. Starting with {0}.", list[0].name));
+    sendMod(list[0], tell);
+  };
+
+  let bar, count, canShare = false;
+  function progress() {
+    if (!bar?.isConnected) {
+      bar = h("progress", { max: 1, "aria-label": T("Sending") }); count = h("span", { class: "num muted" });
+      top.replaceChildren(h("section", { class: "panel" }, h("h2", {}, sending.name), bar, h("div", { class: "row spread" }, count, button(T("Cancel"), () => (sending.stop = true)))));
+    }
+    bar.value = sending.got / sending.size;
+    count.textContent = T("{0} of {1} sent", mb(sending.got), mb(sending.size));
+  }
+
+  function picker() {
+    const input = h("input", { type: "file", accept: ".zip,.rar,.7z", id: "mod", class: "hide", onchange: () => take(input.files) });
+    const box = h("label", { class: "drop", htmlFor: "mod" }, h("strong", {}, T("Pick a file, or drop it here")), h("small", {}, T("zip, rar or 7z, as it came from the site")));
+    const over = on => e => { e.preventDefault(); box.classList.toggle("over", on); };
+    box.addEventListener("dragover", over(true)); box.addEventListener("dragleave", over(false));
+    box.addEventListener("drop", e => { over(false)(e); take(e.dataTransfer.files); });
+    return h("section", {}, input, box);
+  }
+
+  function report(job) {
+    const picks = new Map(job.items.filter(x => x.pick).map(x => [x.key, true])), names = {};
+    const share = h("input", { type: "checkbox", checked: true, id: "m-share" });
+    const install = button(T("Install on the server"), async b => {
+      const chosen = job.items.filter(x => picks.get(x.key)).map(x => ({ key: x.key, layouts: Object.fromEntries((names[x.key] || []).filter(n => n.on.checked).map(n => [n.config, n.title.value])) }));
+      if (await act(b, () => api("mod-install", { id: job.id, picks: chosen, share: canShare && share.checked }))) {
+        await loadGame(); poll(); refresh();
+        const cars = job.items.some(x => x.kind === "car" && picks.get(x.key));
+        if (cars && await ask(T("Car installed"), T("To race with it, put it in a class. Everybody who plays also needs the mod on their own PC."), T("Go to the classes"))) location.hash = "#classes";
+      }
+    }, "main");
+    const update = () => { install.disabled = ![...picks.values()].some(Boolean); };
+    const cards = job.items.map(x => {
+      const on = h("input", { type: "checkbox", checked: !!x.pick, disabled: !x.ok, id: "m" + x.key, onchange: () => { picks.set(x.key, on.checked); update(); } });
+      names[x.key] = (x.layouts || []).filter(l => !l.listed).map(l => ({ config: l.config, info: l, on: h("input", { type: "checkbox", checked: true, "aria-label": T("Put on the list of tracks") }), title: h("input", { type: "text", value: l.title, maxLength: 80, "aria-label": T("Track name") }) }));
+      return h("article", { class: "panel mod" + (x.ok ? "" : " no") },
+        h("div", { class: "modhead" }, on, h("label", { htmlFor: "m" + x.key }, h("strong", {}, x.name), h("small", {}, [x.kind === "car" ? T("Car") : T("Track"), x.brand, x.folder, mb(x.size) + " " + T("on the server")].filter(Boolean).join(" · ")))),
+        h("ul", { class: "checks" }, x.checks.map(c => h("li", { class: c.level }, said(c.text)))),
+        x.ok && x.layouts && h("div", { class: "layouts" },
+          names[x.key].length > 0 && h("p", { class: "hint" }, T("Put on the list of tracks, with this name:")),
+          names[x.key].map(n => h("div", { class: "layout" }, n.on, n.title, h("small", {}, [n.info.pits || n.info.says ? T("{0} pit boxes", n.info.pits || n.info.says) : "", n.info.ai === "ok" ? T("with bots") : T("no bots")].filter(Boolean).join(" · ")))),
+          x.layouts.some(l => l.listed) && h("p", { class: "hint" }, T("Already on the list: {0}", x.layouts.filter(l => l.listed).map(l => l.title).join(", ")))));
+    });
+    const good = job.items.some(x => x.ok);
+    top.replaceChildren(h("section", { class: job.items.length > 1 ? "" : "one" }, h("h2", {}, job.name), h("div", { class: "cards mods" }, cards),
+      job.programs.length > 0 && h("p", { class: "warn" }, T("It brings programs: {0}. Pitwall does not copy them. Do not open them on your PC unless you trust who made them.", job.programs.join(", "))),
+      h("p", { class: "hint" }, T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
+      good && canShare && h("label", { class: "row keep" }, share, T("Keep the whole file for the players to download")),
+      h("div", { class: "row end" }, button(good ? T("Cancel") : T("Try another file"), async b => { await act(b, () => api("mod-discard", { id: job.id })); refresh(); }), good && install)));
+    update();
+  }
+
+  function draw({ job, done, share }) {
+    canShare = share;
+    if (sending) progress();
+    else if (!job || job.state === "sending") top.replaceChildren(picker());
+    else if (job.state === "reading") top.replaceChildren(h("section", { class: "panel" }, h("h2", {}, job.name), h("progress", { "aria-label": T("Looking inside") }), h("p", { class: "muted" }, T("Looking inside and counting the pit boxes. A large track can take a few minutes."))));
+    else if (job.state === "failed") top.replaceChildren(h("section", { class: "panel" }, h("h2", {}, job.name), h("p", { class: "error" }, said(job.error)), button(T("Try another file"), async b => { await act(b, () => api("mod-discard", { id: job.id })); refresh(); }, "main")));
+    else report(job);
+    past.replaceChildren(done.length > 0 && h("div", { class: "panel" }, h("h2", {}, T("Installed here")), h("p", { class: "hint" }, T("The last 5 can be undone.")),
+      h("ul", { class: "history" }, done.map(x => h("li", {}, h("span", {}, h("strong", {}, x.items.map(i => i.name).join(", ")), h("small", {}, `${when.format(x.at * 1000)} · ${x.file}`)),
+        button(T("Undo"), async b => { if (await ask(T("Undo this mod?"), T("What was on the server before comes back. A mod that was new is removed."), T("Undo"), true) && await act(b, () => api("mod-undo", { id: x.id }))) { await loadGame(); poll(); refresh(); } }))))) || "");
+    clearTimeout(wait);
+    if (job?.state === "reading") wait = setTimeout(refresh, 1200);
+  }
+
+  async function refresh() {
+    try { const d = await api("mods"); if (here) draw(d); } catch (e) { if (here) toast(e.message, true); }
+  }
+  tell();
+  if (sending) refresh();
+  return { leave: () => { here = false; clearTimeout(wait); } };
 }
 
 // ---------------------------------------------------------------- advanced
@@ -775,5 +901,5 @@ async function advancedPage(page) {
       h("div", { class: "row" }, button(T("Change password"), async b => { if (await act(b, () => api("account", { old: old.value, new: neu.value }))) old.value = neu.value = ""; }), button(T("Sign out"), async b => { if (await act(b, () => api("logout", {}))) { shown = ""; start(); } }))));
 }
 
-addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
+addEventListener("beforeunload", e => { if (dirty() || sending) e.preventDefault(); });
 start();

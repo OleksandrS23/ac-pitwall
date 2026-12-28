@@ -26,6 +26,7 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 - **Bots:** how many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart.
 - **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
 - **Classes and tracks:** build groups of cars, and add the tracks it finds in the server's folder.
+- **Mods:** drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, and the last 5 can be undone.
 - **Undo:** every change keeps a copy of the files from before.
 - **English and Portuguese.**
 
@@ -56,6 +57,7 @@ With AssettoServer-AI-Race already running in Docker:
 - It is meant for a private network. **Do not publish the port on the internet.**
 - The page has **no access to Docker**. A second container (`pitwall-guard`) does, without any port, and it only knows how to look at, start, stop and restart one container.
 - Only configuration files can be opened, never anything outside the server's data folder.
+- From a mod, only the data files the server needs are copied. Programs that come with it are never copied nor run.
 - One password (scrypt), limited tries, strict cookies, and no foreign host names.
 
 ## Develop

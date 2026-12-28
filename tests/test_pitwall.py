@@ -103,7 +103,7 @@ class Files(unittest.TestCase):
         self.assertEqual(yaml_list(files.yaml_list_add("Tracks: []\nClass: x\n", "Tracks", "c"), "Tracks"), ["c"])
 
 
-class Web(unittest.TestCase):
+class Page(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "data"
@@ -146,6 +146,8 @@ class Web(unittest.TestCase):
     def cfg(self, rel="cfg/server_cfg.ini"):
         return ini_read((self.root / rel).read_text())
 
+
+class Web(Page):
     # ---- access
 
     def test_nothing_without_login(self):
@@ -416,10 +418,12 @@ class Web(unittest.TestCase):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "game", "files", "remote", "schema"):
+        for name in ("app", "game", "files", "mods", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))
+                elif isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("note", "say") and len(node.args) == 2 and not isinstance(node.args[1], ast.Name):
+                    used |= set(texts(node.args[1]))
                 elif isinstance(node, ast.Dict):
                     for k, v in zip(node.keys, node.values):
                         if isinstance(k, ast.Constant) and k.value in ("message", "error"):
@@ -458,6 +462,176 @@ class Web(unittest.TestCase):
         self.post("power", action="stop")
         self.assertEqual(self.fake.calls[-1], "/stop")
         self.assertTrue(self.get("map")["available"])
+
+
+def zipped(files):
+    import io
+    import zipfile
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return b.getvalue()
+
+
+LINE7 = struct.pack("<ii", 7, 0)
+CAR = {"content/cars/novo/data.acd": b"dados", "content/cars/novo/novo.kn5": b"x" * 50, "content/cars/novo/collider.kn5": b"c", "content/cars/novo/ui/ui_car.json": b'{"name": "Carro Novo", "brand": "Y"}',
+       "content/cars/novo/skins/red/preview.jpg": b"jpg", "content/cars/novo/skins/red/livery.dds": b"dds", "content/cars/novo/sfx/a.bank": b"s", "content/cars/novo/setup.exe": b"MZ"}
+
+
+def track(name="serra", pits=5, layouts=("",), kn5=None, ai=True):
+    out = {}
+    for lay in layouts:
+        p = f"{name}/{lay}/" if lay else f"{name}/"
+        out[p + "data/surfaces.ini"] = b"[SURFACE_0]"
+        out[f"{name}/ui/{lay}/ui_track.json".replace("//", "/")] = f'{{"name": "Serra {lay}", "pitboxes": "30"}}'.encode()
+        if ai:
+            out[p + "ai/fast_lane.ai"] = out[p + "ai/pit_lane.ai"] = LINE7
+        if lay:
+            out[f"{name}/models_{lay}.ini"] = f"[MODEL_0]\nFILE={kn5 or name + '.kn5'}\n[DYNAMIC_OBJECT_0]\nFILE=balloon.kn5\n".encode()
+    out[f"{name}/{name}.kn5"] = b"".join(b"AC_PIT_%d\0AC_START_%d\0" % (i, i) for i in range(pits))
+    return out
+
+
+class ModsPage(Page):
+    def send(self, name, data, part=70):
+        code, d = self.post("mod-start", name=name, size=len(data))
+        self.assertEqual(code, 200, d)
+        at = 0
+        while at < len(data):
+            code, r = self.raw(d["id"], at, data[at:at + part])
+            self.assertEqual(code, 200, r)
+            at = r["got"]
+        self.assertEqual(self.post("mod-check", id=d["id"])[0], 200)
+        for _ in range(200):
+            job = self.get("mods")["job"]
+            if job["state"] != "reading":
+                return job
+            time.sleep(0.03)
+        self.fail("still reading")
+
+    def raw(self, ident, at, data, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
+        c.request("POST", f"/api/mod-part?id={ident}&at={at}", data, {"Cookie": self.cookie, "X-Pitwall": "1", **headers})
+        r = c.getresponse()
+        out = r.status, json.loads(r.read())
+        c.close()
+        return out
+
+    def install(self, job, layouts=None):
+        return self.post("mod-install", id=job["id"], picks=[{"key": x["key"], "layouts": layouts or {}} for x in job["items"] if x["pick"]])
+
+    def test_a_car(self):
+        job = self.send("carro.zip", zipped(CAR))
+        x = job["items"][0]
+        self.assertEqual((job["state"], x["kind"], x["folder"], x["name"], x["ok"], job["programs"]), ("ready", "car", "novo", "Carro Novo", True, ["setup.exe"]))
+        self.assertEqual(self.install(job)[0], 200)
+        here = self.root / "content/cars/novo"
+        self.assertEqual(sorted(str(p.relative_to(here)) for p in here.rglob("*") if p.is_file()), ["collider.kn5", "data.acd", "skins/red/preview.jpg", "ui/ui_car.json"])
+        self.assertIn("novo", [c["key"] for c in self.get("cars")])
+        self.assertEqual(self.post("class", key="nova", title="Nova", models=["novo"], people=2, bots=0, create=True)[0], 200)
+        ident = self.get("mods")["done"][0]["id"]
+        self.assertIn("in use", self.post("mod-undo", id=ident)[1]["error"])
+        self.post("class-delete", key="nova")
+        self.assertEqual(self.post("mod-undo", id=ident)[0], 200)
+        self.assertFalse(here.exists())
+        self.assertEqual(self.get("mods")["done"], [])
+
+    def test_a_track_with_layouts(self):
+        job = self.send("pista.zip", zipped(track(layouts=("gp", "curto"))))
+        x = job["items"][0]
+        self.assertTrue(x["ok"], x)
+        self.assertEqual([(l["config"], l["pits"], l["ai"]) for l in x["layouts"]], [("curto", 5, "ok"), ("gp", 5, "ok")])
+        self.assertTrue(any("more pit boxes" in c["text"] for c in x["checks"]))
+        self.assertEqual(self.install(job, {"gp": "Serra GP"})[0], 200)
+        g = self.get("game")
+        t = next(t for t in g["tracks"] if t["folder"] == "serra")
+        self.assertEqual((t["title"], t["config"], t["boxes"], t["ai"]), ("Serra GP", "gp", 5, True))
+        self.assertEqual([t["config"] for t in g["newTracks"] if t["folder"] == "serra"], ["curto"])
+        self.assertEqual(self.post("mod-undo", id=self.get("mods")["done"][0]["id"])[0], 200)
+        self.assertNotIn("serra", [t["folder"] for t in self.get("game")["tracks"]])
+        self.assertFalse((self.root / "content/tracks/serra").exists())
+
+    def test_replacing_and_going_back(self):
+        a = self.root / "content/cars/a/data.acd"
+        new = {k.replace("novo", "a"): v for k, v in CAR.items()}
+        job = self.send("a.zip", zipped(new))
+        self.assertTrue(job["items"][0]["exists"])
+        self.install(job)
+        self.assertEqual(a.read_text(), "dados")
+        self.install(self.send("a2.zip", zipped({**new, "content/cars/a/data.acd": b"outros"})))
+        first, second = [x["id"] for x in reversed(self.get("mods")["done"])]
+        self.assertIn("again", self.post("mod-undo", id=first)[1]["error"])
+        self.post("mod-undo", id=second)
+        self.assertEqual(a.read_text(), "dados")
+        self.post("mod-undo", id=first)
+        self.assertEqual(a.read_text(), "x")
+
+    def test_an_addition_joins_the_track(self):
+        alone = track("algarve", layouts=("2022",), kn5="base.kn5")
+        self.assertFalse(self.send("add.zip", zipped(alone))["items"][0]["ok"])
+        (self.root / "content/tracks/algarve/base.kn5").write_bytes(b"AC_PIT_0")
+        job = self.send("add.zip", zipped(alone))
+        self.assertTrue(job["items"][0]["ok"], job)
+        self.install(job)
+        self.assertTrue((self.root / "content/tracks/algarve/base.kn5").is_file() and (self.root / "content/tracks/algarve/ai/fast_lane.ai").is_file())
+        self.assertTrue((self.root / "content/tracks/algarve/2022/data/surfaces.ini").is_file())
+        self.post("mod-undo", id=self.get("mods")["done"][0]["id"])
+        self.assertFalse((self.root / "content/tracks/algarve/2022").exists())
+        self.assertTrue((self.root / "content/tracks/algarve/base.kn5").is_file())
+
+    def test_what_is_refused(self):
+        for files, word in (({"apps/x.py": b"1"}, "no car or track"),):
+            self.assertIn(word, self.send("x.zip", zipped(files))["error"])
+        self.assertIn("cannot be opened", self.send("x.zip", b"isto nao e um zip" * 9)["error"])
+        self.assertFalse(self.send("x.zip", zipped({"data.acd": b"1", "x.kn5": b"1", "ui/ui_car.json": b"{}"}))["items"][0]["ok"])
+        self.assertFalse(self.send("x.zip", zipped({k: v for k, v in CAR.items() if "novo.kn5" not in k}))["items"][0]["ok"])
+        self.assertIn("Only zip", self.post("mod-start", name="x.exe", size=5)[1]["error"])
+        for size in (0, -1, 10 ** 12, "9", True):
+            self.assertEqual(self.post("mod-start", name="x.zip", size=size)[0], 400)
+
+    def test_nothing_leaves_its_folder(self):
+        evil = {**CAR, "../../cfg/server_cfg.ini": b"[SERVER]", "/etc/x": b"1", "content/cars/../../../fora.ini": b"1", "content/cars/novo/skins/../../a/data.acd": b"mau"}
+        before = (self.root / "cfg/server_cfg.ini").read_text()
+        self.install(self.send("mau.zip", zipped(evil)))
+        self.assertEqual(((self.root / "cfg/server_cfg.ini").read_text(), (self.root / "content/cars/a/data.acd").read_text()), (before, "x"))
+        self.assertEqual([p for p in self.root.parent.rglob("fora.ini")], [])
+
+    def test_a_link_inside_is_ignored(self):
+        import io
+        import zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for name, data in CAR.items():
+                z.writestr(name, data)
+            i = zipfile.ZipInfo("content/cars/novo/skins/red/ui_skin.json")
+            i.create_system, i.external_attr = 3, 0o120777 << 16
+            z.writestr(i, "/etc/passwd")
+        self.install(self.send("link.zip", b.getvalue()))
+        self.assertFalse(os.path.lexists(self.root / "content/cars/novo/skins/red/ui_skin.json"))
+
+    def test_pieces(self):
+        data = zipped(CAR)
+        ident = self.post("mod-start", name="c.zip", size=len(data))[1]["id"]
+        self.assertEqual(self.raw(ident, 5, b"x")[0], 400)
+        self.assertEqual(self.raw(ident, 0, data[:100])[1], {"got": 100})
+        self.assertEqual(self.raw(ident, 0, data[:100])[1], {"got": 100})  # the reply got lost, so it comes again
+        self.assertEqual(self.post("mod-check", id=ident)[0], 400)
+        self.assertEqual(self.raw(ident, 100, data[100:] + b"extra")[0], 400)
+        self.assertEqual(self.raw(ident, 100, data[100:], **{"X-Pitwall": ""})[0], 403)
+        keep, self.cookie = self.cookie, ""
+        self.assertEqual(self.raw(ident, 100, data[100:])[0], 401)
+        self.cookie = keep
+        self.assertEqual(self.raw("outro", 0, b"x")[0], 400)
+
+    def test_the_whole_file_is_kept_for_the_players(self):
+        share = Path(self.tmp.name) / "share"
+        share.mkdir()
+        self.app.mods.share = share
+        data = zipped(CAR)
+        job = self.send("Carro & Novo.zip", data)
+        self.assertEqual(self.post("mod-install", id=job["id"], share=True, picks=[{"key": 0}])[0], 200)
+        self.assertEqual([(p.name, p.read_bytes() == data) for p in share.iterdir()], [("Carro _ Novo.zip", True)])
 
 
 class GuardOnly(unittest.TestCase):

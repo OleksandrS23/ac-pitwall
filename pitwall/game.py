@@ -54,6 +54,9 @@ class Game:
         except OSError:
             return ""
 
+    def ui_field(self, path, key):
+        return _json_field(self._ui(path), key)
+
     def _folders(self, kind):
         base = self.root / "presets" / kind
         return sorted(p.name for p in base.iterdir() if (p / ("server_cfg.ini" if kind == "tracks" else "entry_list.ini")).is_file()) if base.is_dir() else []
@@ -83,7 +86,7 @@ class Game:
             srv = cfg.get("SERVER", {})
             folder, config = srv.get("TRACK", ""), srv.get("CONFIG_TRACK", "")
             ui = self._ui(self.root / "content/tracks" / folder / "ui" / config / "ui_track.json")
-            boxes = re.match(r"\d+", _json_field(ui, "pitboxes"))
+            boxes = re.match(r"\d+", cfg.get("PRESET", {}).get("PIT_BOXES") or _json_field(ui, "pitboxes"))
             out.append({
                 "key": key, "title": cfg.get("PRESET", {}).get("TRACK_TITLE") or key, "folder": folder, "config": config,
                 "country": _json_field(ui, "country"), "boxes": int(boxes[0]) if boxes else None,
@@ -167,7 +170,7 @@ class Game:
         out = []
         base = self.root / "content/tracks"
         for tr in sorted(p for p in base.iterdir() if p.is_dir() and p.name != "csp") if base.is_dir() else []:
-            layouts = [x.name for x in sorted(tr.iterdir()) if x.is_dir() and x.name != "ai" and (x / "ai").is_dir()] or [""]
+            layouts = [x.name for x in sorted(tr.iterdir()) if x.is_dir() and x.name not in ("ai", "data", "ui") and ((x / "ai").is_dir() or (x / "data/surfaces.ini").is_file())] or [""]
             for lay in layouts:
                 if (tr.name, lay) in known:
                     continue
@@ -179,17 +182,34 @@ class Game:
                             "boxes": int(boxes[0]) if boxes else None, "ai": self._ai_state(tr.name, lay), "taken": key in taken})
         return out
 
-    def add_track(self, folder, config, title):
+    def add_track(self, folder, config, title, pits=None):
+        """pits: how many pit boxes were counted in the 3D files, which beats what the track says about itself."""
         t = next((x for x in self.new_tracks() if (x["folder"], x["config"]) == (folder, config)), None)
         if not t or t["taken"]:
             raise BadRequest("That track is already on the list, or its files are not on the server.")
         title = schema.check({"label": "Name", "type": "text", "key": "TITLE"}, title or t["title"]) or t["key"]
-        limit = f"MAX_CLIENTS={t['boxes']}\n" if t["boxes"] and t["boxes"] < 24 else ""
+        boxes = pits or t["boxes"]
+        limit = f"MAX_CLIENTS={boxes}\n" if boxes and boxes < 24 else ""
+        counted = f"PIT_BOXES={pits}\n" if pits else ""
         self.store.write({
-            f"presets/tracks/{t['key']}/server_cfg.ini": f"[SERVER]\nTRACK={folder}\nCONFIG_TRACK={config}\n{limit}\n[PRESET]\nTRACK_TITLE={title}\n",
+            f"presets/tracks/{t['key']}/server_cfg.ini": f"[SERVER]\nTRACK={folder}\nCONFIG_TRACK={config}\n{limit}\n[PRESET]\nTRACK_TITLE={title}\n{counted}",
             "rotation.yml": yaml_list_add(self.store.read("rotation.yml"), "Tracks", t["key"]) if t["ai"] == "ok" else self.store.read("rotation.yml"),
         }, f"New track: {title}")
         return t["key"]
+
+    def forget_tracks(self, folders):
+        """Take the tracks of these folders off the list, with their saved races."""
+        gone = [t for t in self.tracks() if t["folder"] in folders]
+        if any(t["key"] == self.current()[0] for t in gone):
+            raise BadRequest("This track is in use. Change to another one first.")
+        rot, keys, files = self.store.read("rotation.yml"), {t["key"] for t in gone}, {}
+        for e in yaml_list(rot, "Tracks"):
+            if split(e)[0] in keys:
+                rot = yaml_list_remove(rot, "Tracks", e)
+        for k in keys:
+            files.update({f"presets/tracks/{k}/{p.name}": None for p in (self.root / "presets/tracks" / k).iterdir() if p.is_file()})
+        if gone:
+            self.store.write({**files, "rotation.yml": rot}, f"Track removed: {', '.join(t['title'] for t in gone)}")
 
     # ------------------------------------------------------------ classes
 

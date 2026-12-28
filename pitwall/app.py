@@ -17,6 +17,7 @@ from pathlib import Path
 from . import schema
 from .files import BadRequest, Store
 from .game import GROUP_ORDER, Game
+from .mods import MAX_PART, Mods
 from .remote import Guard, Offline, Server
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -124,7 +125,7 @@ class Auth:
 
 
 class App:
-    def __init__(self, data, state, ac_url, guard_url):
+    def __init__(self, data, state, ac_url, guard_url, share=None):
         self.store = Store(data, Path(state) / "backups")
         self.game = Game(self.store)
         self.auth = Auth(state)
@@ -133,6 +134,7 @@ class App:
         self.dirty_file = Path(state) / "changed-at"
         self.safety_file = Path(state) / "safety-car"
         self.lock = threading.RLock()
+        self.mods = Mods(self.game, self.changed, share)
 
     # ------------------------------------------------------------ helpers
 
@@ -358,6 +360,30 @@ class App:
     def post_track(self, d):
         return {"key": self.game.add_track(str(d.get("folder", "")), str(d.get("config", "")), str(d.get("title", ""))), "message": "Track added."}
 
+    # ------------------------------------------------------------ mods
+
+    def get_mods(self, q):
+        return self.mods.state()
+
+    def post_mod_start(self, d):
+        return {"id": self.mods.start(d.get("name", ""), d.get("size"))}
+
+    def post_mod_check(self, d):
+        self.mods.check(str(d.get("id", "")))
+        return {"ok": True}
+
+    def post_mod_discard(self, d):
+        self.mods.discard(str(d.get("id", "")))
+        return {"ok": True}
+
+    def post_mod_install(self, d):
+        kept = self.mods.install(str(d.get("id", "")), d.get("picks"), bool(d.get("share")))
+        return {"message": "Installed on the server." if kept else "Installed on the server, but the file could not be kept for the players. Check the space and the owner of that folder."}
+
+    def post_mod_undo(self, d):
+        self.mods.undo(str(d.get("id", "")))
+        return {"message": "Undone. The server's folder is as it was before."}
+
     def post_file(self, d):
         rel, text = str(d.get("path", "")), d.get("text")
         if rel == "current-preset" or not self.store.path(rel).is_file() or not isinstance(text, str) or len(text) > 500_000:
@@ -470,8 +496,24 @@ def make_handler(app):
         def do_POST(self):
             self.run(self._post)
 
+        def _mod_part(self, size):
+            """A piece of a mod, as plain bytes. Whoever is not signed in is turned away before anything is read."""
+            self.close_connection = True
+            if self.headers.get("X-Pitwall") != "1":
+                return self.reply(403, {"error": "Request refused."})
+            if not app.auth.valid(self.token()):
+                raise Denied
+            if not 0 < size <= MAX_PART:
+                raise BadRequest("Request too large.")
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            done = app.mods.part(q.get("id", ""), int(q.get("at", "-1")), self.rfile, size)
+            self.close_connection = False
+            self.reply(200, done)
+
         def _post(self):
             size = int(self.headers.get("Content-Length") or 0)
+            if self.path.startswith("/api/mod-part?"):
+                return self._mod_part(size)
             if not 0 <= size <= 1_000_000:
                 self.close_connection = True
                 raise BadRequest("Request too large.")
@@ -501,7 +543,7 @@ def make_handler(app):
                 self.reply(200, work(d))
 
         def log_message(self, fmt, *args):
-            if self.command == "POST":
+            if self.command == "POST" and not self.path.startswith("/api/mod-part?"):
                 print(time.strftime("%H:%M:%S"), self.path, args[1] if len(args) > 1 else "", flush=True)
 
     return Handler
@@ -511,7 +553,7 @@ def main():
     data, state = os.environ.get("AC_DATA", "/data"), os.environ.get("PITWALL_STATE", "/state")
     port = int(os.environ.get("PORT", "8095"))
     Path(state).mkdir(parents=True, exist_ok=True)
-    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"))
+    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"))
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 
