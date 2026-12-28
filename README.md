@@ -43,7 +43,7 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
    - **Anywhere else:** `docker compose up -d`
 5. Open `http://<Tailscale address>:8095` within the first hour and create the password.
 
-**Update:** update the app in ZimaOS or CasaOS, or `docker compose pull && docker compose up -d`.
+**Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image.
 
 **Forgot the password?** Delete `auth.json` in the state folder and restart the app.
 

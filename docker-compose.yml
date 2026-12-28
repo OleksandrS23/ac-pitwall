@@ -3,6 +3,7 @@ name: pitwall
 services:
   pitwall:
     image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    pull_policy: always
     container_name: pitwall
     user: "999:1000"  # <-- the user that owns the server's files: "id" shows the numbers
     restart: unless-stopped
@@ -28,6 +29,7 @@ services:
   # The only container with access to Docker. It has no port and can only start, stop and restart AC_CONTAINER.
   pitwall-guard:
     image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    pull_policy: always
     container_name: pitwall-guard
     command: ["python", "-m", "pitwall.guard"]
     restart: unless-stopped
