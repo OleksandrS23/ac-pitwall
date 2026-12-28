@@ -1,0 +1,88 @@
+# The game server with bots and Pitwall, together. Change the lines marked with <-- and leave the rest.
+name: assetto-corsa
+services:
+  assetto-corsa:
+    image: mcr.microsoft.com/dotnet/sdk:11.0
+    container_name: assetto-corsa
+    user: "1000:1000"  # <-- the user that owns the folders: "id" shows the numbers
+    restart: "no"
+    init: true
+    entrypoint: ["/bin/bash", "/server/start.sh"]
+    environment:
+      TZ: Europe/Lisbon  # <--
+      HOME: /tmp
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    ports:
+      - "9600:9600/tcp"
+      - "9600:9600/udp"
+      - "8081:8081/tcp"
+    volumes:
+      - /DATA/AppData/assetto-corsa/server:/server
+      - /DATA/AppData/assetto-corsa/data:/data
+    networks: [web]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4g
+
+  pitwall:
+    image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    pull_policy: always
+    container_name: pitwall
+    user: "1000:1000"  # <-- the same user
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Europe/Lisbon  # <--
+      AC_URL: http://assetto-corsa:8081
+      GUARD_URL: http://pitwall-guard:8096
+    ports:
+      # only on the Tailscale address of this machine: not on the home network, not on the internet
+      - "100.64.0.1:8095:8095"  # <-- the Tailscale address of this machine
+    volumes:
+      - /DATA/AppData/pitwall/state:/state
+      - /DATA/AppData/assetto-corsa/data:/data
+    networks: [web, guard]
+    depends_on: [pitwall-guard]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+  # The only container with access to Docker. It has no port and can only start, stop and restart AC_CONTAINER.
+  pitwall-guard:
+    image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    pull_policy: always
+    container_name: pitwall-guard
+    command: ["python", "-m", "pitwall.guard"]
+    restart: unless-stopped
+    init: true
+    environment:
+      AC_CONTAINER: assetto-corsa
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [guard]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+
+networks:
+  web: {}
+  guard:
+    internal: true
+
+x-casaos:  # only read by ZimaOS and CasaOS
+  architectures: [amd64, arm64]
+  main: pitwall
+  category: Games
+  icon: https://cdn.jsdelivr.net/npm/@mdi/svg@7.4.47/svg/racing-helmet.svg
+  title:
+    en_us: Assetto Corsa
+  tagline:
+    en_us: Private server with bots, and Pitwall
+  scheme: http
+  hostname: 100.64.0.1  # <-- the Tailscale address of this machine
+  port_map: "8095"
+  index: /

@@ -31,6 +31,10 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 
 ## Install
 
+**No server yet?** [A private server from zero](docs/private-server.md) sets up the game server with bots and Pitwall together ([em português](docs/servidor-privado.md)).
+
+With AssettoServer-AI-Race already running in Docker:
+
 1. In the server's files, set `DashboardRemoteAccess: true` in `cfg/plugin_web_portal_cfg.yml` and an `ADMIN_PASSWORD` in `cfg/server_cfg.ini`. Restart the server.
 2. Create the folder `/DATA/AppData/pitwall/state`, owned by the user that owns the server's files:
    ```
