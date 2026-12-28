@@ -17,6 +17,8 @@ from http.server import BaseHTTPRequestHandler
 
 from .drivers import Follower, alias, profiles
 from .files import BadRequest
+from .power import MINUTES, Refused
+from .vote import EVERY, Closed
 from .web import Replies, save_private
 
 KINDS = (".zip", ".rar", ".7z", ".txt", ".pdf")
@@ -49,7 +51,7 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "lang": "en", "secret": "", "salt": "", "items": {}, **d}
+        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "start": False, "idle": 0, "vote": False, "every": 3, "skipKinds": [], "skipTracks": [], "lang": "en", "secret": "", "salt": "", "items": {}, **d}
         d["salt"] = d["salt"] or d["secret"]  # settings saved before the statistics came
         return d
 
@@ -72,7 +74,7 @@ class Friends:
 
     def state(self):
         d = self.load()
-        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game")}}
+        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "every", "skipKinds", "skipTracks")}}
 
     def save(self, new):
         with self.lock:
@@ -84,6 +86,10 @@ class Friends:
             d["telemetry"], d["address"], d["lang"] = bool(new.get("telemetry")), str(new.get("address") or "").strip().rstrip("/"), "pt" if new.get("lang") == "pt" else "en"
             if d["address"] and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", d["address"]):
                 raise BadRequest("The address of the page has to look like https://races.example.com, with nothing after it.")
+            d["start"], d["idle"] = bool(new.get("start")), new.get("idle") if new.get("idle") in MINUTES else 0
+            d["vote"], d["every"] = bool(new.get("vote")), new.get("every") if new.get("every") in EVERY else 3
+            for k in ("skipKinds", "skipTracks"):
+                d[k] = sorted({str(x)[:120] for x in new.get(k) or []})[:2000]
             d["game"] = str(new.get("game") or "").strip()
             if d["game"] and not re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", d["game"]):
                 raise BadRequest("The address of the game has to look like races.example.com, without http:// and with nothing after it.")
@@ -156,7 +162,7 @@ class Friends:
         if not d["on"]:
             return {"on": False}
         items = [{k: v for k, v in x.items() if k != "show"} for x in self.items(d) if x["show"]] if d["downloads"] else []
-        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "lang", "secret")}, "port": port, "cars": hashlib.sha256(("cars" + d["salt"]).encode()).hexdigest(), "items": items}
+        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "lang", "secret")}, "port": port, "cars": hashlib.sha256(("cars" + d["salt"]).encode()).hexdigest(), "items": items}
 
 
 class Feed:
@@ -204,7 +210,7 @@ class Feed:
     def live(self):
         state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()[:3]
         gaps = {c["id"]: c["int"] for c in (self.follower.book.frame or {}).get("cars", [])}
-        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state)}
+        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state), "starting": bool(not state and self._status()["running"]), "stopIn": self.app.power.left, "vote": self.app.vote.public()}
         if state:
             s, w = state.get("session") or {}, state.get("weather") or {}
             out |= {"session": {k: s.get(k) for k in SESSION}, "weather": {k: w.get(k) for k in WEATHER}, "safetyCar": self.app.safety_car(),
@@ -273,6 +279,30 @@ def make_feed(app):
             except Exception as e:
                 print("feed:", type(e).__name__, e, flush=True)
                 self.reply(500, {"error": "Not available."})
+
+        def do_POST(self):
+            """The only two things this port takes: a vote, and to start the server for whoever knows the password of the game."""
+            size = int(self.headers.get("Content-Length") or 0)
+            if self.path not in ("/start", "/vote") or not 0 < size <= 1000:
+                self.close_connection = True
+                return self.reply(404, {"error": "Not found."})
+            try:
+                d = json.loads(self.rfile.read(size))
+                if self.path == "/vote":
+                    app.vote.cast(str(d["id"]), str(d["who"])[:64], str(d["choice"]))
+                    return self.reply(200, {"ok": True})
+                app.power.start_server(d["password"])
+                feed.docker = (-9, None)
+                self.reply(200, {"ok": True})
+            except Closed:
+                self.reply(409, {"error": "Not available."})
+            except Refused:
+                self.reply(403, {"error": "Not available."})
+            except (LookupError, ValueError, TypeError):
+                self.reply(404, {"error": "Not found."})
+            except BadRequest as e:
+                print("feed: start:", e, flush=True)
+                self.reply(502, {"error": "Not available."})
 
         def log_message(self, fmt, *args):
             pass

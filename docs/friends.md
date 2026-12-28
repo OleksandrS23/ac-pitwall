@@ -2,7 +2,7 @@
 
 [Português](pagina-dos-amigos.md)
 
-A separate page where your friends watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. Nothing on it can change the server.
+A separate page where your friends watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. If you allow it, they can also start the server and vote on the next race. They cannot change your settings.
 
 It is optional, and off until you turn it on.
 
@@ -17,9 +17,11 @@ It is optional, and off until you turn it on.
 | See the map, positions, laps, times and weather | Yes, everybody with the address. You can ask for a code here too |
 | See everything about a driver | The same |
 | Download mods | Only with your code |
-| Change anything, or see your settings, the chat or the passwords | No |
+| Start the server | Only if you turn it on, and with the password of the game |
+| Vote on the next race | Only if you turn it on, with your code |
+| Change your settings, or see them, the chat or the passwords | No |
 
-It runs in a container of its own (`pitwall-friends`). That container has no password of the game, none of its files and no way to give orders. It only gets, from Pitwall, what the page shows. **Pitwall itself stays private: never put port 8095 on the internet.**
+It runs in a container of its own (`pitwall-friends`). That container has no password of the game, and none of its files. From Pitwall it gets what the page shows. It can pass on two things, a vote and a wish to start the server, and Pitwall decides. **Pitwall itself stays private: never put port 8095 on the internet.**
 
 ## 1. The folder for the downloads
 
@@ -113,6 +115,29 @@ The game does not go through the reverse proxy. On your router, forward these po
 | The `HTTP_PORT` of your server, for example 8081 TCP | Content Manager asks here for the cars, the track and the port of the game |
 
 The second one also leads to the admin page of the server, so keep the admin password long. If the port has another number on your router, or your server takes both on one port, write it too: `your-name.duckdns.org:9600`. If your friends come in through Tailscale, write the Tailscale address instead and forward nothing.
+
+## Start and stop the server
+
+Both are off until you turn them on under **Friends**, and each works without the other.
+
+- **Friends can start the server:** while it is off, the page asks for the password of the server and starts it. It is the same password they need to join, so there is no second one to share. Pitwall checks it; the public page never knows it. It starts with the track and class shown at the top.
+- **Stop the server when it is empty:** after 5, 10, 15, 30 or 60 minutes with only bots, or nobody. Whoever is still loading the track counts as being there. It also applies when you started the server yourself. In the last minutes both pages show how long is left. When somebody joins, the time starts again.
+
+The server needs a password for this. Without one, anybody could start it.
+
+## Vote for the next race
+
+Turn it on under **Friends → Vote for the next race**, and choose how often: every race, or every 2, 3, 5 or 10 races.
+
+1. The vote opens in the last of those races. The chat of the game says so.
+2. First your friends vote on the **kind of race**: F1, GT3, karts and so on. This takes a part of the race, five minutes at most.
+3. Then on the **track**: up to five, picked at random among the ones that fit. The last ones raced stay out while there are others.
+4. **The server changes when the race is over, never before.** Everybody has to join again, as with any change of track.
+
+- **Surprise me** leaves it to chance. So does a draw, or nobody voting. If nobody voted and nobody is on the server, nothing changes.
+- **You go first.** When you change the track or the class in Pitwall, the vote closes. You can also close it yourself, at the top of Pitwall.
+- **Kinds of race** and **Tracks:** take the tick off what should never come up. Kart classes only go to tracks with *kart* or *gpk* in their name. Classes with bots only go to tracks with an AI line. When a class has two or more saved races, only their tracks come up.
+- **One vote for each internet address.** Another browser does not give another vote. Two people in the same house share one, and somebody with mobile data can vote once more. The code keeps strangers out. Pitwall keeps no addresses.
 
 ## Everything about a driver
 

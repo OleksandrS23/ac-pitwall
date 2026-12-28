@@ -38,6 +38,10 @@ class Busy(Exception):
     pass
 
 
+class Broken(Exception):
+    pass
+
+
 class Site:
     def __init__(self, feed, folder, downloads=6):
         self.feed, self.folder = feed.rstrip("/"), Path(folder)
@@ -107,18 +111,54 @@ class Site:
     def pass_for(conf):
         return hmac.new(conf["secret"].encode(), conf["code"].encode(), hashlib.sha256).hexdigest()
 
-    def try_code(self, conf, code, who):
-        """The code, with a limit of wrong ones for each address and another for all of them together."""
+    def attempt(self, who, right, text):
+        """Try something secret, with a limit of wrong ones for each address and another for all of them together.
+        It counts as wrong until it is known to be right, so that many at the same moment do not get around the limit."""
         with self.lock:
             now = time.time()
             self.fails = {k: v for k, v in self.fails.items() if v[1] > now}
-            if self.fails.get(who, (0,))[0] >= TRIES or sum(v[0] for v in self.fails.values()) >= ALL_TRIES:
-                raise Busy("Too many wrong codes. Wait 15 minutes.")
-            if conf.get("code") and hmac.compare_digest(str(code).strip().encode(), conf["code"].encode()):
+            before = self.fails.get(who, (0, 0))
+            if before[0] >= TRIES or sum(v[0] for v in self.fails.values()) >= ALL_TRIES:
+                raise Busy(text)
+            self.fails[who] = (before[0] + 1, now + BLOCK)
+        ok = right()
+        if ok:
+            with self.lock:
                 self.fails.pop(who, None)
-                return self.pass_for(conf)
-            self.fails[who] = (self.fails.get(who, (0,))[0] + 1, now + BLOCK)
-            return None
+        return ok
+
+    def try_code(self, conf, code, who):
+        right = bool(conf.get("code")) and hmac.compare_digest(str(code).strip().encode(), conf["code"].encode())
+        return self.pass_for(conf) if self.attempt(who, lambda: right, "Too many wrong codes. Wait 15 minutes.") else None
+
+    def cast(self, conf, d, who):
+        """One vote for each internet address. Pitwall only gets a number made from it, not the address."""
+        voter = hmac.new(conf["cars"].encode(), ("vote " + who).encode(), hashlib.sha256).hexdigest()[:24]
+        try:
+            _call(self.feed + "/vote", {"id": str(d["id"]), "choice": str(d["choice"]), "who": voter})
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                return False
+            raise Broken from None
+        except Offline:
+            raise Broken from None
+        with self.lock:
+            self.kept.pop("/live", None)  # so that the vote shows at once
+        return True
+
+    def start(self, password, who):
+        """Pitwall checks the password: this container does not know it. True, or False when it is wrong."""
+        def right():
+            try:
+                _call(self.feed + "/start", {"password": password}, timeout=75)
+                return True
+            except urllib.error.HTTPError as e:
+                if e.code == 403:
+                    return False
+                raise Broken from None
+            except Offline:
+                raise Broken from None
+        return self.attempt("start " + who, right, "Too many wrong passwords. Wait 15 minutes.")
 
 
 def make_handler(site):
@@ -148,6 +188,8 @@ def make_handler(site):
                 work()
             except Busy as e:
                 self.reply(429, {"error": str(e)})
+            except Broken:
+                self.reply(502, {"error": "The server could not be started. Tell whoever runs it." if self.path == "/api/start" else "No connection. Try again."})
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 self.close_connection = True
             except (KeyError, TypeError, ValueError, AttributeError):
@@ -174,7 +216,7 @@ def make_handler(site):
             if path == "/api/site":
                 shut = conf["on"] and conf["all"] and not known
                 return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
-                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "start": bool(conf["on"] and not shut and conf.get("start")), "idle": conf.get("idle", 0), "mayVote": bool(not conf.get("code") or known), "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
             if not conf["on"] or conf["all"] and not known:
                 return self.reply(403, {"error": "Not available."})
             if path in ("/api/live", "/api/cars", "/api/map"):
@@ -234,12 +276,20 @@ def make_handler(site):
                 if not conf["on"] or not conf["telemetry"]:
                     return self.reply(404, {"error": "Not found."})
                 return self.reply(200, {"ok": True}) if site.report(conf, d) else self.reply(403, {"error": "Not available."})
-            if self.path != "/api/code" or not 0 < size <= 1000 or self.headers.get("X-Pitwall") != "1":
+            if self.path not in ("/api/code", "/api/start", "/api/vote") or not 0 < size <= 1000 or self.headers.get("X-Pitwall") != "1":
                 self.close_connection = True
                 return self.reply(404, {"error": "Not found."})
             d, conf = json.loads(self.rfile.read(size)), site.config()
             if not conf["on"]:
                 return self.reply(403, {"error": "Not available."})
+            if self.path == "/api/vote":
+                if not conf["vote"] or conf["code"] and not self.known(conf):
+                    return self.reply(403, {"error": "Not available."})
+                return self.reply(200, {"ok": True}) if site.cast(conf, d, self.who()) else self.reply(409, {"error": "That vote is over."})
+            if self.path == "/api/start":
+                if not conf["start"] or conf["all"] and not self.known(conf):
+                    return self.reply(403, {"error": "Not available."})
+                return self.reply(200, {"ok": True}) if site.start(str(d["password"]), self.who()) else self.reply(400, {"error": "That is not the password."})
             token = site.try_code(conf, d["code"], self.who())
             if not token:
                 return self.reply(400, {"error": "That is not the code."})
@@ -247,7 +297,7 @@ def make_handler(site):
             self.reply(200, {"ok": True}, extra=(("Set-Cookie", f"pitwall_friend={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000{safe}"),))
 
         def log_message(self, fmt, *args):
-            if self.command == "GET" and self.path.startswith("/files/") or self.command == "POST" and self.path != "/api/telemetry":
+            if self.command == "GET" and self.path.startswith("/files/") or self.command == "POST" and self.path not in ("/api/telemetry", "/api/vote"):
                 print(time.strftime("%H:%M:%S"), self.path, args[1] if len(args) > 1 else "", flush=True)
 
     return Handler

@@ -156,7 +156,7 @@ function shell() {
   const nav = h("nav", { "aria-label": T("Pages") }, PAGES.map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
   $("#root").replaceChildren(
     h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
-    nav, h("div", { id: "pending" }), h("main", { id: "page" }));
+    nav, h("div", { id: "pending" }), h("div", { id: "ballot" }), h("main", { id: "page" }));
   onhashchange = show;
   show();
   poll();
@@ -216,7 +216,7 @@ function drawStatus(d) {
   const people = cars.filter(c => !c.bot).length, bots = cars.length - people;
   $("#status").replaceChildren(h("span", { class: "dot " + (ready ? "on" : on ? "wait" : "off") }),
     h("span", {}, h("strong", {}, ready ? comboTitle(d.current) : on ? T("Starting…") : d.problem && !d.docker.found ? T("No control over Docker") : T("Off")),
-      h("small", {}, ready ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}` : said(d.problem) || (on ? T("It usually takes a few seconds") : T("Starts in {0}", comboTitle(d.current))))));
+      h("small", {}, ready ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : said(d.problem) || (on ? T("It usually takes a few seconds") : T("Starts in {0}", comboTitle(d.current))))));
   const key = `${on}|${!!$("#power")?.children.length}`;
   if (key !== powerKey || !$("#power").children.length) {
     $("#power").replaceChildren(...(on
@@ -228,6 +228,12 @@ function drawStatus(d) {
   if (d.pending && on && !p.children.length) {
     p.replaceChildren(h("div", { class: "notice" }, h("span", {}, T("Some saved changes only apply after a restart.")), button(T("Restart now"), b => power(b, "restart"), "main")));
   } else if (!(d.pending && on)) p.replaceChildren();
+  const v = d.vote, b = $("#ballot"), votes = v && (v.stage === "next" ? T("Next: {0}", v.title) : v.options.filter(o => o.votes).map(o => `${o.id === "any" ? T("Surprise") : T(o.title)} ${o.votes}`).join(", ") || T("no votes yet"));
+  if (!v) b.replaceChildren();
+  else if (b.dataset.now !== votes || !b.children.length) {
+    b.dataset.now = votes;
+    b.replaceChildren(h("div", { class: "notice" }, h("span", {}, v.stage === "next" ? votes : T("Your friends are voting on the next race: {0}", votes)), v.stage !== "next" && button(T("Close the vote"), x => act(x, () => api("vote-cancel", {})))));
+  }
 }
 
 async function power(btn, action) {
@@ -884,16 +890,21 @@ async function modsPage(page) {
 async function friendsPage(page) {
   const d = await api("friends"), GUIDE = "https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/" + (lang === "pt" ? "pagina-dos-amigos.md" : "friends.md");
   const guide = text => h("a", { href: GUIDE, target: "_blank", rel: "noopener noreferrer" }, text);
-  const intro = [h("h1", {}, T("Friends")), h("p", { class: "lead" }, T("A separate page where your friends see the race live and download the mods. Nothing on it can change the server."))];
+  const intro = [h("h1", {}, T("Friends")), h("p", { class: "lead" }, T("A separate page where your friends see the race live and download the mods. They cannot change your settings."))];
   if (!d.active) return void page.replaceChildren(...intro, h("section", { class: "panel" }, h("p", {}, T("It is an extra that has to be added to docker-compose.yml first.")), guide(T("How to set it up"))));
 
   const box = (id, on) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: on });
   const on = box("f-on", d.on), stats = box("f-stats", d.stats), all = box("f-all", d.all), tele = box("f-tele", d.telemetry), files = box("f-files", d.downloads);
   const address = h("input", { type: "url", id: "f-address", value: d.address, maxLength: 200, placeholder: "https://races.example.com" });
   const game = h("input", { type: "text", id: "f-game", value: d.game, maxLength: 200, placeholder: "races.example.com", autocapitalize: "none", spellcheck: false });
+  const start = box("f-start", d.start), idle = h("select", { id: "f-idle" }, [0, 5, 10, 15, 30, 60].map(n => h("option", { value: n, selected: n === d.idle }, n ? T("After {0} minutes", n) : T("Never"))));
+  const vote = box("f-vote", d.vote), every = h("select", { id: "f-every" }, [1, 2, 3, 5, 10].map(n => h("option", { value: n, selected: n === d.every }, n === 1 ? T("Every race") : T("Every {0} races", n))));
+  const ticks = (list, off) => list.map(([key, label]) => { const x = h("input", { type: "checkbox", checked: !off.includes(key) }); x.dataset.key = key; return h("label", { class: "row" }, x, label); });
+  const kinds = h("div", { class: "ticks" }, ticks(d.kinds.map(k => [k, T(k)]), d.skipKinds)), tracks = h("div", { class: "ticks" }, ticks(d.tracks.map(t => [t.key, t.title]), d.skipTracks));
+  const off = el => [...el.querySelectorAll("input:not(:checked)")].map(x => x.dataset.key);
   const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
   const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
-  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
+  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
   const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
   const again = () => { dirty = () => false; friendsPage(page); };
   const field = (input, label, help, wide) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : wide ? " long" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), help && h("small", {}, help)), h("div", { class: "input" }, input));
@@ -914,11 +925,19 @@ async function friendsPage(page) {
       field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
       field(stats, T("Statistics of the drivers"), T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.")),
       field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
+      field(start, T("Friends can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
+      field(idle, T("Stop the server when it is empty"), T("With only bots on it, or nobody. It also applies when you started it yourself.")),
       field(tele, T("Data of the cars"), T("Tyres, brakes, fuel and damage of each driver. The game of everybody with Custom Shaders Patch sends them by itself. It applies from the next start of the server.")),
       field(address, T("Address of the page"), T("The one your friends open. The data of the cars is sent there.")),
       field(files, T("Downloads"), T("They always need the code below.")),
       field(code, T("Code for your friends"), T("If you leave it empty, Pitwall makes one up. A new code locks out whoever only has the old one.")),
       field(all, T("Ask for the code to see the race too"), T("Without this, anybody with the address sees the race and the names of the drivers.")),
+      h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
+    h("section", { class: "panel" }, h("h2", {}, T("Vote for the next race")),
+      field(vote, T("Your friends choose what comes next"), T("First the kind of race, then the track. It changes when the race is over, never before. What you change yourself goes first and closes the vote.")),
+      field(every, T("How often"), T("The vote opens in the last of these races.")),
+      h("details", { class: "more" }, h("summary", {}, T("Kinds of race")), h("p", { class: "hint" }, T("Only the ones with a tick can come up.")), kinds),
+      h("details", { class: "more" }, h("summary", {}, T("Tracks")), h("p", { class: "hint" }, T("Karts only go to kart tracks. A class with two or more saved races only gets the tracks of those.")), tracks),
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
     h("section", { class: "panel" }, h("h2", {}, T("Downloads")),
       h("p", { class: "hint" }, d.folder ? T("Every mod you install on the Mods page can show up here by itself. Files you put in the folder yourself start hidden.") : T("There is no folder for the files, so only links work."), " ", guide(T("How it works"))),

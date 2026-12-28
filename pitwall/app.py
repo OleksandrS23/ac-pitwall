@@ -19,7 +19,9 @@ from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import GROUP_ORDER, Game
 from .mods import MAX_PART, Mods
+from .power import Power
 from .remote import Guard, Offline, Server
+from .vote import Vote
 from .web import Replies, save_private
 
 SESSION_DAYS = 30
@@ -127,6 +129,7 @@ class App:
         self.lock = threading.RLock()
         self.friends = Friends(Path(state), Path(share) if share else None, friends)
         self.mods = Mods(self.game, self.changed, self.friends)
+        self.power, self.vote = Power(self), Vote(self)
 
     # ------------------------------------------------------------ helpers
 
@@ -159,7 +162,7 @@ class App:
 
     def get_live(self, q):
         docker = self.guard.status()
-        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "problem": docker.get("error")}
+        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "stopIn": self.power.left, "vote": self.vote.public(), "problem": docker.get("error")}
         if docker["running"] or docker.get("error"):
             try:
                 out["state"] = self.try_ask("/api/admin/state")
@@ -229,7 +232,15 @@ class App:
         return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
 
     def post_change(self, d):
-        track, cls = str(d.get("track", "")), str(d.get("class", ""))
+        out = self.change(str(d.get("track", "")), str(d.get("class", "")))
+        self.vote.cancel()
+        return out
+
+    def post_vote_cancel(self, d):
+        self.vote.cancel()
+        return {"message": "Vote closed. The server stays on this track."}
+
+    def change(self, track, cls):
         t, c = self.game.check_combo(track, cls)
         title = f"{t['title']} · {c['title']}"
         state = self.try_ask("/api/tools/state") if self.guard.status()["running"] else None
@@ -387,9 +398,12 @@ class App:
     # ------------------------------------------------------------ the friends' page
 
     def get_friends(self, q):
-        return self.friends.state()
+        groups = {c["group"] for c in self.game.classes()}
+        return {**self.friends.state(), "kinds": [g for g in GROUP_ORDER if g in groups] + sorted(groups - set(GROUP_ORDER)), "tracks": [{"key": t["key"], "title": t["title"]} for t in self.game.tracks() if t["installed"]]}
 
     def post_friends(self, d):
+        if d.get("start") and not self.game.password():
+            raise BadRequest("Give the server a password in Settings first. Without one, anybody could start it.")
         self.friends.save(d)
         rel = "cfg/csp_extra_options.ini"
         old = self.store.read(rel)
@@ -565,6 +579,8 @@ def main():
     app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"), bool(feed))
     if feed:  # only what the friends may see, for their container: this port is never published
         threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(feed)), make_feed(app)).serve_forever, daemon=True).start()
+    app.power.start()
+    app.vote.start()
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 

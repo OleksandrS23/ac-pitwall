@@ -12,6 +12,7 @@ class Fake:
         self.data, self.password = data, password
         self.lap = lap
         self.running, self.calls, self.asked, self.tracks, self.t0 = True, [], [], None, time.time()
+        self.people, self.done = 1, 0
 
     def pos(self, s):
         a = s * 2 * math.pi
@@ -81,7 +82,7 @@ class Fake:
         text = (self.data / "rotation.yml").read_text("utf-8")
         tracks = self.tracks if self.tracks is not None else [l.strip()[2:] for l in text.splitlines() if l.strip().startswith("- ")]
         track, _, cls = (self.data / "current-preset").read_text().strip().partition("+")
-        return {"rotation": {"active": True, "current": track, "runningClass": cls, "tracks": tracks}}
+        return {"rotation": {"active": True, "current": track, "runningClass": cls, "tracks": tracks, "racesDone": self.done, "changing": False}}
 
     def answer(self, method, path, body, headers):
         self.asked.append(path)
@@ -91,6 +92,8 @@ class Fake:
                 self.running = path != "/stop"
                 return 200, {"ok": True}
             return 200, {"found": True, "running": self.running} if path == "/status" else {"text": "docker log"}
+        if path == "/JSON%7C0":  # public: who is in which slot, also while loading
+            return 200, {"Cars": [{"Model": "vento_gt3", "IsConnected": i < self.people} for i in range(10)] if self.people is not None else None}
         if urllib.parse.unquote(headers.get("X-Admin-Password-Enc", "")) != self.password:
             return 403, {"error": "no", "reason": "password"}
         if method == "GET":

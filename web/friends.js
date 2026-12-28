@@ -30,8 +30,8 @@ const say = (kind, title, text) => status.replaceChildren(h("span", { class: "do
 
 // ---------------------------------------------------------------- the code
 
-function codeForm(text) {
-  const code = h("input", { type: "text", id: "code", required: true, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false }), err = h("p", { class: "error", role: "alert" });
+function codeForm(text, id = "code") {
+  const code = h("input", { type: "text", id, required: true, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false }), err = h("p", { class: "error", role: "alert" });
   const go = h("button", { class: "btn main", type: "submit" }, T("Open"));
   return h("form", { class: "panel codebox", onsubmit: async e => {
     e.preventDefault();
@@ -41,7 +41,7 @@ function codeForm(text) {
       if (r.ok) return await loadSite();
       err.textContent = T((await r.json()).error); code.select();
     } catch { err.textContent = T("No connection. Try again."); } finally { go.disabled = false; }
-  } }, h("label", { htmlFor: "code" }, text), h("div", { class: "row" }, code, go), err);
+  } }, h("label", { htmlFor: id }, text), h("div", { class: "row" }, code, go), err);
 }
 
 // ---------------------------------------------------------------- the downloads
@@ -78,6 +78,9 @@ const card = new DriverCard({
   onpick: id => choose(id),
   onme: name => { me = me === name ? "" : name; remember("pitwall-friends-me", me); card.mine(me === name); drawPlayers(); },
 });
+let voted = recall("pitwall-friends-vote", "");
+const toVote = h("button", { type: "button", class: "btn main", hidden: true, onclick: () => { card.onclose(); scrollTo(0, 0); } }, T("Vote for the next race"));
+card.me.before(toVote);
 let mark = () => {};  // tells the map and the list which car is picked
 let stage = null, home = null;  // the map, and where it stands while no dashboard is open
 
@@ -123,14 +126,65 @@ function race() {
   let picked = null, mapFor = null, on = false, last = null, trying = 0;
   const pick = id => { if (id != null && picked === id) shut = true; choose(picked === id ? null : id); };
   mark = id => { picked = id; map.selected = id; if (last) show(last); };
-  const map = new TrackMap(canvas, pick);
+  const map = new TrackMap(canvas, pick), starter = h("div"), poll = h("div", { "aria-live": "polite" });
+  let asked = 0, shown = "", drawn = "";
+
+  /** What comes next: the kind of race, then the track. One vote for each internet address, and it can be changed. */
+  function vote(v) {
+    const mine = v?.id && voted.startsWith(v.id + "|") ? voted.slice(v.id.length + 1) : "", locked = v && v.stage !== "next" && !site.mayVote;
+    toVote.hidden = !v || v.stage === "next" || locked || !!mine;
+    const key = !v ? "" : locked ? "locked" : JSON.stringify([v, mine]);
+    if (key === drawn || poll.querySelector("button:active")) return;
+    drawn = key;
+    if (!v) return poll.replaceChildren();
+    if (v.stage === "next") return poll.replaceChildren(h("section", { class: "panel vote" }, h("h2", {}, T("Next: {0}", v.title)), h("p", { class: "muted" }, T("The server is changing. Join again in about a minute."))));
+    if (locked) return poll.replaceChildren(h("section", { class: "panel vote" }, h("h2", {}, T("What do we race next?")), codeForm(T("Type the code to vote."), "vote-code")));
+    const all = v.options.reduce((n, o) => n + o.votes, 0), focus = poll.contains(document.activeElement) && document.activeElement.dataset.id;
+    const cast = async id => {
+      try {
+        const r = await fetch("/api/vote", { method: "POST", headers: { "Content-Type": "application/json", "X-Pitwall": "1" }, body: JSON.stringify({ id: v.id, choice: id }) });
+        if (r.ok) { remember("pitwall-friends-vote", voted = v.id + "|" + id); show({ ...last, vote: { ...v, options: v.options.map(o => ({ ...o, votes: o.votes + (o.id === id) - (o.id === mine) })) } }); } else say("off", T("No connection"), T((await r.json()).error));
+      } catch { say("off", T("No connection"), T("Trying again…")); }
+    };
+    poll.replaceChildren(h("section", { class: "panel vote" }, h("h2", {}, v.stage === "kind" ? T("What do we race next?") : T("And on which track?")),
+      h("div", { class: "picks" }, v.options.map(o => {
+        const b = h("button", { type: "button", "aria-pressed": String(o.id === mine), onclick: () => o.id !== mine && cast(o.id) }, h("i", { style: `width:${all ? o.votes / all * 100 : 0}%` }), h("span", {}, h("strong", {}, o.id === "any" ? T("Surprise me") : v.stage === "kind" ? T(o.title) : o.title), o.note && h("small", {}, o.note)), h("b", { class: "num", "aria-label": plural(o.votes, T("vote"), T("votes")) }, o.votes));
+        b.dataset.id = o.id;
+        return b;
+      })),
+      h("p", { class: "hint" }, v.stage === "kind" ? T("Then you vote on the track. Closes in {0}.", clock(Math.ceil(v.left / 10) * 10)) : T("Closes when this race is over, and then the server changes."), " ", T("One vote for each internet connection."))));
+    if (focus) [...poll.querySelectorAll("button")].find(b => b.dataset.id === focus)?.focus();
+  }
+
+  /** Off: a way to start it, for whoever knows the password of the game. */
+  function power(d) {
+    const now = d.running || !site.start ? "" : d.starting || Date.now() - asked < 45000 ? "wait" : "form";
+    if (now === shown) return;
+    shown = now;
+    if (!now) return starter.replaceChildren();
+    if (now === "wait") return starter.replaceChildren(h("section", { class: "panel codebox", role: "status" }, h("strong", {}, T("The server is starting…")), h("p", { class: "muted" }, T("It takes about half a minute. This page shows when it is ready."))));
+    const word = h("input", { type: "password", id: "start-word", required: true, maxLength: 200, autocomplete: "current-password" }), err = h("p", { class: "error", role: "alert" }), go = h("button", { class: "btn main", type: "submit" }, T("Start the server"));
+    starter.replaceChildren(h("form", { class: "panel codebox", onsubmit: async e => {
+      e.preventDefault();
+      go.disabled = true; err.textContent = "";
+      try {
+        const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json", "X-Pitwall": "1" }, body: JSON.stringify({ password: word.value }) });
+        if (r.ok) { asked = Date.now(); return power({ starting: true }); }
+        err.textContent = T((await r.json()).error); word.select();
+      } catch { err.textContent = T("No connection. Try again."); } finally { go.disabled = false; }
+    } }, h("strong", {}, T("The server is off. Want to race?")), h("label", { htmlFor: "start-word" }, T("Password of the server, the same as in the game")), h("div", { class: "row" }, word, go), err,
+      site.idle ? h("p", { class: "hint" }, T("It turns off by itself after {0} minutes without anybody.", site.idle)) : ""));
+  }
 
   function show(d) {
     last = d; on = d.running;
+    if (on) asked = 0;
+    power(d);
+    vote(on ? d.vote : null);
     join.hidden = !on || !site.join;
     if (site.join) join.href = site.join;
     const cars = onTrack = d.cars || [], people = cars.filter(c => !c.bot).length, bots = cars.length - people;
-    say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}` : T("The server is off"));
+    say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : d.starting ? T("The server is starting…") : T("The server is off"));
     if (!on) {
       mapFor = null; map.setTrack(null); list.replaceChildren(); head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
       empty.textContent = T("The map appears by itself when the server is on.");
@@ -180,7 +234,7 @@ function race() {
   watching = true; current = map;
   slow(); quick();
   stage = h("div", { class: "stage" }, canvas, empty); home = h("div", { class: "canvas" }, stage);
-  return h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them."))));
+  return h("div", {}, starter, poll, h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them.")))));
 }
 
 // ---------------------------------------------------------------- the page
@@ -217,7 +271,7 @@ async function loadSite() {
   clearTimeout(next);
   let d = null;
   try { d = await get("site"); } catch { d = site || { on: false, lost: true }; }
-  const typing = document.activeElement?.id === "code" && document.activeElement.value;
+  const typing = ["code", "vote-code"].includes(document.activeElement?.id) && document.activeElement.value;
   if (JSON.stringify(d) !== JSON.stringify(site) && !(typing && !d.in)) { site = d; draw(); loadPlayers(); }
   next = setTimeout(loadSite, site.on ? 30000 : 10000);
 }

@@ -88,8 +88,9 @@ if __name__ == "__main__":
                 f.truncate(size * 1_000_000)
         fake = Fake(data, "demo-admin", float(os.environ.get("LAP", 110)))
         url = fake.serve()[1]
+        fake.done, fake.running = 2, not os.environ.get("OFF")
         app = App(data, tmp, url, url, share, True)
-        app.friends.save({"on": True, "downloads": True, "telemetry": True, "address": "http://127.0.0.1", "game": "127.0.0.1", "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
+        app.friends.save({"on": True, "downloads": True, "telemetry": True, "address": "http://127.0.0.1", "game": "127.0.0.1", "start": True, "idle": 10, "vote": True, "every": 3, "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
         for item in app.friends.items():
             app.friends.edit(item["id"], show=True)
         app.friends.add("Old Harbour Street Circuit", url="https://example.com/old-harbour")
@@ -98,6 +99,7 @@ if __name__ == "__main__":
         site = friends.Limited(("127.0.0.1", port + 1), friends.make_handler(page))
         for s in (feed, site):
             threading.Thread(target=s.serve_forever, daemon=True).start()
+        app.vote.start()
         threading.Thread(target=drive, args=(page, fake), daemon=True).start()
         print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)
         try:

@@ -2,7 +2,7 @@
 
 [English](friends.md)
 
-Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Nada ali muda o servidor.
+Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Se deixares, também podem ligar o servidor e votar na próxima corrida. Não podem mudar as tuas definições.
 
 É opcional, e está desligada até a ligares.
 
@@ -17,9 +17,11 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 | Ver o mapa, as posições, as voltas, os tempos e a meteorologia | Sim, quem tiver o endereço. Também podes pedir um código aqui |
 | Ver tudo sobre um piloto | O mesmo |
 | Sacar mods | Só com o teu código |
-| Mudar alguma coisa, ou ver as definições, o chat ou as passwords | Não |
+| Ligar o servidor | Só se o permitires, e com a password do jogo |
+| Votar na próxima corrida | Só se o permitires, com o teu código |
+| Mudar as definições, ou vê-las, e ver o chat ou as passwords | Não |
 
-Corre num contentor só dela (`pitwall-friends`). Esse contentor não tem nenhuma password do jogo, nenhum ficheiro dele, nem forma de dar ordens. Só recebe da Pitwall o que a página mostra. **A Pitwall continua privada: nunca ponhas a porta 8095 na internet.**
+Corre num contentor só dela (`pitwall-friends`). Esse contentor não tem nenhuma password do jogo, nem nenhum ficheiro dele. Recebe da Pitwall o que a página mostra. Só pode passar duas coisas, um voto e um pedido para ligar o servidor, e quem decide é a Pitwall. **A Pitwall continua privada: nunca ponhas a porta 8095 na internet.**
 
 ## 1. A pasta dos downloads
 
@@ -113,6 +115,29 @@ O jogo não passa pelo proxy. No router, encaminha estas portas para a máquina 
 | O `HTTP_PORT` do teu servidor, por exemplo 8081 TCP | O Content Manager pergunta aqui os carros, a pista e a porta do jogo |
 
 A segunda também dá para a página de administração do servidor, por isso mantém essa password comprida. Se a porta tiver outro número no router, ou se o teu servidor receber as duas coisas na mesma porta, escreve-a também: `o-teu-nome.duckdns.org:9600`. Se os teus amigos entram por Tailscale, escreve o endereço Tailscale e não encaminhes nada.
+
+## Ligar e desligar o servidor
+
+As duas coisas estão desligadas até as ligares em **Amigos**, e cada uma funciona sem a outra.
+
+- **Os amigos podem ligar o server:** com ele desligado, a página pede a password do servidor e liga-o. É a mesma que usam para entrar, por isso não há uma segunda para partilhar. Quem a confirma é a Pitwall; a página pública nunca a conhece. Arranca com a pista e a categoria que aparecem em cima.
+- **Desligar o server quando está vazio:** ao fim de 5, 10, 15, 30 ou 60 minutos só com bots, ou sem ninguém. Quem ainda está a carregar a pista conta como presente. Também conta quando foste tu a ligar o servidor. As duas páginas mostram quanto tempo falta. Quando alguém entra, o tempo volta ao início.
+
+Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia ligar.
+
+## Votar na próxima corrida
+
+Liga em **Amigos → Votação para a próxima corrida** e escolhe de quanto em quanto: em todas as corridas, ou a cada 2, 3, 5 ou 10.
+
+1. A votação abre na última dessas corridas. O chat do jogo avisa.
+2. Primeiro votam no **tipo de corrida**: F1, GT3, karts, etc. Leva uma parte da corrida, cinco minutos no máximo.
+3. Depois na **pista**: até cinco, tiradas à sorte entre as que servem. As últimas em que se correu ficam de fora enquanto houver outras.
+4. **O servidor só muda quando a corrida acabar, nunca antes.** Toda a gente tem de voltar a entrar, como em qualquer troca de pista.
+
+- **Surpresa** deixa à sorte. Um empate, ou ninguém votar, também. Se ninguém votou e não há ninguém no servidor, não muda nada.
+- **Tu tens prioridade.** Quando mudas a pista ou a categoria na Pitwall, a votação fecha. Também a podes fechar tu, no topo da Pitwall.
+- **Tipos de corrida** e **Pistas:** tira o visto ao que nunca deve calhar. As categorias de karts só vão para pistas com *kart* ou *gpk* no nome. As que têm bots só vão para pistas com linha de IA. Quando uma categoria tem duas ou mais corridas guardadas, só calham as pistas dessas.
+- **Um voto por endereço de internet.** Outro browser não dá outro voto. Duas pessoas na mesma casa partilham um, e quem usar dados móveis pode votar mais uma vez. O código deixa os estranhos de fora. A Pitwall não guarda endereços.
 
 ## Tudo sobre um piloto
 
