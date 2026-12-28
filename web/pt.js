@@ -850,7 +850,6 @@ export default {
  "only in this class": "só nesta categoria",
  "Change what you like for this race. Then change without saving, save it in the class, or make a new class out of it.": "Muda o que quiseres para esta corrida. Depois muda sem guardar, guarda na categoria, ou cria uma categoria nova com isto.",
  "Rules of {0}": "Regras de {0}",
- "{0} in the rules": "{0} nas regras",
  "Undo changes": "Desfazer alterações",
  "Save in {0}": "Guardar em {0}",
  "New class with this": "Criar categoria nova",
@@ -866,5 +865,16 @@ export default {
  "They apply to every class and track that has no rule of its own. The rest is in Settings.": "Valem para todas as categorias e pistas que não têm regra própria. O resto está em Definições.",
  "New class: {0}.": "Categoria nova: {0}.",
  "Change without saving": "Mudar sem guardar",
- "The race on now runs with these changes. They are not saved.": "A corrida atual está com estas alterações. Não estão guardadas."
+ "The race on now runs with these changes. They are not saved.": "A corrida atual está com estas alterações. Não estão guardadas.",
+ "To drive: {0}.": "Para conduzir: {0}.",
+ "Only for the bots: {0}. To have them to drive too, add slots for people.": "Só para os bots: {0}. Para também os poderem conduzir, aumenta os lugares para pessoas.",
+ "Not in the class": "Não é da categoria",
+ "No other car with that name.": "Não há outro carro com esse nome.",
+ "{0} more. Write more of the name.": "Mais {0}. Escreve mais do nome.",
+ "Untick the cars you do not want in this race, or add others.": "Tira o visto aos carros que não queres nesta corrida, ou junta outros.",
+ "Add another car": "Juntar outro carro",
+ "Pick at least one car.": "Escolhe pelo menos um carro.",
+ "From 1 slot for people, up to 60 slots in total.": "Pelo menos 1 lugar para pessoas, até 60 lugares no total.",
+ "Cars of {0}": "Carros de {0}",
+ "changed": "alterado"
 };

@@ -744,7 +744,7 @@ class Rules(Page):
         self.assertEqual((self.text("gt"), len(self.get("history"))), (before, history))
         self.assertIn("3465", (self.root / "presets/classes/pitwall-once-1/extra_cfg.yml").read_text("utf-8"))
         game = self.get("game")
-        self.assertEqual(game["current"], {"track": "alg", "class": "gt", "once": {"SERVER.FUEL_RATE": "0", "SERVER.DAMAGE_MULTIPLIER": None}})
+        self.assertEqual(game["current"], {"track": "alg", "class": "gt", "once": {"SERVER.FUEL_RATE": "0", "SERVER.DAMAGE_MULTIPLIER": None}, "onceCars": None})
         self.assertNotIn("pitwall-once-1", {c["key"] for c in game["classes"]})
         self.assertFalse([f for f in self.get("files") if "once" in f])
         self.assertEqual(self.get("settings?scope=base")["values"]["SERVER.FUEL_RATE"]["active"], "0")
@@ -765,6 +765,25 @@ class Rules(Page):
         self.assertEqual([c[1]["text"] for c in self.fake.calls], ["pitwall-once-2", "gt"])
         for wrong in ({"values": {"SERVER.FUEL_RATE": 9999}}, {"values": {"PRESET.X": 1}}, {"class": "pitwall-once-1"}):
             self.assertEqual(self.post("change", **{"track": "alg", "class": "gt", **wrong})[0], 400, wrong)
+
+    def test_cars_for_one_race(self):
+        lists = lambda key: [(c["MODEL"], c.get("AI")) for c in self.cfg(f"presets/classes/{key}/entry_list.ini").values()]
+        before, text = lists("gt"), self.text("gt")
+        only = {"models": ["a"], "people": 2, "bots": 1}
+        self.assertEqual(self.post("change", track="alg", cars=only, **{"class": "gt"})[0], 200)
+        self.assertEqual(lists("pitwall-once-1"), [("a", None), ("a", None), ("a", "fixed")])
+        self.assertEqual(self.cfg("presets/classes/pitwall-once-1/server_cfg.ini")["SERVER"]["CARS"], "a")
+        self.assertEqual(self.cfg("presets/classes/pitwall-once-1/entry_list.ini")["CAR_0"]["SKIN"], "red")
+        self.assertEqual((lists("gt"), self.text("gt")), (before, text))
+        (self.root / "current-preset").write_text("alg+pitwall-once-1")
+        self.assertEqual(self.get("game")["current"], {"track": "alg", "class": "gt", "once": {}, "onceCars": only})
+        # a track without a racing line takes the class once it has no bots
+        self.assertEqual(self.post("change", track="est", cars={**only, "bots": 0}, **{"class": "gt"})[0], 200)
+        self.assertEqual(self.post("change", track="est", cars=only, **{"class": "gt"})[0], 400)
+        for wrong in ({"models": []}, {"models": ["nope"]}, {"models": "a"}, {"people": 0}, {"people": 50, "bots": 20}, {"people": None}):
+            self.assertEqual(self.post("change", track="alg", cars={**only, **wrong}, **{"class": "gt"})[0], 400, wrong)
+        self.assertEqual(self.post("class-copy", key="gt", title="So A", values={"SERVER.FUEL_RATE": 0}, cars=only)[0], 200)
+        self.assertEqual(lists("so-a"), [("a", None), ("a", None), ("a", "fixed")])
 
     def test_rules_for_one_race_while_off(self):
         self.fake.running = False

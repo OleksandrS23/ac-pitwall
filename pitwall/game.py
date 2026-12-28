@@ -87,12 +87,15 @@ class Game:
 
     # ------------------------------------------------------------ rules for one race
 
-    def once(self, track, cls, values):
-        """A hidden copy of the class with these rules. Gives its key. The class itself stays as it is, so there is nothing to undo."""
-        self.check_combo(track, cls)
+    def once(self, track, cls, values, cars=None):
+        """A hidden copy of the class with these rules and cars. Gives its key. The class itself stays as it is, so there is nothing to undo."""
+        if cls not in self._folders("classes"):
+            raise BadRequest("That class is not on the server.")
         base = f"presets/classes/{cls}/"
         files = {p.name: self.store.read(base + p.name) for p in (self.root / base).iterdir() if p.is_file()}
         files["server_cfg.ini"] = ini_set(self._with(files.get("server_cfg.ini", ""), "class", values, track), "PRESET", "ONCE_OF", cls)
+        if cars:
+            files["entry_list.ini"], files["server_cfg.ini"] = self._with_cars(files["entry_list.ini"], files["server_cfg.ini"], cars)
         key = next(k for k in ONCE if k not in (self.preset()[1], self._class_line()))
         folder = self.root / "presets/classes" / key
         for name in {p.name for p in folder.iterdir() if p.is_file()} - set(files) if folder.is_dir() else ():
@@ -108,6 +111,14 @@ class Game:
             return {}
         saved, now = self.rules(track, self.origin(cls)), self.rules(track, cls)
         return {k: r["value"] if r["own"] else None for k, r in now.items() if r["value"] != saved[k]["value"]}
+
+    def once_cars(self):
+        """The cars and slots that only the race on now has, or None when they are those of the class."""
+        cls = self.preset()[1]
+        if cls not in ONCE or self.origin(cls) not in self._folders("classes"):
+            return None
+        now, saved = ({k: c[k] for k in ("models", "people", "bots")} for c in (self.one_class(cls), self.one_class(self.origin(cls))))
+        return now if now != saved else None
 
     def hold_once(self):
         """Before a restart: the same race goes on, with its own rules."""
@@ -139,19 +150,19 @@ class Game:
         return sorted(out, key=lambda t: t["title"].lower())
 
     def classes(self):
-        out = []
-        for key in self._folders("classes"):
-            cfg = ini_read(self.store.read(f"presets/classes/{key}/server_cfg.ini"))
-            cars = [s for n, s in ini_read(self.store.read(f"presets/classes/{key}/entry_list.ini")).items() if n.upper().startswith("CAR_")]
-            bots = [c for c in cars if c.get("AI", "").lower() in ("fixed", "auto")]
-            models = list(dict.fromkeys(c.get("MODEL", "") for c in cars if c.get("MODEL")))
-            title, own = cfg.get("PRESET", {}).get("CLASS_TITLE") or key.upper(), cfg.get("PRESET", {}).get("GROUP", "")
-            out.append({
-                "key": key, "title": title, "group": own or group_of(key, title), "ownGroup": own,
-                "description": cfg.get("PRESET", {}).get("DESCRIPTION", ""), "people": len(cars) - len(bots), "bots": len(bots),
-                "models": models, "missing": [m for m in models if not (self.root / "content/cars" / m / "data.acd").is_file()],
-            })
-        return sorted(out, key=lambda c: c["title"].lower())
+        return sorted((self.one_class(key) for key in self._folders("classes")), key=lambda c: c["title"].lower())
+
+    def one_class(self, key):
+        cfg = ini_read(self.store.read(f"presets/classes/{key}/server_cfg.ini"))
+        cars = [s for n, s in ini_read(self.store.read(f"presets/classes/{key}/entry_list.ini")).items() if n.upper().startswith("CAR_")]
+        bots = [c for c in cars if c.get("AI", "").lower() in ("fixed", "auto")]
+        models = list(dict.fromkeys(c.get("MODEL", "") for c in cars if c.get("MODEL")))
+        title, own = cfg.get("PRESET", {}).get("CLASS_TITLE") or key.upper(), cfg.get("PRESET", {}).get("GROUP", "")
+        return {
+            "key": key, "title": title, "group": own or group_of(key, title), "ownGroup": own,
+            "description": cfg.get("PRESET", {}).get("DESCRIPTION", ""), "people": len(cars) - len(bots), "bots": len(bots),
+            "models": models, "missing": [m for m in models if not (self.root / "content/cars" / m / "data.acd").is_file()],
+        }
 
     def total_slots(self):
         """MAX_CLIENTS of the base: people and bots together, whatever the class has."""
@@ -174,7 +185,7 @@ class Game:
 
     def check_combo(self, track, cls):
         t = next((x for x in self.tracks() if x["key"] == track), None)
-        c = next((x for x in self.classes() if x["key"] == self.origin(cls)), None)
+        c = self.one_class(cls) if cls in ONCE or cls in self._folders("classes") else None
         if not t:
             raise BadRequest("That track is not on the server.")
         if not c:
@@ -274,7 +285,7 @@ class Game:
     # ------------------------------------------------------------ liveries
 
     def _entries(self, key):
-        if key not in self._folders("classes"):
+        if key not in self._folders("classes") and key not in ONCE:
             raise BadRequest("That class no longer exists.")
         text = self.store.read(f"presets/classes/{key}/entry_list.ini")
         return text, [(n, c) for n, c in ini_read(text).items() if n.upper().startswith("CAR_")]
@@ -315,7 +326,32 @@ class Game:
             text = ini_set(text, name, "SKIN", skin)
         self.store.write({f"presets/classes/{key}/entry_list.ini": text}, f"Liveries: {key}")
 
-    def save_class(self, key, title, description, models, people, bots, create, group=None, values=None, source=""):
+    def _with_cars(self, entries, cfg, cars):
+        """An entry list and a server_cfg.ini with other cars and slots. Liveries, ballast and restrictor stay with their cars."""
+        known = {c["key"] for c in self.cars()}
+        models = cars.get("models")
+        models = list(dict.fromkeys(str(m) for m in models)) if isinstance(models, list) else []
+        if not models or any(m not in known for m in models):
+            raise BadRequest("Pick at least one car that is on the server.")
+        people = schema.check({"label": "Slots for people", "type": "int", "key": "P", "min": 1, "max": 60}, cars.get("people"))
+        bots = schema.check({"label": "Slots for bots", "type": "int", "key": "B", "min": 0, "max": 60}, cars.get("bots"))
+        if people + bots > 60:
+            raise BadRequest("The maximum is 60 slots.")
+        old = [c for n, c in ini_read(entries).items() if n.upper().startswith("CAR_")]
+        keep = {c["MODEL"]: {k: v for k, v in c.items() if k in ("BALLAST", "RESTRICTOR")} for c in reversed(old) if c.get("MODEL")}
+        skins, used, out = self._skins(), Counter(), []
+        for i in range(people + bots):
+            m = models[(i if i < people else i - people) % len(models)]
+            pool = skins.get(m) or [""]
+            same = i < len(old) and old[i].get("MODEL") == m  # this slot keeps the livery somebody picked for it
+            car = {"MODEL": m, "SKIN": old[i].get("SKIN", "") if same else pool[used[m] % len(pool)], **keep.get(m, {})}
+            if i >= people:
+                car["AI"] = "fixed"
+            used[m] += 1
+            out.append(f"[CAR_{i}]\n" + "".join(f"{k}={v}\n" for k, v in car.items()))
+        return "\n".join(out), ini_set(cfg, "SERVER", "CARS", ";".join(models))
+
+    def save_class(self, key, title, description, models, people, bots, create, group=None, values=None, source="", track=""):
         if not SLUG.fullmatch(key or "") or key in ONCE:
             raise BadRequest("The code can only have lowercase letters, numbers and hyphens.")
         exists = key in self._folders("classes")
@@ -329,38 +365,19 @@ class Game:
             group = schema.check({"label": "Group", "type": "text", "key": "GROUP"}, group)
         if not title:
             raise BadRequest("The name is missing.")
-        known = {c["key"] for c in self.cars()}
-        models = list(dict.fromkeys(models))
-        if not models or any(m not in known for m in models):
-            raise BadRequest("Pick at least one car that is on the server.")
-        people = schema.check({"label": "Slots for people", "type": "int", "key": "P", "min": 1, "max": 60}, people)
-        bots = schema.check({"label": "Slots for bots", "type": "int", "key": "B", "min": 0, "max": 60}, bots)
-        if people + bots > 60:
-            raise BadRequest("The maximum is 60 slots.")
         base, more = f"presets/classes/{key}/", {}
         start = base
         if create and source in self._folders("classes"):  # a copy: everything but the name comes along
             start = f"presets/classes/{source}/"
             more = {base + p.name: self.store.read(start + p.name) for p in (self.root / start).iterdir() if p.is_file()}
-        old = [c for n, c in ini_read(self.store.read(start + "entry_list.ini")).items() if n.upper().startswith("CAR_")]
-        keep = {c["MODEL"]: {k: v for k, v in c.items() if k in ("BALLAST", "RESTRICTOR")} for c in reversed(old) if c.get("MODEL")}
-        skins, used, entries = self._skins(), Counter(), []
-        for i in range(people + bots):
-            m = models[(i if i < people else i - people) % len(models)]
-            pool = skins.get(m) or [""]
-            same = i < len(old) and old[i].get("MODEL") == m  # this slot keeps the livery somebody picked for it
-            car = {"MODEL": m, "SKIN": old[i].get("SKIN", "") if same else pool[used[m] % len(pool)], **keep.get(m, {})}
-            if i >= people:
-                car["AI"] = "fixed"
-            used[m] += 1
-            entries.append(f"[CAR_{i}]\n" + "".join(f"{k}={v}\n" for k, v in car.items()))
-        cfg = self.store.read(start + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n"
-        for s, k, v in (("SERVER", "CARS", ";".join(models)), ("PRESET", "CLASS_TITLE", title), ("PRESET", "DESCRIPTION", description or None)):
+        entries, cfg = self._with_cars(self.store.read(start + "entry_list.ini"), self.store.read(start + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n",
+                                       {"models": list(models), "people": people, "bots": bots})
+        for s, k, v in (("PRESET", "CLASS_TITLE", title), ("PRESET", "DESCRIPTION", description or None)):
             cfg = ini_set(cfg, s, k, v)
         if group is not None:
             cfg = ini_set(cfg, "PRESET", "GROUP", group or None)
-        cfg = self._with(cfg, "class", values or {})
-        self.store.write({**more, base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
+        cfg = self._with(cfg, "class", values or {}, track)
+        self.store.write({**more, base + "entry_list.ini": entries, base + "server_cfg.ini": cfg},
                          ("New class: " if create else "Class: ") + title)
 
     def add_to_classes(self, models, keys, title=""):
@@ -527,8 +544,8 @@ class Game:
             free, n = f"{key}-{n}", n + 1
         return free
 
-    def copy_class(self, source, title, values, track=""):
-        """The same cars and rules under another name, with some rules changed."""
+    def copy_class(self, source, title, values, track="", cars=None):
+        """The same cars and rules under another name, with some of them changed."""
         c = next((c for c in self.classes() if c["key"] == source), None)
         if not c:
             raise BadRequest("That class no longer exists.")
@@ -539,6 +556,8 @@ class Game:
         for k, v in (("CLASS_TITLE", title), ("DESCRIPTION", None), ("GROUP", c["group"])):  # the name could mean another group
             cfg = ini_set(cfg, "PRESET", k, v)
         files["server_cfg.ini"] = self._with(cfg, "class", values, track)
+        if cars:
+            files["entry_list.ini"], files["server_cfg.ini"] = self._with_cars(files["entry_list.ini"], files["server_cfg.ini"], cars)
         self.store.write({f"presets/classes/{key}/{n}": t for n, t in files.items()}, f"New class: {title}")
         return key
 

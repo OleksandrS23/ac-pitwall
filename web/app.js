@@ -390,19 +390,52 @@ async function racePage(page) {
   const groupOf = r => game.classes.find(c => c.key === r.split("+")[1])?.group || "Other";
   let group = game.races.includes(`${track}+${cls}`) ? groupOf(`${track}+${cls}`) : "";
   const rules = rulesBox(() => { summary(); }), about = h("summary"), box = h("details", { class: "panel rulesof", open: true }, about, h("p", { class: "hint" }, T("Change what you like for this race. Then change without saving, save it in the class, or make a new class out of it.")), rules.root);
-  const running = () => track === game.current.track && cls === game.current.class && JSON.stringify(Object.entries(rules.changes()).sort()) === JSON.stringify(Object.entries(game.current.once || {}).sort());  // these changes are what is on now
-  dirty = () => rules.count() > 0 && !running();
+  // the cars of this race: those of the class, less the ones taken out, plus others
+  let line = null, qcar = "";
+  const own = () => { const c = game.classes.find(c => c.key === cls); return { models: c?.models || [], people: c?.people ?? 1, bots: c?.bots ?? 0 }; };
+  const same = (a, b) => JSON.stringify([a.models, a.people, a.bots]) === JSON.stringify([b.models, b.people, b.bots]);
+  const setCars = l => { line = l ? { models: [...l.models], people: l.people, bots: l.bots } : { ...own(), models: [...own().models] }; shown = [...new Set([...own().models, ...line.models])]; drawCars(); };
+  const cars = () => same(line, own()) ? null : line;
+  let shown = [];
+  const aboutCars = h("summary"), carList = h("div", { class: "options cars" }), found = h("div", { class: "chips" }), forPeople = h("p", { class: "hint" });
+  const slotsP = h("input", { type: "number", id: "r-p", min: 1, max: 60 }), slotsB = h("input", { type: "number", id: "r-b", min: 0, max: 60 });
+  slotsP.oninput = () => { line.people = slotsP.valueAsNumber || 0; carLine(); summary(); };
+  slotsB.oninput = () => { line.bots = slotsB.valueAsNumber || 0; carLine(); summary(); };
+  /** Everybody gets the car of their slot, so say which ones there are. */
+  function carLine() {
+    const n = {};
+    for (let i = 0; i < Math.min(line.people, 60) && line.models.length; i++) { const m = line.models[i % line.models.length]; n[m] = (n[m] || 0) + 1; }
+    const left = line.models.filter(m => !n[m]).map(carName);
+    forPeople.replaceChildren(T("To drive: {0}.", Object.entries(n).map(([m, x]) => carName(m) + (x > 1 ? ` ×${x}` : "")).join(", ") || "–"), left.length && line.bots > 0 ? " " + T("Only for the bots: {0}. To have them to drive too, add slots for people.", left.join(", ")) : "");
+  }
+  function drawCars() {
+    slotsP.value = line.people; slotsB.value = line.bots;
+    carList.replaceChildren(...shown.map(m => h("label", { class: "option" }, h("input", { type: "checkbox", checked: line.models.includes(m), onchange: e => { line.models = shown.filter(x => x === m ? e.target.checked : line.models.includes(x)); carLine(); summary(); } }), h("span", {}, h("strong", {}, carName(m)), !own().models.includes(m) && h("small", {}, T("Not in the class"))))));
+    carLine(); drawFound();
+  }
+  function drawFound() {
+    const hits = qcar ? Object.entries(game.carNames).filter(([m, name]) => !shown.includes(m) && fold(`${name} ${m}`).includes(fold(qcar))).sort((a, b) => a[1].localeCompare(b[1])) : [];
+    found.replaceChildren(...hits.slice(0, 12).map(([m, name]) => button("+ " + name, () => { shown.push(m); line.models = [...line.models, m]; qcar = $("#rc").value = ""; drawCars(); summary(); $("#rc").focus(); }, "chip")), qcar && !hits.length ? h("p", { class: "muted" }, T("No other car with that name.")) : "", hits.length > 12 ? h("p", { class: "muted" }, T("{0} more. Write more of the name.", hits.length - 12)) : "");
+  }
+  const carBox = h("details", { class: "panel rulesof", open: true }, aboutCars, h("p", { class: "hint" }, T("Untick the cars you do not want in this race, or add others.")), carList, h("div", { class: "addcar" }, filterBox(T("Add another car"), "rc", v => { qcar = v; drawFound(); }), found),
+    h("div", { class: "slots" }, h("label", {}, T("Slots for people"), slotsP), h("label", {}, T("Slots for bots"), slotsB)), forPeople);
+  const count = () => rules.count() + (cars() ? 1 : 0);
+  const onNow = () => { const o = game.current.onceCars; return o ? same(line, o) : !cars(); };
+  const running = () => onNow() && track === game.current.track && cls === game.current.class && JSON.stringify(Object.entries(rules.changes()).sort()) === JSON.stringify(Object.entries(game.current.once || {}).sort());  // these changes are what is on now
+  dirty = () => count() > 0 && !running();
   const reload = keep => rules.load(track, cls, keep).catch(e => toast(e.message, true));
-  const find = () => [game.tracks.find(t => t.key === track), game.classes.find(c => c.key === cls)];
+  const find = () => { const c = game.classes.find(c => c.key === cls); return [game.tracks.find(t => t.key === track), c && { ...c, ...line, missing: c.missing.filter(m => line.models.includes(m)) }]; };
   const problem = () => {
     const [t, c] = find();
     if (!t || !c) return T("Pick a track and a class.");
     if (!t.installed) return T("The files of this track are missing on the server.");
+    if (!c.models.length) return T("Pick at least one car.");
+    if (!(c.people >= 1) || c.people + c.bots > 60) return T("From 1 slot for people, up to 60 slots in total.");
     if (c.missing.length) return T("Cars of this class are missing on the server: {0}", c.missing.join(", "));
     if (c.bots && !t.ai) return T("This track has no AI line. Pick a class without bots.");
     return "";
   };
-  const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { choose(item.key); summary(); reload(true); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
+  const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { const was = cls; choose(item.key); if (cls !== was) setCars(); summary(); reload(true); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
   const drawT = () => tl.replaceChildren(...game.tracks.filter(t => fold(t.title + " " + t.country + " " + t.key).includes(fold(qt))).map(t =>
     option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
   const drawC = () => cl.replaceChildren(...game.classes.filter(c => fold(c.title + " " + c.description + " " + c.key).includes(fold(qc))).map(c =>
@@ -417,22 +450,23 @@ async function racePage(page) {
       .sort((a, b) => rank(groupOf(a[0])) - rank(groupOf(b[0])) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
     ready.replaceChildren(...(shown.length ? shown.map(([r]) => {
     const [t, c] = r.split("+");
-    return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; drawT(); drawC(); summary(); reload(true); sum.scrollIntoView({ block: "end" }); }, "chip");
+    return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; setCars(); drawT(); drawC(); summary(); reload(true); sum.scrollIntoView({ block: "end" }); }, "chip");
     }) : [h("p", { class: "muted" }, T("None saved yet. Pick a track and a class and press Save race."))]));
   };
   async function keepRules(b) {
     if (!rules.ok()) return false;
-    const r = await act(b, () => api("settings", { scope: "class", key: cls, track, values: rules.changes() }));
-    if (r) { await reload(false); poll(); }
+    const c = game.classes.find(c => c.key === cls), values = rules.changes();
+    const r = await act(b, () => cars() ? api("class", { key: cls, title: c.title, description: c.description, ...line, track, values }) : api("settings", { scope: "class", key: cls, track, values }));
+    if (r) { await loadGame(); setCars(); drawC(); await reload(false); poll(); }
     return !!r;
   }
   async function newRules(b) {
     if (!rules.ok()) return false;
     const name = await askName(T("New class"), T("It starts with the cars and rules of {0}, and your changes.", titleOf(game.classes, cls)), T("{0} (copy)", titleOf(game.classes, cls)), T("Create"));
     if (!name) return false;
-    const r = await act(b?.isConnected ? b : null, () => api("class-copy", { key: cls, title: name, track, values: rules.changes() }));
+    const r = await act(b?.isConnected ? b : null, () => api("class-copy", { key: cls, title: name, track, values: rules.changes(), cars: cars() }));
     if (!r) return false;
-    await loadGame(); cls = r.key; qc = ""; if ($("#fc")) $("#fc").value = "";
+    await loadGame(); cls = r.key; setCars(); qc = ""; if ($("#fc")) $("#fc").value = "";
     drawC(); drawR(); await reload(false); cl.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
     return true;
   }
@@ -450,31 +484,32 @@ async function racePage(page) {
   function summary() {
     const p = problem(), saved = game.races.includes(`${track}+${cls}`), [t, c] = find();
     const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
-    const n = rules.count();
-    about.replaceChildren(T("Rules of {0}", c?.title || "?"), n ? h("span", { class: "tag" }, plural(n, T("unsaved change"), T("unsaved changes"))) : "");
-    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes), n > 0 && h("small", {}, running() ? T("The race on now runs with these changes. They are not saved.") : T("{0} in the rules", plural(n, T("unsaved change"), T("unsaved changes"))))),
-      h("div", { class: "row" }, n > 0 && button(T("Undo changes"), () => reload(false), "quiet"), n > 0 && c && button(T("Save in {0}", c.title), keepRules), n > 0 && c && button(T("New class with this"), newRules), !n && button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
+    const n = count();
+    aboutCars.replaceChildren(T("Cars of {0}", c?.title || "?"), h("span", { class: "tag" }, cars() ? T("changed") : plural(line.models.length, T("car"), T("cars"))));
+    about.replaceChildren(T("Rules of {0}", c?.title || "?"), rules.count() ? h("span", { class: "tag" }, plural(rules.count(), T("unsaved change"), T("unsaved changes"))) : "");
+    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes), n > 0 && h("small", {}, running() ? T("The race on now runs with these changes. They are not saved.") : plural(n, T("unsaved change"), T("unsaved changes")))),
+      h("div", { class: "row" }, n > 0 && button(T("Undo changes"), () => { setCars(); reload(false); }, "quiet"), n > 0 && c && button(T("Save in {0}", c.title), keepRules), n > 0 && c && button(T("New class with this"), newRules), !n && button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
         n > 0 && button(T("Save and change now"), b => go(b, true), "", { disabled: !!p }),
         button(n > 0 ? T("Change without saving") : T("Change now"), b => go(b, false), "main", { disabled: !!p })));
   }
   async function go(b, save) {
           let again = false;
           if (!rules.ok()) return;
-          if (save && rules.count()) {
+          if (save && count()) {
             const how = await saveHow();
             if (!how || !await (how === "new" ? newRules(b) : keepRules(b))) return;
             again = true;
           }
           const n = (live?.state?.cars || []).filter(x => !x.bot).length;
           if (n && !await ask(T("Change the race now?"), plural(n, T("person has to join the server again."), T("people have to join the server again.")), T("Change now"), true)) return;
-          const values = rules.changes();  // without saving, they count for this race only
-          if (await act(b?.isConnected ? b : null, () => api("change", { track, class: cls, again, values }))) { game.current = { track, class: cls, once: values }; summary(); }
+          const values = rules.changes(), other = cars();  // without saving, they count for this race only
+          if (await act(b?.isConnected ? b : null, () => api("change", { track, class: cls, again, values, cars: other }))) { game.current = { track, class: cls, once: values, onceCars: other && { ...other, models: [...other.models] } }; summary(); }
           poll();
   }
-  drawT(); drawC(); drawR(); summary(); reload(false).then(() => rules.set(game.current.once || {}));
+  setCars(game.current.onceCars); drawT(); drawC(); drawR(); summary(); reload(false).then(() => rules.set(game.current.once || {}));
   page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), kinds, ready),
     h("div", { class: "pair" }, h("section", {}, h("h2", {}, T("Track")), filterBox(T("Search tracks"), "ft", q => { qt = q; drawT(); }), tl),
-      h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), box, sum);
+      h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), carBox, box, sum);
   for (const box of [tl, cl]) { const on = box.querySelector("input:checked"); if (on) box.scrollTop = on.closest("label").offsetTop - box.offsetTop - 60; }
 }
 

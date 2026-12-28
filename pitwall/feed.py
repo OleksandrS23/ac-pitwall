@@ -248,7 +248,7 @@ class Feed:
     def picture(self, ident):
         """The livery of a slot. The game gives every slot a fixed one."""
         try:
-            slot = self.app.game.liveries(self.app.game.current()[1])["slots"][ident]
+            slot = self.app.game.liveries(self.app.game.preset()[1])["slots"][ident]
         except (BadRequest, IndexError):
             return None
         image = self.app.game.preview(slot["car"], slot["skin"])

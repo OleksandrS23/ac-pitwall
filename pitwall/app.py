@@ -186,7 +186,7 @@ class App:
     def get_game(self, q):
         track, cls = self.game.current()
         return {"tracks": self.game.tracks(), "classes": self.game.classes(), "races": self.game.ready_races(), "groups": GROUP_ORDER,
-                "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls, "once": self.game.once_values()}}
+                "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls, "once": self.game.once_values(), "onceCars": self.game.once_cars()}}
 
     def get_schema(self, q):
         return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
@@ -238,10 +238,10 @@ class App:
         return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
 
     def post_change(self, d):
-        track, cls, values = str(d.get("track", "")), str(d.get("class", "")), d.get("values") or {}
+        track, cls, values, cars = str(d.get("track", "")), str(d.get("class", "")), d.get("values") or {}, d.get("cars") or None
         if cls in ONCE:
             raise BadRequest("That class is not on the server.")
-        out = self.change(track, self.game.once(track, cls, values) if values else cls, bool(d.get("again")))
+        out = self.change(track, self.game.once(track, cls, values, cars) if values or cars else cls, bool(d.get("again")))
         self.vote.cancel()
         return out
 
@@ -363,14 +363,14 @@ class App:
 
     def post_class(self, d):
         self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],
-                             d.get("people"), d.get("bots"), bool(d.get("create")), None if d.get("group") is None else str(d["group"]), d.get("values") or {}, str(d.get("source") or ""))
+                             d.get("people"), d.get("bots"), bool(d.get("create")), None if d.get("group") is None else str(d["group"]), d.get("values") or {}, str(d.get("source") or ""), str(d.get("track") or ""))
         if d.get("key") == self.game.current()[1]:
             self.changed()
         return {"message": "Class saved."}
 
     def post_class_copy(self, d):
         title = d.get("title")
-        key = self.game.copy_class(str(d.get("key", "")), title, d.get("values") or {}, str(d.get("track") or ""))
+        key = self.game.copy_class(str(d.get("key", "")), title, d.get("values") or {}, str(d.get("track") or ""), d.get("cars") or None)
         return {"message": f"New class: {str(title).strip()}.", "key": key}
 
     def post_class_cars(self, d):
