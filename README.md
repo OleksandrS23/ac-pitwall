@@ -24,6 +24,7 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 - **Race:** pick a track and a class and change now, or keep the pair for later. Saved races are sorted into groups (F1, GT3, Drift, Karts, Rally and so on) by the name of the class, and you can choose another group for a class.
 - **Settings:** about 85, in categories, with the basics first and the rest under *Advanced*. Set them for everything, for one track or for one class. The page says which value really applies and why.
 - **Bots:** how many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart.
+- **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
 - **Classes and tracks:** build groups of cars, and add the tracks it finds in the server's folder.
 - **Undo:** every change keeps a copy of the files from before.
 - **English and Portuguese.**

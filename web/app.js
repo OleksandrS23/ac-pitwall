@@ -658,7 +658,7 @@ async function classesPage(page) {
   const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title, h("span", { class: "tag" }, T(c.group))), c.description && h("p", { class: "muted" }, c.description),
     h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${T("{0} for people", plural(c.people, T("slot"), T("slots")))} · ${plural(c.bots, "bot", "bots")}`),
     c.missing.length > 0 && h("p", { class: "error" }, T("Missing on the server: {0}", c.missing.join(", "))),
-    h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Duplicate"), () => edit({ ...c, key: "", title: T("{0} (copy)", c.title) }, true)),
+    h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Liveries"), b => act(b, () => liveries(c))), button(T("Duplicate"), () => edit({ ...c, key: "", title: T("{0} (copy)", c.title) }, true)),
       c.key !== game.current.class && button(T("Delete"), async b => { if (await ask(T("Delete {0}?", c.title), T("You can undo it in the history, under Advanced."), T("Delete"), true) && await act(b, () => api("class-delete", { key: c.key }))) { await loadGame(); draw(); } }, "danger quiet")))));
   function edit(c, create) {
     const chosen = new Set(c.models.filter(m => byKey.has(m)));
@@ -687,6 +687,37 @@ async function classesPage(page) {
         if (await act(b, () => api("class", { key, title: title.value, description: desc.value, group: names.find(g => fold(T(g)) === fold(kind.value.trim())) || kind.value.trim(), models: [...chosen], people: people.value, bots: bots.value, create: !!create }))) { await loadGame(); poll(); back(true); }
       }, "main"))));
     scrollTo(0, 0);
+  }
+  async function liveries(c) {
+    const d = await api("liveries?class=" + encodeURIComponent(c.key)), first = d.slots.map(s => s.skin), now = [...first];
+    const info = (car, skin) => d.cars[car]?.find(x => x.key === skin) || { key: skin, name: skin || T("No livery set"), detail: "", preview: false };
+    const picture = (car, x) => x.preview ? h("img", { loading: "lazy", alt: "", src: `/api/preview?car=${encodeURIComponent(car)}&skin=${encodeURIComponent(x.key)}` }) : h("span", { class: "nopic" }, T("No picture"));
+    const tile = (car, x, over, props) => h("button", { type: "button", class: "livery", ...props }, picture(car, x), h("span", {}, over && h("small", {}, over), h("strong", {}, x.name), x.detail && h("small", {}, x.detail)));
+    const grid = h("div", { class: "liveries" });
+    dirty = () => now.some((s, i) => s !== first[i]);
+    const drawSlots = () => grid.replaceChildren(...d.slots.map((s, i) => tile(s.car, info(s.car, now[i]), `${T("Slot {0}", i + 1)} · ${s.bot ? "bot" : T("person")} · ${carName(s.car)}`, { onclick: () => pick(i) })));
+    function pick(i) {
+      const car = d.slots[i].car, box = h("div", { class: "liveries" });
+      const fill = q => box.replaceChildren(...d.cars[car].filter(x => fold(`${x.name} ${x.detail} ${x.key}`).includes(fold(q))).map(x => {
+        const others = now.flatMap((s, n) => s === x.key && d.slots[n].car === car && n !== i ? [n + 1] : []);
+        return tile(car, x, others.length ? T("Also in slot {0}", others.join(", ")) : "", { "aria-pressed": String(now[i] === x.key), onclick: () => { now[i] = x.key; dlg.close(); drawSlots(); grid.children[i].focus(); } });
+      }));
+      const dlg = h("dialog", { class: "wide", onclose: () => dlg.remove() }, h("h2", {}, `${T("Slot {0}", i + 1)} · ${carName(car)}`), d.cars[car].length > 8 && filterBox(T("Search liveries"), "lq", fill), box, h("div", { class: "row end" }, button(T("Cancel"), () => dlg.close())));
+      fill(""); document.body.append(dlg); dlg.showModal();
+      box.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "center" });
+    }
+    const spread = () => { const n = {}; d.slots.forEach((s, i) => { const all = d.cars[s.car]; if (all.length) now[i] = all[(n[s.car] = (n[s.car] ?? -1) + 1) % all.length].key; }); drawSlots(); };
+    const back = async force => { if (!force && dirty() && !await ask(T("Leave without saving?"), "", T("Leave without saving"), true)) return; dirty = () => false; page.replaceChildren(...home); draw(); scrollTo(0, 0); };
+    const bare = Object.entries(d.cars).filter(([, all]) => !all.some(x => x.preview)).map(([car]) => carName(car));
+    drawSlots();
+    page.replaceChildren(h("h1", {}, T("Liveries of {0}", c.title)), h("p", { class: "lead" }, T("One for each slot. Everybody needs to have the livery installed to see it.")), grid,
+      bare.length > 0 && h("details", { class: "panel gap" }, h("summary", {}, T("No pictures for: {0}", bare.join(", "))),
+        h("p", {}, T("The liveries and their pictures are in the game, not on the server. On a PC with the game, run this in the command line. It puts only the small pictures in a folder on the desktop:")),
+        h("p", {}, h("code", {}, 'robocopy "C:\\Program Files (x86)\\Steam\\steamapps\\common\\assettocorsa\\content\\cars" "%USERPROFILE%\\Desktop\\cars" preview.jpg ui_skin.json /S')),
+        h("p", {}, T("Then copy that cars folder to data/content on the server, on top of the one there, and come back here."))) || "",
+      h("div", { class: "savebar always" }, button(T("Share out all of them"), spread), h("div", { class: "row" }, button(T("Cancel"), () => back()), button(T("Save"), async b => { if (await act(b, () => api("liveries", { key: c.key, skins: now }))) { poll(); back(true); } }, "main"))));
+    scrollTo(0, 0);
+    return true;
   }
   const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: 4, bots: 16 }, true), "main")), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
   draw(); page.replaceChildren(...home);

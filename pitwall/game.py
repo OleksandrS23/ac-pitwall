@@ -194,14 +194,62 @@ class Game:
     # ------------------------------------------------------------ classes
 
     def _skins(self):
-        """Skins known for each car. The server has no skin folders, so they come from the existing entry lists."""
+        """Skins known for each car: the ones in the entry lists and, when somebody copied them to the server, the skin folders."""
         pool, extra = {}, {}
         files = ["cfg/entry_list.ini"] + [f"presets/classes/{k}/entry_list.ini" for k in self._folders("classes")]
         for f in files:
             for name, car in ini_read(self.store.read(f)).items():
                 if name.upper().startswith("CAR_") and car.get("MODEL"):
                     pool.setdefault(car["MODEL"], {}).setdefault(car.get("SKIN", ""), None)
-        return {m: [s for s in skins if s] for m, skins in pool.items()}
+        return {m: list(dict.fromkeys([s for s in skins if s] + self._skin_folders(m))) for m, skins in pool.items()}
+
+    def _skin_folders(self, car):
+        base = self.root / "content/cars" / car / "skins"
+        return sorted((p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith(".")), key=str.lower) if car and base.is_dir() else []
+
+    # ------------------------------------------------------------ liveries
+
+    def _entries(self, key):
+        if key not in self._folders("classes"):
+            raise BadRequest("That class no longer exists.")
+        text = self.store.read(f"presets/classes/{key}/entry_list.ini")
+        return text, [(n, c) for n, c in ini_read(text).items() if n.upper().startswith("CAR_")]
+
+    def liveries(self, key):
+        """The livery of every slot of a class, and the ones there are to pick from."""
+        cars, known = self._entries(key)[1], self._skins()
+        out = {}
+        for model in dict.fromkeys(c.get("MODEL", "") for _, c in cars):
+            out[model] = []
+            for skin in known.get(model, []):
+                base = self.root / "content/cars" / model / "skins" / skin
+                ui = self._ui(base / "ui_skin.json")
+                who = [_json_field(ui, k) for k in ("number", "drivername", "team")]
+                out[model].append({"key": skin, "name": _json_field(ui, "skinname") or re.sub(r"[_\s]+", " ", skin).strip(),
+                                   "detail": " · ".join(x for x in who if x), "preview": (base / "preview.jpg").is_file()})
+        return {"slots": [{"car": c.get("MODEL", ""), "skin": c.get("SKIN", ""), "bot": c.get("AI", "").lower() in ("fixed", "auto")} for _, c in cars], "cars": out}
+
+    def preview(self, car, skin):
+        """The picture of a livery. Both names must be real folders, so nothing else can be read."""
+        base = self.root / "content/cars"
+        if base.is_dir() and car in {p.name for p in base.iterdir()} and skin in self._skin_folders(car):
+            p = (base / car / "skins" / skin / "preview.jpg").resolve()
+            if base.resolve() in p.parents and p.is_file():
+                return p.read_bytes()
+        return None
+
+    def save_liveries(self, key, skins):
+        text, cars = self._entries(key)
+        if not isinstance(skins, list) or len(skins) != len(cars):
+            raise BadRequest("The slots of this class changed meanwhile. Open the page again.")
+        known = self._skins()
+        for (name, car), skin in zip(cars, skins):
+            if skin == car.get("SKIN", ""):
+                continue
+            if not isinstance(skin, str) or skin not in known.get(car.get("MODEL", ""), []):
+                raise BadRequest("That livery is not known for this car.")
+            text = ini_set(text, name, "SKIN", skin)
+        self.store.write({f"presets/classes/{key}/entry_list.ini": text}, f"Liveries: {key}")
 
     def save_class(self, key, title, description, models, people, bots, create, group=None):
         if not SLUG.fullmatch(key or ""):
@@ -232,7 +280,8 @@ class Game:
         for i in range(people + bots):
             m = models[(i if i < people else i - people) % len(models)]
             pool = skins.get(m) or [""]
-            car = {"MODEL": m, "SKIN": pool[used[m] % len(pool)], **keep.get(m, {})}
+            same = i < len(old) and old[i].get("MODEL") == m  # this slot keeps the livery somebody picked for it
+            car = {"MODEL": m, "SKIN": old[i].get("SKIN", "") if same else pool[used[m] % len(pool)], **keep.get(m, {})}
             if i >= people:
                 car["AI"] = "fixed"
             used[m] += 1

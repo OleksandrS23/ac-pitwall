@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -308,6 +309,37 @@ class Web(unittest.TestCase):
         self.assertFalse((self.root / "presets/classes/drift").exists())
         self.post("undo", id=self.get("history")[0]["id"])
         self.assertIn("est+drift", self.get("game")["races"])
+
+    def test_liveries(self):
+        base = self.root / "content/cars/a/skins"
+        for skin in ("red", "my_green"):
+            (base / skin).mkdir(parents=True)
+        (base / "my_green/preview.jpg").write_bytes(b"jpg")
+        (base / "red/ui_skin.json").write_text('{"skinname": "Rosso", "drivername": "Ana", "number": "7"}')
+        d = self.get("liveries?class=gt")
+        self.assertEqual(d["slots"], [{"car": "a", "skin": "red", "bot": False}, {"car": "b", "skin": "blue", "bot": True}])
+        self.assertEqual(d["cars"]["a"], [{"key": "red", "name": "Rosso", "detail": "7 · Ana", "preview": False}, {"key": "my_green", "name": "my green", "detail": "", "preview": True}])
+        self.assertEqual(self.post("liveries", key="gt", skins=["my_green", "blue"])[0], 200)
+        e = self.cfg("presets/classes/gt/entry_list.ini")
+        self.assertEqual((e["CAR_0"], e["CAR_1"]["SKIN"]), ({"MODEL": "a", "SKIN": "my_green", "BALLAST": "5"}, "blue"))
+        for bad in (["red"], ["blue", "blue"], ["x\n[SERVER]", "blue"], [None, "blue"], None):
+            self.assertEqual(self.post("liveries", key="gt", skins=bad)[0], 400, bad)
+        self.assertEqual(self.post("liveries", key="../gt", skins=[])[0], 400)
+        # editing the class keeps what was picked
+        self.post("class", key="gt", title="GT", description="", models=["a", "b"], people=1, bots=1, create=False)
+        self.assertEqual(self.cfg("presets/classes/gt/entry_list.ini")["CAR_0"]["SKIN"], "my_green")
+
+        def picture(car, skin, cookie=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
+            c.request("GET", "/api/preview?" + urllib.parse.urlencode({"car": car, "skin": skin}), headers={"Cookie": self.cookie if cookie is None else cookie})
+            r = c.getresponse()
+            out = r.status, r.getheader("Content-Type"), r.read()
+            c.close()
+            return out
+        self.assertEqual(picture("a", "my_green"), (200, "image/jpeg", b"jpg"))
+        self.assertEqual(picture("a", "my_green", "")[0], 401)
+        for car, skin in (("a", "red"), ("a", ".."), ("..", "cars"), ("a/skins/..", "my_green"), ("", "")):
+            self.assertEqual(picture(car, skin)[0], 404, (car, skin))
 
     def test_new_track(self):
         self.assertEqual([(t["folder"], t["config"], t["ai"]) for t in self.get("game")["newTracks"]], [("monaco", "", "ok"), ("multi", "gp", "ok")])

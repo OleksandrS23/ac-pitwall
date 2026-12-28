@@ -342,6 +342,15 @@ class App:
             self.changed()
         return {"message": "Class saved."}
 
+    def get_liveries(self, q):
+        return self.game.liveries(q.get("class", ""))
+
+    def post_liveries(self, d):
+        self.game.save_liveries(str(d.get("key", "")), d.get("skins"))
+        if d.get("key") == self.game.current()[1]:
+            self.changed()
+        return {"message": "Liveries saved."}
+
     def post_class_delete(self, d):
         self.game.delete_class(str(d.get("key", "")))
         return {"message": "Class deleted. You can undo it in the history."}
@@ -402,7 +411,7 @@ def make_handler(app):
                          ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
                          ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
                                                      "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
-                         ("Cache-Control", "max-age=604800" if kind == "font/woff2" else "no-cache"), *extra):
+                         ("Cache-Control", "max-age=604800" if kind == "font/woff2" else "private, max-age=86400" if kind == "image/jpeg" else "no-cache"), *extra):
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
@@ -449,6 +458,10 @@ def make_handler(app):
                 return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open})
             if not app.auth.valid(self.token()):
                 raise Denied
+            if url.path == "/api/preview":
+                q = dict(urllib.parse.parse_qsl(url.query))
+                image = app.game.preview(q.get("car", ""), q.get("skin", ""))
+                return self.reply(200, image, "image/jpeg") if image else self.reply(404, {"error": "Not found."})
             work = getattr(app, "get_" + url.path[5:], None) if re.fullmatch(r"/api/[a-z_]+", url.path) else None
             if not work:
                 return self.reply(404, {"error": "Not found."})

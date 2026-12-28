@@ -647,5 +647,21 @@ export default {
  "Touring cars": "Turismos",
  "Road cars": "Carros de estrada",
  "Rally": "Ralis e WRC",
- "Other": "Outros"
+ "Other": "Outros",
+ "Liveries": "Pinturas",
+ "Liveries of {0}": "Pinturas de {0}",
+ "Liveries: {0}": "Pinturas: {0}",
+ "Liveries saved.": "Pinturas guardadas.",
+ "No livery set": "Sem pintura definida",
+ "No picture": "Sem imagem",
+ "Slot {0}": "Lugar {0}",
+ "Also in slot {0}": "Também no lugar {0}",
+ "Search liveries": "Procurar pintura",
+ "One for each slot. Everybody needs to have the livery installed to see it.": "Uma para cada lugar. Cada pessoa precisa de ter a pintura instalada para a ver.",
+ "No pictures for: {0}": "Sem imagens para: {0}",
+ "The liveries and their pictures are in the game, not on the server. On a PC with the game, run this in the command line. It puts only the small pictures in a folder on the desktop:": "As pinturas e as imagens estão no jogo, não no server. Num PC com o jogo, corre isto na linha de comandos. Junta só as imagens pequenas numa pasta no ambiente de trabalho:",
+ "Then copy that cars folder to data/content on the server, on top of the one there, and come back here.": "Depois copia essa pasta cars para data/content no server, por cima da que lá está, e volta aqui.",
+ "Share out all of them": "Distribuir por todos",
+ "The slots of this class changed meanwhile. Open the page again.": "Os lugares desta categoria mudaram entretanto. Abre a página outra vez.",
+ "That livery is not known for this car.": "Essa pintura não é conhecida para este carro."
 };
