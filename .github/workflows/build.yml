@@ -20,7 +20,7 @@ jobs:
       - name: The image starts and shows the page
         run: |
           docker build -t pitwall .
-          docker run -d --name p --user 999:1000 --read-only --tmpfs /tmp --tmpfs /state:mode=777 --tmpfs /data --cap-drop ALL -p 8095:8095 pitwall
+          docker run -d --name page --user 999:1000 --read-only --tmpfs /tmp --tmpfs /state:mode=777 --tmpfs /data --cap-drop ALL -p 8095:8095 pitwall
           for i in $(seq 10); do curl -fsS http://127.0.0.1:8095/ -o page.html && break; sleep 1; done
           grep -q Pitwall page.html
           curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
