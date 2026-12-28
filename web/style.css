@@ -176,6 +176,7 @@ progress { width: 100%; height: 12px; accent-color: var(--yellow); margin: 6px 0
 nav .mark { display: inline-block; margin-left: 8px; line-height: 1.3; font-weight: 600; }
 .codebox { max-width: 460px; } .codebox label { display: block; margin-bottom: 8px; } .codebox .row { flex-wrap: nowrap; } .codebox .error { margin: 8px 0 0; } .codebox .error:empty { display: none; }
 .note { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 24px; } .timing .laps { text-align: right; } .timing .laps small { font-size: 13px; }
+dialog.classes { width: min(520px, calc(100vw - 32px)); } dialog.classes .options { max-height: 38vh; } .newclass { margin: 14px 0 8px; } .newclass .row { margin: 0 0 8px; min-height: 32px; } .history li > span { flex: 1; }
 .cards.mods { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); margin-bottom: 14px; } .cards .mod > :last-child { margin-top: 0; }
 .modhead { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; } .modhead input { margin-top: 4px; } .modhead strong { font-size: 18px; font-weight: 600; } .modhead label { min-width: 0; overflow-wrap: anywhere; }
 .checks { list-style: none; margin: 0 0 12px; padding: 0; } .checks li { position: relative; padding: 3px 0 3px 26px; } .checks li::before { position: absolute; left: 2px; font-weight: 600; }

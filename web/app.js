@@ -763,6 +763,28 @@ async function sendMod(file, tell) {
   }
 }
 
+/** Ask in which classes the new cars should race. More than one can be ticked, and a new one can be made. */
+function toClasses(cars) {
+  const picked = new Set(), names = cars.map(c => c.name).join(", ");
+  const make = h("input", { type: "checkbox", id: "k-new", onchange: () => { title.hidden = !make.checked; if (make.checked) title.select(); update(); } });
+  const title = h("input", { type: "text", id: "k-t", value: cars.length === 1 ? cars[0].name : "", maxLength: 60, hidden: true, "aria-label": T("Name of the new class"), oninput: () => update() });
+  const box = h("div", { class: "options" });
+  const has = c => cars.every(x => c.models.includes(x.key));
+  const fill = q => box.replaceChildren(...game.classes.filter(c => fold(`${c.title} ${T(c.group)}`).includes(fold(q))).map(c => h("label", { class: "option" },
+    h("input", { type: "checkbox", checked: has(c) || picked.has(c.key), disabled: has(c), onchange: e => { e.target.checked ? picked.add(c.key) : picked.delete(c.key); update(); } }),
+    h("span", {}, h("strong", {}, c.title), h("small", {}, has(c) ? T("Already there") : `${T(c.group)} · ${plural(c.models.length, T("car"), T("cars"))}`)))));
+  const save = button(T("Add"), async b => {
+    if (await act(b, () => api("class-cars", { cars: cars.map(c => c.key), classes: [...picked], title: make.checked ? title.value : "" }))) { dlg.close(); await loadGame(); poll(); }
+  }, "main");
+  const update = () => { save.disabled = !picked.size && !(make.checked && title.value.trim()); };
+  const dlg = h("dialog", { class: "classes", onclose: () => dlg.remove(), "aria-labelledby": "k-h" }, h("h2", { id: "k-h" }, cars.length === 1 ? T("In which classes does it race?") : T("In which classes do they race?")), h("p", { class: "muted" }, names),
+    game.classes.length > 8 && filterBox(T("Search classes"), "k-q", fill), box,
+    h("div", { class: "newclass" }, h("label", { class: "row keep", htmlFor: "k-new" }, make, T("Make a new class")), title),
+    h("p", { class: "hint" }, T("Each car gets a slot for people and its share of the bots.")),
+    h("div", { class: "row end" }, button(T("Not now"), () => dlg.close()), save));
+  fill(""); update(); document.body.append(dlg); dlg.showModal();
+}
+
 async function modsPage(page) {
   const top = h("div"), past = h("section");
   let wait = 0, here = true;
@@ -806,8 +828,8 @@ async function modsPage(page) {
       const chosen = job.items.filter(x => picks.get(x.key)).map(x => ({ key: x.key, layouts: Object.fromEntries((names[x.key] || []).filter(n => n.on.checked).map(n => [n.config, n.title.value])) }));
       if (await act(b, () => api("mod-install", { id: job.id, picks: chosen, offer: can.friends ? offer : "", url: url.value }))) {
         await loadGame(); poll(); refresh();
-        const cars = job.items.some(x => x.kind === "car" && picks.get(x.key));
-        if (cars && await ask(T("Car installed"), T("To race with it, put it in a class. Everybody who plays also needs the mod on their own PC."), T("Go to the classes"))) location.hash = "#classes";
+        const cars = job.items.filter(x => x.kind === "car" && picks.get(x.key)).map(x => ({ key: x.folder, name: x.name }));
+        if (cars.length) toClasses(cars);
       }
     }, "main");
     const update = () => { install.disabled = ![...picks.values()].some(Boolean); };
@@ -841,6 +863,7 @@ async function modsPage(page) {
     else report(job);
     past.replaceChildren(done.length > 0 && h("div", { class: "panel" }, h("h2", {}, T("Installed here")), h("p", { class: "hint" }, T("The last 5 can be undone.")),
       h("ul", { class: "history" }, done.map(x => h("li", {}, h("span", {}, h("strong", {}, x.items.map(i => i.name).join(", ")), h("small", {}, `${when.format(x.at * 1000)} · ${x.file}`)),
+        x.items.some(i => i.kind === "car") && button(T("Classes"), () => toClasses(x.items.filter(i => i.kind === "car").map(i => ({ key: i.folder, name: i.name }))), "quiet"),
         button(T("Undo"), async b => { if (await ask(T("Undo this mod?"), T("What was on the server before comes back. A mod that was new is removed."), T("Undo"), true) && await act(b, () => api("mod-undo", { id: x.id }))) { await loadGame(); poll(); refresh(); } }))))) || "");
     clearTimeout(wait);
     if (job?.state === "reading") wait = setTimeout(refresh, 1200);

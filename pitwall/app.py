@@ -336,6 +336,14 @@ class App:
             self.changed()
         return {"message": "Class saved."}
 
+    def post_class_cars(self, d):
+        """The cars of a mod just installed, put in one or more classes."""
+        keys = [str(k) for k in d.get("classes") or []]
+        names = self.game.add_to_classes([str(m) for m in d.get("cars") or []], keys, d.get("title"))
+        if self.game.current()[1] in keys:
+            self.changed()
+        return {"message": f"Now in: {', '.join(names)}"}
+
     def get_liveries(self, q):
         return self.game.liveries(q.get("class", ""))
 

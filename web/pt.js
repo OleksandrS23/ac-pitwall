@@ -673,9 +673,6 @@ export default {
  "Pick a file, or drop it here": "Escolhe um ficheiro, ou larga-o aqui",
  "zip, rar or 7z, as it came from the site": "zip, rar ou 7z, tal como veio do site",
  "Install on the server": "Instalar no server",
- "Car installed": "Carro instalado",
- "To race with it, put it in a class. Everybody who plays also needs the mod on their own PC.": "Para correr com ele, põe-no numa categoria. Quem jogar também precisa do mod no próprio PC.",
- "Go to the classes": "Ir para as categorias",
  "Put on the list of tracks": "Pôr na lista de pistas",
  "Car": "Carro",
  "on the server": "no server",
@@ -783,5 +780,17 @@ export default {
  "Not available.": "Não está disponível.",
  "Installed version": "Versão instalada",
  "Statistics of the drivers": "Estatísticas dos pilotos",
- "Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.": "Corridas, vitórias, melhores voltas e distância de quem já correu aqui. As contas nunca aparecem."
+ "Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.": "Corridas, vitórias, melhores voltas e distância de quem já correu aqui. As contas nunca aparecem.",
+ "Pick a class, or write the name of a new one.": "Escolhe uma categoria, ou escreve o nome de uma nova.",
+ "There is already a class with that name.": "Já há uma categoria com esse nome.",
+ "The name needs letters or numbers.": "O nome precisa de letras ou números.",
+ "{0} has no room for another slot.": "{0} não tem espaço para mais um lugar.",
+ "Now in: {0}": "Já está em: {0}",
+ "Name of the new class": "Nome da categoria nova",
+ "Already there": "Já lá está",
+ "In which classes does it race?": "Em que categorias corre?",
+ "In which classes do they race?": "Em que categorias correm?",
+ "Make a new class": "Criar uma categoria nova",
+ "Each car gets a slot for people and its share of the bots.": "Cada carro fica com um lugar para pessoas e a sua parte dos bots.",
+ "Not now": "Agora não"
 };

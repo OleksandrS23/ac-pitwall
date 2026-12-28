@@ -548,6 +548,34 @@ class ModsPage(Page):
         self.assertFalse(here.exists())
         self.assertEqual(self.get("mods")["done"], [])
 
+    def test_a_new_car_goes_to_the_classes_that_were_picked(self):
+        self.install(self.send("carro.zip", zipped(CAR)))
+        before = {c["key"]: c for c in self.get("game")["classes"]}
+        entries = lambda k: list(ini_read((self.root / f"presets/classes/{k}/entry_list.ini").read_text()).values())  # noqa: E731
+        old = entries("gt")
+        self.assertEqual(self.post("class-cars", cars=["novo"], classes=[])[0], 400)
+        self.assertEqual(self.post("class-cars", cars=["nada"], classes=["gt"])[0], 400)
+        self.assertEqual(self.post("class-cars", cars=["novo"], classes=["gt", "nao-existe"])[0], 400)
+        self.assertEqual(entries("gt"), old)
+        self.assertEqual(self.post("class-cars", cars=["novo"], classes=["gt"], title="H\u00edper Novo")[1]["message"], f"Now in: {before['gt']['title']}, H\u00edper Novo")
+        now, after = entries("gt"), {c["key"]: c for c in self.get("game")["classes"]}
+        self.assertEqual(sum(c["MODEL"] == "novo" and "AI" not in c for c in now), 1)  # somebody can drive it
+        self.assertEqual([c for c in now if "AI" not in c][:-1], [c for c in old if "AI" not in c])  # the others keep car and livery
+        self.assertLessEqual(len(now), len(old) + 1)
+        self.assertEqual(set(after["gt"]["models"]), {*before["gt"]["models"], "novo"})
+        self.assertIn("novo", ini_read((self.root / "presets/classes/gt/server_cfg.ini").read_text())["SERVER"]["CARS"])
+        self.assertEqual((after["hiper-novo"]["models"], after["hiper-novo"]["people"], after["hiper-novo"]["bots"]), (["novo"], 4, 16))
+        self.assertEqual(self.post("class-cars", cars=["novo"], title="Hiper novo")[0], 400)
+        # in a class of the usual size the total stays the same and the bots drive it too
+        self.assertEqual(self.post("class", key="cheia", title="Cheia", models=["a", "b"], people=4, bots=16, create=True)[0], 200)
+        self.assertEqual(self.post("class-cars", cars=["novo"], classes=["cheia"])[0], 200)
+        full = entries("cheia")
+        self.assertEqual((len(full), [c["MODEL"] for c in full if "AI" not in c]), (20, ["a", "b", "a", "b", "novo"]))
+        self.assertEqual(sum(c["MODEL"] == "novo" for c in full), 6)
+        same = entries("gt")
+        self.assertEqual(self.post("class-cars", cars=["novo"], classes=["gt"])[0], 200)
+        self.assertEqual(entries("gt"), same)
+
     def test_a_track_with_layouts(self):
         job = self.send("pista.zip", zipped(track(layouts=("gp", "curto"))))
         x = job["items"][0]

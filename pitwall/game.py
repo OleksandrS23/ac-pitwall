@@ -1,6 +1,7 @@
 """Tracks, classes, settings and bots, as the page needs them. Works on the files, with or without a running server."""
 import re
 import struct
+import unicodedata
 from collections import Counter
 
 from . import schema
@@ -313,6 +314,64 @@ class Game:
             cfg = ini_set(cfg, "PRESET", "GROUP", group or None)
         self.store.write({base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
                          ("New class: " if create else "Class: ") + title)
+
+    def add_to_classes(self, models, keys, title=""):
+        """Put new cars in classes that exist, and in a new one when there is a title. Returns the names of the classes.
+
+        Every new car gets a slot for people, so that somebody can really drive it, and its share of the bots. The other slots
+        and their liveries stay as they are. The total stays the same while there are bots to make room.
+        """
+        known, classes = {c["key"] for c in self.cars()}, {c["key"]: c for c in self.classes()}
+        models, title = list(dict.fromkeys(models)), str(title or "").strip()
+        if not models or any(m not in known for m in models):
+            raise BadRequest("Pick at least one car that is on the server.")
+        if any(k not in classes for k in keys):
+            raise BadRequest("That class no longer exists.")
+        if not keys and not title:
+            raise BadRequest("Pick a class, or write the name of a new one.")
+        key = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", title).encode("ascii", "ignore").decode().lower()).strip("-")[:60].strip("-")
+        if title and (not key or key in classes):
+            raise BadRequest("There is already a class with that name." if key else "The name needs letters or numbers.")
+        skins, changes, names = self._skins(), {}, []
+        for k in dict.fromkeys(keys):
+            new = [m for m in models if m not in classes[k]["models"]]
+            names.append(classes[k]["title"])
+            if not new:
+                continue
+            slots = [dict(c) for _, c in self._entries(k)[1]]
+            bots = [c for c in slots if c.get("AI", "").lower() in ("fixed", "auto")]
+            people = [c for c in slots if c not in bots]
+            pool, count = {m: skins.get(m) or [""] for m in new}, Counter(c.get("MODEL") for c in slots)
+
+            def spare():
+                """The last bot whose car is in another slot too, so that no car leaves the class."""
+                n = next((n for n in range(len(bots) - 1, -1, -1) if bots[n]["MODEL"] not in new and count[bots[n]["MODEL"]] > 1), None)
+                if n is not None:
+                    count[bots[n]["MODEL"]] -= 1
+                return n
+            share = round((len(bots) - len(new)) / (len(classes[k]["models"]) + len(new)))
+            for m in new:
+                people.append({"MODEL": m, "SKIN": pool[m][0]})
+                n = spare()
+                if n is not None:
+                    del bots[n]
+            for m in new:
+                for i in range(share):
+                    n = spare()
+                    if n is not None:
+                        bots[n] = {"MODEL": m, "SKIN": pool[m][(i + 1) % len(pool[m])], "AI": bots[n].get("AI", "fixed")}
+            if len(people) + len(bots) > 60:
+                raise BadRequest(f"{classes[k]['title']} has no room for another slot.")
+            base = f"presets/classes/{k}/"
+            changes[base + "entry_list.ini"] = "\n".join(f"[CAR_{i}]\n" + "".join(f"{a}={b}\n" for a, b in c.items()) for i, c in enumerate(people + bots))
+            changes[base + "server_cfg.ini"] = ini_set(self.store.read(base + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n", "SERVER", "CARS", ";".join([*classes[k]["models"], *new]))
+        if title:
+            people = min(60, max(4, len(models)))
+            self.save_class(key, title, "", models, people, max(0, 20 - people), True)
+            names.append(title)
+        if changes:
+            self.store.write(changes, "New cars in classes")
+        return names
 
     def delete_class(self, key):
         if key not in self._folders("classes"):
