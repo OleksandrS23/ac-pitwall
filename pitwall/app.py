@@ -189,13 +189,16 @@ class App:
                 "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls}}
 
     def get_schema(self, q):
-        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "version": os.environ.get("PITWALL_VERSION", "dev")}
+        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
 
     def get_cars(self, q):
         return self.game.cars()
 
     def get_settings(self, q):
         return self.game.settings(q.get("scope", "base"), q.get("key", ""))
+
+    def get_rules(self, q):
+        return self.game.rules(q.get("track", ""), q.get("class", ""))
 
     def get_bots(self, q):
         return self.game.bots()
@@ -233,7 +236,7 @@ class App:
         return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
 
     def post_change(self, d):
-        out = self.change(str(d.get("track", "")), str(d.get("class", "")))
+        out = self.change(str(d.get("track", "")), str(d.get("class", "")), bool(d.get("again")))
         self.vote.cancel()
         return out
 
@@ -241,7 +244,7 @@ class App:
         self.vote.cancel()
         return {"message": "All votes are gone. Your friends can vote again."}
 
-    def change(self, track, cls):
+    def change(self, track, cls, again=False):
         t, c = self.game.check_combo(track, cls)
         title = f"{t['title']} · {c['title']}"
         state = self.try_ask("/api/tools/state") if self.guard.status()["running"] else None
@@ -252,6 +255,9 @@ class App:
         same_track = rot["current"] == track
         if rot["active"] and track in rot["tracks"]:
             if same_track and rot.get("runningClass") == cls:
+                if again:  # the same race with other rules
+                    self.guard.do("restart")
+                    return {"message": f"Changing to {title}. Anyone connected has to join again."}
                 return {"message": f"The server is already in {title}."}
             act = "/api/tools/action"
             if same_track:
@@ -271,7 +277,7 @@ class App:
         return {"message": "Race saved." if d.get("keep") else "Race removed."}
 
     def post_settings(self, d):
-        if self.game.save_settings(d.get("scope"), d.get("key", ""), d.get("values") or {}):
+        if self.game.save_settings(d.get("scope"), d.get("key", ""), d.get("values") or {}, str(d.get("track") or "")):
             self.changed()
         return {"message": "Saved. It applies from the next start."}
 
@@ -343,10 +349,15 @@ class App:
 
     def post_class(self, d):
         self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],
-                             d.get("people"), d.get("bots"), bool(d.get("create")), None if d.get("group") is None else str(d["group"]))
+                             d.get("people"), d.get("bots"), bool(d.get("create")), None if d.get("group") is None else str(d["group"]), d.get("values") or {}, str(d.get("source") or ""))
         if d.get("key") == self.game.current()[1]:
             self.changed()
         return {"message": "Class saved."}
+
+    def post_class_copy(self, d):
+        title = d.get("title")
+        key = self.game.copy_class(str(d.get("key", "")), title, d.get("values") or {}, str(d.get("track") or ""))
+        return {"message": f"New class: {str(title).strip()}.", "key": key}
 
     def post_class_cars(self, d):
         """The cars of a mod just installed, put in one or more classes."""

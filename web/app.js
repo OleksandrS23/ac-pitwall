@@ -389,6 +389,9 @@ async function racePage(page) {
   const sum = h("div", { class: "savebar always" }), ready = h("div", { class: "chips" }), kinds = h("div", { class: "groups", role: "group", "aria-label": T("Groups of saved races") });
   const groupOf = r => game.classes.find(c => c.key === r.split("+")[1])?.group || "Other";
   let group = game.races.includes(`${track}+${cls}`) ? groupOf(`${track}+${cls}`) : "";
+  const rules = rulesBox(() => { summary(); }), about = h("summary"), box = h("details", { class: "panel rulesof", open: true }, about, h("p", { class: "hint" }, T("Change what you like for this race. Then save it in the class, or make a new class out of it.")), rules.root);
+  dirty = () => rules.count() > 0;
+  const reload = keep => rules.load(track, cls, keep).catch(e => toast(e.message, true));
   const find = () => [game.tracks.find(t => t.key === track), game.classes.find(c => c.key === cls)];
   const problem = () => {
     const [t, c] = find();
@@ -398,7 +401,7 @@ async function racePage(page) {
     if (c.bots && !t.ai) return T("This track has no AI line. Pick a class without bots.");
     return "";
   };
-  const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { choose(item.key); summary(); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
+  const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { choose(item.key); summary(); reload(true); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
   const drawT = () => tl.replaceChildren(...game.tracks.filter(t => fold(t.title + " " + t.country + " " + t.key).includes(fold(qt))).map(t =>
     option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
   const drawC = () => cl.replaceChildren(...game.classes.filter(c => fold(c.title + " " + c.description + " " + c.key).includes(fold(qc))).map(c =>
@@ -413,24 +416,59 @@ async function racePage(page) {
       .sort((a, b) => rank(groupOf(a[0])) - rank(groupOf(b[0])) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
     ready.replaceChildren(...(shown.length ? shown.map(([r]) => {
     const [t, c] = r.split("+");
-    return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; drawT(); drawC(); summary(); sum.scrollIntoView({ block: "end" }); }, "chip");
+    return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; drawT(); drawC(); summary(); reload(true); sum.scrollIntoView({ block: "end" }); }, "chip");
     }) : [h("p", { class: "muted" }, T("None saved yet. Pick a track and a class and press Save race."))]));
   };
+  async function keepRules(b) {
+    if (!rules.ok()) return false;
+    const r = await act(b, () => api("settings", { scope: "class", key: cls, track, values: rules.changes() }));
+    if (r) { await reload(false); poll(); }
+    return !!r;
+  }
+  async function newRules(b) {
+    if (!rules.ok()) return false;
+    const name = await askName(T("New class"), T("It starts with the cars and rules of {0}, and your changes.", titleOf(game.classes, cls)), T("{0} (copy)", titleOf(game.classes, cls)), T("Create"));
+    if (!name) return false;
+    const r = await act(b?.isConnected ? b : null, () => api("class-copy", { key: cls, title: name, track, values: rules.changes() }));
+    if (!r) return false;
+    await loadGame(); cls = r.key; qc = ""; if ($("#fc")) $("#fc").value = "";
+    drawC(); drawR(); await reload(false); cl.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  /** Changing now with changed rules: they have to live somewhere. */
+  function saveHow() {
+    return new Promise(done => {
+      const d = $("#dialog"), title = titleOf(game.classes, cls);
+      d.replaceChildren(h("h2", {}, T("Where do these rules go?")), h("p", {}, T("In {0} they count every time you race it. A new class leaves {0} as it was.", title)),
+        h("div", { class: "row end" }, button(T("Cancel"), () => d.close("")), button(T("New class with this"), () => d.close("new")), button(T("Save in {0}", title), () => d.close("here"), "main")));
+      d.onclose = () => done(d.returnValue);
+      d.returnValue = "";
+      d.showModal();
+    });
+  }
   function summary() {
     const p = problem(), saved = game.races.includes(`${track}+${cls}`), [t, c] = find();
     const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
-    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes)),
-      h("div", { class: "row" }, button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
-        button(T("Change now"), async b => {
+    const n = rules.count();
+    about.replaceChildren(T("Rules of {0}", c?.title || "?"), n ? h("span", { class: "tag" }, plural(n, T("unsaved change"), T("unsaved changes"))) : "");
+    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes), n > 0 && h("small", {}, T("{0} in the rules", plural(n, T("unsaved change"), T("unsaved changes"))))),
+      h("div", { class: "row" }, n > 0 && button(T("Undo changes"), () => reload(false), "quiet"), n > 0 && c && button(T("Save in {0}", c.title), keepRules), n > 0 && c && button(T("New class with this"), newRules), !n && button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
+        button(n > 0 ? T("Save and change now") : T("Change now"), async b => {
+          let again = false;
+          if (rules.count()) {
+            const how = await saveHow();
+            if (!how || !await (how === "new" ? newRules(b) : keepRules(b))) return;
+            again = true;
+          }
           const n = (live?.state?.cars || []).filter(x => !x.bot).length;
           if (n && !await ask(T("Change the race now?"), plural(n, T("person has to join the server again."), T("people have to join the server again.")), T("Change now"), true)) return;
-          await act(b, () => api("change", { track, class: cls })); poll();
+          await act(b, () => api("change", { track, class: cls, again })); poll();
         }, "main", { disabled: !!p })));
   }
-  drawT(); drawC(); drawR(); summary();
+  drawT(); drawC(); drawR(); summary(); reload(false);
   page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), kinds, ready),
     h("div", { class: "pair" }, h("section", {}, h("h2", {}, T("Track")), filterBox(T("Search tracks"), "ft", q => { qt = q; drawT(); }), tl),
-      h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), sum);
+      h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), box, sum);
   for (const box of [tl, cl]) { const on = box.querySelector("input:checked"); if (on) box.scrollTop = on.closest("label").offsetTop - box.offsetTop - 60; }
 }
 
@@ -440,7 +478,8 @@ async function racePage(page) {
 function field(f, value, opts, changed) {
   const id = "f-" + (f.section || "") + f.key;
   let input, first = value, cleared = false;
-  if (f.type === "bool") input = h("input", { type: "checkbox", class: "switch", id, checked: value === true });
+  const onoff = opts.quick && f.type === "pick" && f.options.length === 2 && f.options[1][0] === "1", percent = opts.quick && f.type === "int" && f.unit === "%" && f.min === 0;
+  if (f.type === "bool" || onoff) input = h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: value === true || value === "1" });
   else if (f.type === "pick") {
     const known = value != null && f.options.some(o => o[0] === String(value));
     input = h("select", { id }, !known && h("option", { value: "" }, value ? T("Other: {0}", value) : opts.empty || T("Not set")), f.options.map(([v, l]) => h("option", { value: v }, l)));
@@ -452,16 +491,53 @@ function field(f, value, opts, changed) {
   } else if (f.type === "clock") input = h("input", { type: "time", id, value: value ?? "" });
   else if (f.type === "text") input = h("input", { type: "text", id, value: value ?? "", placeholder: opts.empty || "", maxLength: 200 });
   else input = h("input", { type: "number", id, min: f.min, max: f.max, step: f.type === "int" ? 1 : "any", value: value ?? "", placeholder: opts.empty || T("Not set"), inputMode: "decimal" });
-  const read = () => f.type === "bool" ? input.checked : input.value;
+  const read = () => onoff ? (input.checked ? "1" : "0") : f.type === "bool" ? input.checked : input.value;
   if (f.type === "secret") first = "";
-  const initial = f.type === "bool" ? value === true : String(f.type === "secret" ? "" : first ?? "");
+  const initial = onoff ? (value === "1" ? "1" : "0") : f.type === "bool" ? value === true : String(f.type === "secret" ? "" : first ?? "");
   const mayBeEmpty = ["text", "long", "names"].includes(f.type) ? !f.required : f.type === "pick" && f.options.some(o => o[0] === "");
   const isChanged = () => cleared ? opts.canClear : (f.type === "bool" ? read() !== initial : read() !== initial && (read() !== "" || mayBeEmpty));
+  const quick = percent && h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": f.label, checked: Number(value) > 0, onchange: () => { input.value = quick.checked ? Number(value) || 100 : 0; update(); } });
   const reset = opts.canClear && value != null && button(T("Use the base value"), () => { cleared = !cleared; input.disabled = cleared; reset.textContent = cleared ? T("Keep this one") : T("Use the base value"); update(); }, "quiet");
-  const row = h("div", { class: "field" + (f.type === "bool" ? " bool" : input.localName === "textarea" ? " long" : "") }, h("div", { class: "about" }, h("label", { htmlFor: id }, f.label), opts.tag && h("span", { class: "tag" }, opts.tag), f.help && h("small", {}, f.help), opts.note), h("div", { class: "input" }, input, f.unit && h("span", { class: "unit" }, f.unit), opts.extra, reset));
-  function update() { row.classList.toggle("changed", isChanged()); changed(); }
+  const row = h("div", { class: "field" + (f.type === "bool" || onoff ? " bool" : input.localName === "textarea" ? " long" : "") }, h("div", { class: "about" }, h("label", { htmlFor: id }, f.label), opts.tag && h("span", { class: "tag" }, opts.tag), f.help && h("small", {}, f.help), opts.note), h("div", { class: "input" }, quick, input, f.unit && h("span", { class: "unit" }, f.unit), opts.extra, reset));
+  function update() { if (quick) quick.checked = Number(input.value) > 0; row.classList.toggle("changed", isChanged()); changed(); }
   input.addEventListener("input", update);
-  return { row, get: () => !isChanged() ? undefined : cleared ? null : f.type === "int" || f.type === "float" ? input.value : read(), valid: () => cleared || input.checkValidity(), check: () => input.reportValidity() };
+  const set = v => { if (v === null) { if (reset && !cleared) reset.click(); return; } if (input.type === "checkbox") input.checked = v === true || v === "1"; else input.value = v; update(); };
+  return { row, set, get: () => !isChanged() ? undefined : cleared ? null : f.type === "int" || f.type === "float" ? input.value : read(), valid: () => cleared || input.checkValidity(), check: () => input.reportValidity() };
+}
+
+/** The rules of a race in one place, with switches for what can be on or off. The same for a race, a class and for everything. */
+function rulesBox(changed) {
+  const root = h("div", { class: "rules" });
+  let all = [], turn = 0;
+  const changes = () => Object.fromEntries(all.map(x => [x.id, x.f.get()]).filter(x => x[1] !== undefined));
+  /** keep: what was changed and not saved stays changed, on top of the other track or class. */
+  async function load(track, cls, keep) {
+    const now = ++turn, before = keep ? changes() : {}, d = await api(`rules?track=${encodeURIComponent(track)}&class=${encodeURIComponent(cls)}`);
+    if (now !== turn) return;
+    all = [];
+    const order = ["rules", "aids", "sessions", "weather", "grip"];
+    root.replaceChildren(...order.map(id => schema.server.find(g => g.id === id)).map(g => h("section", {}, h("h3", {}, g.title), g.fields.filter(f => schema.rules.includes(`${f.section}.${f.key}`)).map(f => {
+      const id = `${f.section}.${f.key}`, v = d[id], tag = cls && v.own ? T("only in this class") : "";
+      const x = { id, f: field({ ...f, section: "r-" + f.section }, v.value, { quick: true, canClear: v.own && v.below != null, empty: f.default ? T("Default: {0}", f.default) : "", tag }, changed) };
+      all.push(x);
+      return x.f.row;
+    }))));
+    for (const x of all) if (x.id in before) x.f.set(before[x.id]);
+    changed();
+  }
+  const bad = () => all.find(x => x.f.get() !== undefined && !x.f.valid());
+  return { root, load, changes, count: () => Object.keys(changes()).length, ok: () => { const x = bad(); if (x) { x.f.row.scrollIntoView({ block: "center" }); x.f.check(); } return !x; }, forget: () => { turn++; all = []; } };
+}
+
+/** Ask for a name. Gives "" when it was cancelled. */
+function askName(title, text, value, yes) {
+  return new Promise(done => {
+    const d = $("#dialog"), name = h("input", { type: "text", id: "d-name", value, maxLength: 60, required: true, "aria-label": T("Name") });
+    d.replaceChildren(h("form", { onsubmit: e => { e.preventDefault(); d.close(name.value.trim() ? "yes" : "no"); } }, h("h2", {}, title), text && h("p", {}, text), name, h("div", { class: "row end gap" }, button(T("Cancel"), () => d.close("no")), h("button", { type: "submit", class: "btn main" }, yes))));
+    d.onclose = () => done(d.returnValue === "yes" ? name.value.trim() : "");
+    d.returnValue = "no";
+    d.showModal(); name.select();
+  });
 }
 
 function saveBar(fields, save, discard, reveal) {
@@ -647,11 +723,13 @@ async function classesPage(page) {
   const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title, h("span", { class: "tag" }, T(c.group))), c.description && h("p", { class: "muted" }, c.description),
     h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${T("{0} for people", plural(c.people, T("slot"), T("slots")))} · ${plural(c.bots, "bot", "bots")}`),
     c.missing.length > 0 && h("p", { class: "error" }, T("Missing on the server: {0}", c.missing.join(", "))),
-    h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Liveries"), b => act(b, () => liveries(c))), button(T("Duplicate"), () => edit({ ...c, key: "", title: T("{0} (copy)", c.title) }, true)),
+    h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Liveries"), b => act(b, () => liveries(c))), button(T("Duplicate"), () => edit({ ...c, key: "", source: c.key, title: T("{0} (copy)", c.title) }, true)),
       c.key !== game.current.class && button(T("Delete"), async b => { if (await ask(T("Delete {0}?", c.title), T("You can undo it in the history, under Advanced."), T("Delete"), true) && await act(b, () => api("class-delete", { key: c.key }))) { await loadGame(); draw(); } }, "danger quiet")))));
   function edit(c, create) {
     const chosen = new Set(c.models.filter(m => byKey.has(m)));
     let q = "", touched = false;
+    const rules = rulesBox(() => { if (rules.count()) touched = true; });
+    rules.load("", c.key || c.source || "").catch(e => toast(e.message, true));
     const title = h("input", { type: "text", id: "c-t", value: c.title, maxLength: 60 }), desc = h("input", { type: "text", id: "c-d", value: c.description, maxLength: 120 });
     const people = h("input", { type: "number", id: "c-p", min: 1, max: 60, value: c.people }), bots = h("input", { type: "number", id: "c-b", min: 0, max: 60, value: c.bots });
     const names = [...new Set([...game.groups, ...game.classes.map(x => x.group)])];
@@ -669,13 +747,26 @@ async function classesPage(page) {
       h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-g" }, T("Group")), h("div", {}, kind, h("datalist", { id: "c-gl" }, names.map(g => h("option", { value: T(g) })))), h("label", { htmlFor: "c-p" }, T("Slots for people")), people, h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots),
         h("p", { class: "hint" }, T("From 1 slot for people and 0 for bots, up to 60 in total. Right now the server stops at {0} in total: you change that in Settings, under Server.", game.slots)),
         h("p", { class: "hint" }, T("The group is where the saved races of this class show up. Empty: Pitwall picks it from the name.")),
-        h("p", { class: "hint" }, T("Slots are shared out among the cars in order. For the damage, aids and fuel of this class, go to Settings."))),
+        h("p", { class: "hint" }, T("Slots are shared out among the cars in order."))),
+      h("details", { class: "panel rulesof", open: true }, h("summary", {}, T("Rules of this class")), h("p", { class: "hint" }, T("What you do not change here follows the general rules.")), rules.root),
       h("section", {}, count, filterBox(T("Search cars"), "cq", v => { q = v; drawCars(); }), box),
       h("div", { class: "savebar always" }, h("span", {}, T("Your friends need to have these cars installed.")), h("div", { class: "row" }, button(T("Cancel"), () => back()), button(T("Save"), async b => {
+        if (!rules.ok()) return;
         const key = create ? slug() : c.key;
-        if (await act(b, () => api("class", { key, title: title.value, description: desc.value, group: names.find(g => fold(T(g)) === fold(kind.value.trim())) || kind.value.trim(), models: [...chosen], people: people.value, bots: bots.value, create: !!create }))) { await loadGame(); poll(); back(true); }
+        if (await act(b, () => api("class", { key, title: title.value, description: desc.value, group: names.find(g => fold(T(g)) === fold(kind.value.trim())) || kind.value.trim(), models: [...chosen], people: people.value, bots: bots.value, create: !!create, source: c.source || "", values: rules.changes() }))) { await loadGame(); poll(); back(true); }
       }, "main"))));
     scrollTo(0, 0);
+  }
+  /** What applies to every class that has no rule of its own. */
+  async function general() {
+    const count = h("strong"), rules = rulesBox(() => (count.textContent = plural(rules.count(), T("unsaved change"), T("unsaved changes"))));
+    dirty = () => rules.count() > 0;
+    const back = async force => { if (!force && dirty() && !await ask(T("Leave without saving?"), "", T("Leave without saving"), true)) return; dirty = () => false; page.replaceChildren(...home); draw(); scrollTo(0, 0); };
+    await rules.load("", "");
+    page.replaceChildren(h("h1", {}, T("General rules")), h("p", { class: "lead" }, T("They apply to every class and track that has no rule of its own. The rest is in Settings.")), h("section", { class: "panel rulesof" }, rules.root),
+      h("div", { class: "savebar always" }, count, h("div", { class: "row" }, button(T("Cancel"), () => back()), button(T("Save"), async b => { if (rules.ok() && await act(b, () => api("settings", { scope: "base", key: "", values: rules.changes() }))) { poll(); back(true); } }, "main"))));
+    scrollTo(0, 0);
+    return true;
   }
   async function liveries(c) {
     const d = await api("liveries?class=" + encodeURIComponent(c.key)), first = d.slots.map(s => s.skin), now = [...first];
@@ -708,7 +799,7 @@ async function classesPage(page) {
     scrollTo(0, 0);
     return true;
   }
-  const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: 4, bots: 16 }, true), "main")), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
+  const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), h("div", { class: "row" }, button(T("General rules"), b => act(b, general)), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: 4, bots: 16 }, true), "main"))), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
   draw(); page.replaceChildren(...home);
 }
 

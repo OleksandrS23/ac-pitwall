@@ -2,6 +2,7 @@
 import re
 import struct
 import unicodedata
+import unicodedata
 from collections import Counter
 
 from . import schema
@@ -272,7 +273,7 @@ class Game:
             text = ini_set(text, name, "SKIN", skin)
         self.store.write({f"presets/classes/{key}/entry_list.ini": text}, f"Liveries: {key}")
 
-    def save_class(self, key, title, description, models, people, bots, create, group=None):
+    def save_class(self, key, title, description, models, people, bots, create, group=None, values=None, source=""):
         if not SLUG.fullmatch(key or ""):
             raise BadRequest("The code can only have lowercase letters, numbers and hyphens.")
         exists = key in self._folders("classes")
@@ -294,8 +295,12 @@ class Game:
         bots = schema.check({"label": "Slots for bots", "type": "int", "key": "B", "min": 0, "max": 60}, bots)
         if people + bots > 60:
             raise BadRequest("The maximum is 60 slots.")
-        base = f"presets/classes/{key}/"
-        old = [c for n, c in ini_read(self.store.read(base + "entry_list.ini")).items() if n.upper().startswith("CAR_")]
+        base, more = f"presets/classes/{key}/", {}
+        start = base
+        if create and source in self._folders("classes"):  # a copy: everything but the name comes along
+            start = f"presets/classes/{source}/"
+            more = {base + p.name: self.store.read(start + p.name) for p in (self.root / start).iterdir() if p.is_file()}
+        old = [c for n, c in ini_read(self.store.read(start + "entry_list.ini")).items() if n.upper().startswith("CAR_")]
         keep = {c["MODEL"]: {k: v for k, v in c.items() if k in ("BALLAST", "RESTRICTOR")} for c in reversed(old) if c.get("MODEL")}
         skins, used, entries = self._skins(), Counter(), []
         for i in range(people + bots):
@@ -307,12 +312,13 @@ class Game:
                 car["AI"] = "fixed"
             used[m] += 1
             entries.append(f"[CAR_{i}]\n" + "".join(f"{k}={v}\n" for k, v in car.items()))
-        cfg = self.store.read(base + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n"
+        cfg = self.store.read(start + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n"
         for s, k, v in (("SERVER", "CARS", ";".join(models)), ("PRESET", "CLASS_TITLE", title), ("PRESET", "DESCRIPTION", description or None)):
             cfg = ini_set(cfg, s, k, v)
         if group is not None:
             cfg = ini_set(cfg, "PRESET", "GROUP", group or None)
-        self.store.write({base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
+        cfg = self._with(cfg, "class", values or {})
+        self.store.write({**more, base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
                          ("New class: " if create else "Class: ") + title)
 
     def add_to_classes(self, models, keys, title=""):
@@ -449,10 +455,82 @@ class Game:
         track, cls = self.current()
         return {"values": out, "current": {"track": track, "class": cls}}
 
-    def save_settings(self, scope, key, values):
+    def rules(self, track, cls):
+        """What a race on this track with this class is driven by. own: set by the class itself (or, without one, in the base)."""
+        layers = [ini_read(self.store.read("cfg/server_cfg.ini"))]
+        if track in self._folders("tracks"):
+            layers.append(ini_read(self.store.read(f"presets/tracks/{track}/server_cfg.ini")))
+        if cls:
+            layers.append(ini_read(self.store.read(self._scope_file("class", cls))))
+        out = {}
+        for ident in schema.RULES:
+            f, value, below = schema.SERVER_FIELDS[ident], None, None
+            for ini in layers:
+                below = value
+                if f["section"].startswith("WEATHER_") and self._has_weather(ini):
+                    value = None  # a layer with weather replaces all the weather below it
+                v = self._value(ini, f)
+                value = value if v is None else v
+            out[ident] = {"value": value, "below": below if cls else None, "own": self._value(layers[-1], f) is not None if cls else False}
+        return out
+
+    def free_key(self, title):
+        """A folder name for a new class, from its name."""
+        plain = "".join(c for c in unicodedata.normalize("NFD", str(title or "")) if not unicodedata.combining(c)).lower()
+        key, taken, n = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:50].strip("-"), set(self._folders("classes")), 2
+        if not key:
+            raise BadRequest("The name is missing.")
+        free = key
+        while free in taken:
+            free, n = f"{key}-{n}", n + 1
+        return free
+
+    def copy_class(self, source, title, values, track=""):
+        """The same cars and rules under another name, with some rules changed."""
+        c = next((c for c in self.classes() if c["key"] == source), None)
+        if not c:
+            raise BadRequest("That class no longer exists.")
+        title = schema.check({"label": "Name", "type": "text", "key": "TITLE"}, title)
+        key = self.free_key(title)
+        files = {p.name: self.store.read(f"presets/classes/{source}/{p.name}") for p in (self.root / "presets/classes" / source).iterdir() if p.is_file()}
+        cfg = files["server_cfg.ini"]
+        for k, v in (("CLASS_TITLE", title), ("DESCRIPTION", None), ("GROUP", c["group"])):  # the name could mean another group
+            cfg = ini_set(cfg, "PRESET", k, v)
+        files["server_cfg.ini"] = self._with(cfg, "class", values, track)
+        self.store.write({f"presets/classes/{key}/{n}": t for n, t in files.items()}, f"New class: {title}")
+        return key
+
+    def _with(self, text, scope, values, track=""):
+        """A server_cfg.ini with these settings in it. None takes one out."""
+        for ident, value in values.items():
+            f = schema.SERVER_FIELDS.get(ident)
+            if not f or f.get("file"):
+                raise BadRequest("Unknown setting.")
+            if value is None:
+                if scope == "base":
+                    raise BadRequest(f"{f['label']}: the base needs a value.")
+                text = ini_set(text, f["section"], f["key"], None)
+                continue
+            value = schema.check(f, value)
+            if f["section"].startswith("WEATHER_") and scope != "base" and not self._has_weather(ini_read(text)):
+                # the server drops all weather below, so the block has to be complete
+                below = ini_read(self.store.read(f"presets/tracks/{track}/server_cfg.ini")) if track in self._folders("tracks") else {}
+                below = below if self._has_weather(below) else ini_read(self.store.read("cfg/server_cfg.ini"))
+                for k, v in below.get(f["section"], {}).items():
+                    text = ini_set(text, f["section"], k, v)
+            text = ini_set(text, f["section"], f["key"], value)
+        ini = ini_read(text)
+        for s in [s for s in ini if s.upper().startswith("WEATHER_") and not ini[s]]:
+            text = re.sub(rf"(?mi)^\[{re.escape(s)}\][ \t]*\r?\n?", "", text)
+        wind = [self._value(ini_read(text), schema.SERVER_FIELDS[f"WEATHER_0.WIND_BASE_SPEED_{m}"]) for m in ("MIN", "MAX")]
+        if None not in wind and float(wind[0]) > float(wind[1]):
+            raise BadRequest("The minimum wind cannot be above the maximum.")
+        return text
+
+    def save_settings(self, scope, key, values, track=""):
         file = self._scope_file(scope, key)
         text = self.store.read(file)
-        others = {}
+        others, inside = {}, {}
         for ident, value in values.items():
             f = schema.SERVER_FIELDS.get(ident)
             if not f:
@@ -463,24 +541,9 @@ class Game:
                 value = schema.check(f, value)
                 other = others.get(f["file"], self.store.read(f["file"]))
                 others[f["file"]] = value if f["type"] == "long" else yaml_set(other, f["key"], value)
-                continue
-            if value is None:
-                if scope == "base":
-                    raise BadRequest(f"{f['label']}: the base needs a value.")
-                text = ini_set(text, f["section"], f["key"], None)
-                continue
-            value = schema.check(f, value)
-            if f["section"].startswith("WEATHER_") and scope != "base" and not self._has_weather(ini_read(text)):
-                # the server drops all weather below, so the block has to be complete
-                for k, v in ini_read(self.store.read("cfg/server_cfg.ini")).get(f["section"], {}).items():
-                    text = ini_set(text, f["section"], k, v)
-            text = ini_set(text, f["section"], f["key"], value)
-        ini = ini_read(text)
-        for s in [s for s in ini if s.upper().startswith("WEATHER_") and not ini[s]]:
-            text = re.sub(rf"(?mi)^\[{re.escape(s)}\][ \t]*\r?\n?", "", text)
-        wind = [self._value(ini_read(text), schema.SERVER_FIELDS[f"WEATHER_0.WIND_BASE_SPEED_{m}"]) for m in ("MIN", "MAX")]
-        if None not in wind and float(wind[0]) > float(wind[1]):
-            raise BadRequest("The minimum wind cannot be above the maximum.")
+            else:
+                inside[ident] = value
+        text = self._with(text, scope, inside, track)
         where = {"base": "base", "track": f"track {key}", "class": f"class {key}"}[scope]
         names = ", ".join(schema.SERVER_FIELDS[i]["label"] for i in values)
         return self.store.write({**({file: text} if len(others) == 0 or text != self.store.read(file) else {}), **others}, f"{names} ({where})"[:180])

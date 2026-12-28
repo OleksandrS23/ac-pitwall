@@ -687,6 +687,58 @@ class ModsPage(Page):
         self.assertEqual((len(self.get("friends")["items"]), len(list(share.iterdir()))), (2, 1))
 
 
+class Rules(Page):
+    def rule(self, ident, track="alg", cls="gt"):
+        return self.get(f"rules?track={track}&class={cls}")[ident]
+
+    def text(self, key):
+        return (self.root / f"presets/classes/{key}/server_cfg.ini").read_text("utf-8")
+
+    def test_rules_of_a_race(self):
+        self.assertEqual(self.rule("SERVER.DAMAGE_MULTIPLIER"), {"value": "0", "below": "50", "own": True})
+        self.assertEqual(self.rule("RACE.LAPS"), {"value": "10", "below": "10", "own": False})
+        self.assertEqual(self.rule("RACE.LAPS", "", "")["value"], "10")
+        self.assertEqual(self.post("settings", scope="class", key="gt", track="alg", values={"SERVER.TYRE_WEAR_RATE": 0, "SERVER.ABS_ALLOWED": "2"})[0], 200)
+        self.assertEqual(self.rule("SERVER.TYRE_WEAR_RATE"), {"value": "0", "below": None, "own": True})
+        self.assertIsNone(self.rule("SERVER.TYRE_WEAR_RATE", cls="drift")["value"])
+        # the weather of the track is not lost when a class changes one part of it
+        (self.root / "presets/tracks/alg/server_cfg.ini").write_text("[SERVER]\nTRACK=algarve\nCONFIG_TRACK=\n\n[WEATHER_0]\nGRAPHICS=3_clear_type=7\nBASE_TEMPERATURE_AMBIENT=12\n", "utf-8")
+        self.post("settings", scope="class", key="gt", track="alg", values={"WEATHER_0.BASE_TEMPERATURE_AMBIENT": 15})
+        self.assertEqual((self.rule("WEATHER_0.GRAPHICS")["value"], self.rule("WEATHER_0.BASE_TEMPERATURE_AMBIENT")["value"]), ("3_clear_type=7", "15"))
+
+    def test_new_class_from_a_race(self):
+        (self.root / "presets/classes/gt/extra_cfg.yml").write_text("MinimumCSPVersion: 3465\n", "utf-8")
+        before = self.text("gt")
+        code, d = self.post("class-copy", key="gt", title="Corrida à Chuva", track="alg", values={"SERVER.FUEL_RATE": 200, "SERVER.DAMAGE_MULTIPLIER": None})
+        self.assertEqual((code, d["key"]), (200, "corrida-a-chuva"))
+        self.assertEqual(self.text("gt"), before)
+        self.assertIn("CSPVersion: 3465", (self.root / "presets/classes/corrida-a-chuva/extra_cfg.yml").read_text("utf-8"))
+        c = {c["key"]: c for c in self.get("game")["classes"]}
+        self.assertEqual({k: c["corrida-a-chuva"][k] for k in ("title", "group", "people", "bots", "models")}, {"title": "Corrida à Chuva", **{k: c["gt"][k] for k in ("group", "people", "bots", "models")}})
+        self.assertEqual(self.rule("SERVER.FUEL_RATE", cls="corrida-a-chuva")["value"], "200")
+        self.assertEqual(self.rule("SERVER.DAMAGE_MULTIPLIER", cls="corrida-a-chuva"), {"value": "50", "below": "50", "own": False})
+        self.assertEqual(self.post("class-copy", key="gt", title="Corrida à chuva", values={})[1]["key"], "corrida-a-chuva-2")
+        for wrong in ({"title": " "}, {"title": "!!"}, {"key": "nope"}, {"values": {"SERVER.FUEL_RATE": 9999}}, {"values": {"PRESET.X": 1}}):
+            self.assertEqual(self.post("class-copy", **{"key": "gt", "title": "Outra", "values": {}, **wrong})[0], 400, wrong)
+        self.assertNotIn("outra", {c["key"] for c in self.get("game")["classes"]})
+
+    def test_duplicate_keeps_the_rules(self):
+        new = dict(key="copia", title="Copia", description="", models=["a", "b"], people=1, bots=1, create=True)
+        self.assertEqual(self.post("class", **new, source="gt", values={"SERVER.FUEL_RATE": 50})[0], 200)
+        self.assertIn("DAMAGE_MULTIPLIER=0", self.text("copia"))
+        self.assertIn("FUEL_RATE=50", self.text("copia"))
+        self.assertIn("BALLAST=5", (self.root / "presets/classes/copia/entry_list.ini").read_text("utf-8"))
+        self.assertEqual(self.post("class", **{**new, "create": False}, values={"SERVER.FUEL_RATE": None})[0], 200)
+        self.assertNotIn("FUEL_RATE", self.text("copia"))
+
+    def test_same_race_with_other_rules_starts_again(self):
+        self.fake.calls.clear()
+        self.assertIn("already", self.post("change", track="alg", **{"class": "gt"})[1]["message"])
+        self.assertEqual(self.fake.calls, [])
+        self.post("change", track="alg", again=True, **{"class": "gt"})
+        self.assertEqual(self.fake.calls, ["/restart"])
+
+
 class FriendsPage(Page):
     def setUp(self):
         super().setUp()

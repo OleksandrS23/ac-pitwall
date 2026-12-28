@@ -328,6 +328,9 @@ BOT_DEFAULTS = {
 }
 
 SERVER_FIELDS = {f"{f['section']}.{f['key']}": f for g in SERVER for f in g["fields"]}
+# The ones a race is made of: shown where a race or a class is put together.
+RULE_GROUPS = ("rules", "aids", "sessions", "weather", "grip")
+RULES = [f"{f['section']}.{f['key']}" for g in SERVER if g["id"] in RULE_GROUPS for f in g["fields"] if not f.get("adv") and not f.get("file")]
 BOT_FIELDS = {f["key"]: f for g in BOTS for f in g["fields"]}
 
 

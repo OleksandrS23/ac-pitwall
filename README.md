@@ -21,11 +21,11 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 ## What it does
 
 - **Live:** the track with every car at up to 60 fps, times, session, weather, chat, safety car, and each bot's level.
-- **Race:** pick a track and a class and change now, or keep the pair for later. Saved races are sorted into groups (F1, GT3, Drift, Karts, Rally and so on) by the name of the class, and you can choose another group for a class.
+- **Race:** pick a track and a class and change now, or keep the pair for later. The rules are right there: tyre wear, fuel, damage, aids, sessions, weather and grip, with switches. Save them in the class, or make a new class out of them. Saved races are sorted into groups (F1, GT3, Drift, Karts, Rally and so on) by the name of the class, and you can choose another group for a class.
 - **Settings:** about 85, in categories, with the basics first and the rest under *Advanced*. Set them for everything, for one track or for one class. The page says which value really applies and why.
 - **Bots:** how many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart.
 - **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
-- **Classes and tracks:** build groups of cars, and add the tracks it finds in the server's folder.
+- **Classes and tracks:** build groups of cars with rules of their own, set the general rules for all the others, and add the tracks it finds in the server's folder.
 - **Mods:** drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, asks in which classes a new car should race, and the last 5 can be undone.
 - **Friends' page (optional):** a separate page, for any browser, where your friends watch the race, see everything about each driver on a full screen dashboard (gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage), join with one button, start the server, vote on the next race and collect points by month and year and download the mods they are missing. They cannot change your settings. [How to set it up](docs/friends.md) ([em português](docs/pagina-dos-amigos.md)).
 - **Undo:** every change keeps a copy of the files from before.
