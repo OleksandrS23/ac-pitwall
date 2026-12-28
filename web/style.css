@@ -52,6 +52,7 @@ input.switch:checked::after { transform: translateX(22px); background: #14191d; 
 
 .top { display: flex; align-items: center; gap: 12px 24px; padding: 10px 24px; flex-wrap: wrap; }
 .brand { font-size: 26px; color: var(--text); text-decoration: none; border-left: 6px solid var(--yellow); padding-left: 10px; }
+.brand small { font: 400 13px/1.2 "Barlow", system-ui, sans-serif; }
 .brand.big { font-size: 44px; margin-bottom: 20px; }
 .lang { width: auto; } .center .lang { margin-top: 28px; }
 .status { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 200px; }

@@ -155,7 +155,7 @@ function loginScreen(s) {
 function shell() {
   const nav = h("nav", { "aria-label": T("Pages") }, PAGES.map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
   $("#root").replaceChildren(
-    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall"), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
+    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
     nav, h("div", { id: "pending" }), h("main", { id: "page" }));
   onhashchange = show;
   show();

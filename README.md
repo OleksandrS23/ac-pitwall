@@ -49,7 +49,7 @@ With AssettoServer-AI-Race already running in Docker:
    - **Anywhere else:** `docker compose up -d`
 5. Open `http://<Tailscale address>:8095` within the first hour and create the password.
 
-**Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image.
+**Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image. The installed version is under the name, at the top of the page.
 
 **Forgot the password?** Delete `auth.json` in the state folder and restart the app.
 

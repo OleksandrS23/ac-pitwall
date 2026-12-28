@@ -440,6 +440,9 @@ class Web(Page):
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
 
+    def test_the_page_knows_its_version(self):
+        self.assertEqual(self.get("schema")["version"], os.environ.get("PITWALL_VERSION", "dev"))
+
     def test_every_default_is_allowed(self):
         for f in schema.SERVER_FIELDS.values():
             if f.get("default") not in (None, ""):

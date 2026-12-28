@@ -185,7 +185,7 @@ class App:
                 "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls}}
 
     def get_schema(self, q):
-        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS}
+        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "version": os.environ.get("PITWALL_VERSION", "dev")}
 
     def get_cars(self, q):
         return self.game.cars()

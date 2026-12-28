@@ -780,5 +780,6 @@ export default {
  "There is no folder for the files, so only links work.": "Não há pasta para os ficheiros, por isso só dá para juntar links.",
  "Pitwall cannot write in the folder of the downloads, so new mods are not kept there. Check who owns it.": "O Pitwall não consegue escrever na pasta dos downloads, por isso os mods novos não ficam lá. Vê quem é o dono dela.",
  "Add link": "Juntar link",
- "Not available.": "Não está disponível."
+ "Not available.": "Não está disponível.",
+ "Installed version": "Versão instalada"
 };

@@ -9,6 +9,8 @@ WORKDIR /app
 COPY LICENSE ./
 COPY pitwall ./pitwall
 COPY web ./web
+ARG VERSION=dev
+ENV PITWALL_VERSION=$VERSION
 EXPOSE 8095
 # the page; the guard runs from the same image with: python -m pitwall.guard
 CMD ["python", "-m", "pitwall.app"]
