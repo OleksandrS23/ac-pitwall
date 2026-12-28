@@ -1,0 +1,435 @@
+import ast
+import http.client
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
+from fake_server import Fake  # noqa: E402
+from pitwall import files, guard, schema  # noqa: E402
+from pitwall.app import App, host_ok, make_handler  # noqa: E402
+from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
+
+BASE = """; comment stays
+[SERVER]
+NAME=S | {track}
+PASSWORD=entra
+ADMIN_PASSWORD=teste-admin
+DAMAGE_MULTIPLIER=50
+MAX_CLIENTS=24
+
+[RACE]
+LAPS=10
+
+[WEATHER_0]
+GRAPHICS=3_clear
+BASE_TEMPERATURE_AMBIENT=20
+"""
+BOTS = """BotSlots: []
+AiStrength: 88          # percent
+AiAggression: 55
+NamePrefix: 'AI-'
+HumanErrors: true
+Personalities:
+  - Name: Balanced        # normal
+    Share: 40
+    Patience: 0.5
+  - Name: Chill
+    TyreChangeAt: 90
+    Share: 20
+MaxBots: 10
+"""
+
+
+def make(root):
+    def put(rel, text):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text if isinstance(text, bytes) else text.encode())
+    put("cfg/server_cfg.ini", BASE)
+    put("cfg/entry_list.ini", "[CAR_0]\nMODEL=a\nSKIN=red\n")
+    put("cfg/plugin_bot_driver_cfg.yml", BOTS)
+    put("rotation.yml", "Enabled: true\nTracks:\n  - alg\n  - alg+gt\n  - est+drift\nClass: gt\nRaces: {}\n")
+    put("current-preset", "alg+gt")
+    for k, folder in (("alg", "algarve"), ("est", "estoril")):
+        put(f"presets/tracks/{k}/server_cfg.ini", f"[SERVER]\nTRACK={folder}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={k.title()}\n")
+        put(f"content/tracks/{folder}/ui/ui_track.json", '{"name": "' + folder + '",\n"country":"Portugal", "pitboxes": "20"}')
+    put("content/tracks/algarve/ai/fast_lane.ai", struct.pack("<ii", 7, 0))
+    put("content/tracks/monaco/ai/fast_lane.ai", struct.pack("<ii", 7, 0))
+    put("content/tracks/multi/gp/ai/fast_lane.ai", struct.pack("<ii", 7, 0))
+    put("presets/classes/gt/entry_list.ini", "[CAR_0]\nMODEL=a\nSKIN=red\nBALLAST=5\n\n[CAR_1]\nMODEL=b\nSKIN=blue\nAI=fixed\n")
+    put("presets/classes/gt/server_cfg.ini", "[SERVER]\nCARS=a;b\nDAMAGE_MULTIPLIER=0\n\n[PRESET]\nCLASS_TITLE=GT\n")
+    put("presets/classes/drift/entry_list.ini", "[CAR_0]\nMODEL=a\nSKIN=red\n")
+    put("presets/classes/drift/server_cfg.ini", "[SERVER]\nCARS=a\n\n[PRESET]\nCLASS_TITLE=Drift\n")
+    for c in "ab":
+        put(f"content/cars/{c}/data.acd", "x")
+        put(f"content/cars/{c}/ui/ui_car.json", '{"name": "Car ' + c + '", "brand": "X"}')
+
+
+class Files(unittest.TestCase):
+    def test_ini_keeps_the_rest(self):
+        t = files.ini_set(BASE, "race", "LAPS", 5)
+        self.assertEqual(t, BASE.replace("LAPS=10", "LAPS=5"))
+        self.assertEqual(files.ini_set(BASE.replace("\n", "\r\n"), "RACE", "LAPS", 5), t.replace("\n", "\r\n"))
+        self.assertEqual(ini_read(files.ini_set(BASE, "RACE", "TIME", 7))["RACE"], {"LAPS": "10", "TIME": "7"})
+        self.assertNotIn("LAPS", files.ini_set(BASE, "RACE", "LAPS", None))
+        self.assertEqual(ini_read(files.ini_set(BASE, "NEW", "A", 1))["NEW"], {"A": "1"})
+        with self.assertRaises(BadRequest):
+            files.ini_set(BASE, "RACE", "LAPS", "1\n[SERVER]")
+
+    def test_yaml_keeps_comments_and_blocks(self):
+        t = files.yaml_set(BOTS, "AiStrength", 90)
+        self.assertIn("AiStrength: 90          # percent", t)
+        self.assertEqual(t.replace("90          #", "88          #"), BOTS)
+        d = yaml_read(files.yaml_set(files.yaml_set(BOTS, "NamePrefix", "it's # me"), "New", False))
+        self.assertEqual((d["NamePrefix"], d["New"], d["HumanErrors"], d["MaxBots"]), ("it's # me", False, True, 10))
+        self.assertNotIn("Personalities", d)
+        self.assertNotIn("BotSlots", d)
+
+    def test_yaml_list(self):
+        t = "Tracks:\n  - a\n  # note\n  - b\nClass: x\n"
+        self.assertEqual(yaml_list(files.yaml_list_add(t, "Tracks", "c"), "Tracks"), ["a", "b", "c"])
+        self.assertEqual(files.yaml_list_remove(t, "Tracks", "a"), t.replace("  - a\n", ""))
+        self.assertEqual(yaml_list(files.yaml_list_add("Tracks: []\nClass: x\n", "Tracks", "c"), "Tracks"), ["c"])
+
+
+class Web(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "data"
+        make(self.root)
+        self.fake = Fake(self.root)
+        self.fsrv, url = self.fake.serve()
+        self.app = App(self.root, self.tmp.name, url, url)
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.cookie = ""
+        self.assertEqual(self.post("setup", password="uma password boa")[0], 200)
+
+    def tearDown(self):
+        for s in (self.srv, self.fsrv):
+            s.shutdown()
+            s.server_close()
+        self.tmp.cleanup()
+
+    def ask(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10)
+        c.request(method, path, None if body is None else json.dumps(body), {"Cookie": self.cookie, "Content-Type": "application/json", "X-Pitwall": "1", **(headers or {})})
+        r = c.getresponse()
+        raw = r.read()
+        if r.getheader("Set-Cookie"):
+            self.cookie = r.getheader("Set-Cookie").split(";")[0]
+        c.close()
+        try:
+            return r.status, json.loads(raw)
+        except ValueError:
+            return r.status, raw
+
+    def get(self, path):
+        code, d = self.ask("GET", "/api/" + path)
+        self.assertEqual(code, 200, d)
+        return d
+
+    def post(self, path, /, **body):
+        return self.ask("POST", "/api/" + path, body)
+
+    def cfg(self, rel="cfg/server_cfg.ini"):
+        return ini_read((self.root / rel).read_text())
+
+    # ---- access
+
+    def test_nothing_without_login(self):
+        self.cookie = ""
+        for name in dir(self.app):
+            if name.startswith("get_"):
+                self.assertEqual(self.ask("GET", "/api/" + name[4:])[0], 401, name)
+            if name.startswith("post_"):
+                self.assertEqual(self.ask("POST", "/api/" + name[5:].replace("_", "-"), {})[0], 401, name)
+        self.assertEqual(self.post("setup", password="outra password")[0], 400)
+        self.assertEqual(self.ask("GET", "/")[0], 200)
+
+    def test_foreign_requests(self):
+        self.assertEqual(self.ask("POST", "/api/power", {"action": "stop"}, {"X-Pitwall": ""})[0], 403)
+        self.assertEqual(self.ask("GET", "/api/live", headers={"Host": "evil.example"})[0], 403)
+        self.assertTrue(host_ok("100.64.0.1:8095") and host_ok("zima.tail1.ts.net") and host_ok("localhost:1") and host_ok("[::1]:80"))
+        self.assertFalse(host_ok("evil.com") or host_ok("") or host_ok("100.64.0.1.evil.com"))
+        self.assertTrue(self.fake.running)
+
+    def test_password_guessing_is_slowed_down(self):
+        self.cookie = ""
+        for _ in range(5):
+            self.assertEqual(self.post("login", password="errada")[0], 400)
+        self.assertIn("Wait", self.post("login", password="uma password boa")[1]["error"])
+
+    def test_logout_and_new_password_end_sessions(self):
+        old = self.cookie
+        self.assertEqual(self.post("account", old="x", new="nova password boa")[0], 400)
+        self.assertEqual(self.post("account", old="uma password boa", new="")[0], 400)
+        self.assertEqual(self.post("account", old="uma password boa", new="1")[0], 200)
+        self.assertEqual(self.post("login", password="1")[0], 200)
+        self.assertEqual(self.post("account", old="1", new="nova password boa")[0], 200)
+        new, self.cookie = self.cookie, old
+        self.assertEqual(self.ask("GET", "/api/game")[0], 401)
+        self.cookie = new
+        self.assertEqual(self.post("logout")[0], 200)
+        self.cookie = new
+        self.assertEqual(self.ask("GET", "/api/game")[0], 401)
+        self.assertNotIn("password boa", (Path(self.tmp.name) / "auth.json").read_text())
+
+    def test_static_files_stay_inside(self):
+        for p in ("/../pitwall/app.py", "/%2e%2e/README.md", "/fonts/../../README.md", "/nope.js"):
+            self.assertEqual(self.ask("GET", p)[0], 404, p)
+
+    def test_files_stay_inside(self):
+        for p in ("../auth.json", "cfg/../../auth.json", "logs/x.txt", "/etc/passwd", "content/cars/a/data.acd", "cfg/x.sh", "presets/tracks/../x.ini"):
+            self.assertEqual(self.ask("GET", "/api/file?path=" + p)[0], 400, p)
+        os.symlink("/etc", self.root / "presets/tracks/evil")
+        self.assertEqual(self.ask("GET", "/api/file?path=presets/tracks/evil/host.txt")[0], 400)
+
+    # ---- settings
+
+    def test_settings_layers(self):
+        v = self.get("settings?scope=base")["values"]["SERVER.DAMAGE_MULTIPLIER"]
+        self.assertEqual(v, {"own": "50", "below": None, "active": "0", "origin": "class"})
+        self.assertEqual(self.post("settings", scope="base", key="", values={"SERVER.DAMAGE_MULTIPLIER": "30", "RACE.LAPS": 4})[0], 200)
+        self.assertEqual((self.cfg()["SERVER"]["DAMAGE_MULTIPLIER"], self.cfg()["RACE"]["LAPS"]), ("30", "4"))
+        self.assertEqual(self.post("settings", scope="class", key="gt", values={"SERVER.DAMAGE_MULTIPLIER": None})[0], 200)
+        v = self.get("settings?scope=class&key=gt")["values"]["SERVER.DAMAGE_MULTIPLIER"]
+        self.assertEqual(v, {"own": None, "below": "30", "active": "30", "origin": "base"})
+        self.assertTrue(self.get("live")["pending"])
+        os.utime(self.root / "current-preset", (time.time() + 5,) * 2)
+        self.assertFalse(self.get("live")["pending"])
+
+    def test_bad_values_change_nothing(self):
+        before = (self.root / "cfg/server_cfg.ini").read_text()
+        for ident, v in (("SERVER.DAMAGE_MULTIPLIER", 900), ("SERVER.DAMAGE_MULTIPLIER", "nan"), ("SERVER.DAMAGE_MULTIPLIER", ""), ("RACE.LAPS", 1.5), ("SERVER.NAME", "a\nPASSWORD="),
+                         ("SERVER.ABS_ALLOWED", "7"), ("SERVER.UDP_PORT", 1), ("SERVER.ADMIN_PASSWORD", " "), ("RACE.LAPS", None)):
+            self.assertEqual(self.post("settings", scope="base", key="", values={"RACE.WAIT_TIME": 9, ident: v})[0], 400, (ident, v))
+        self.assertEqual(self.post("settings", scope="class", key="../../cfg", values={"RACE.LAPS": 1})[0], 400)
+        self.assertEqual((self.root / "cfg/server_cfg.ini").read_text(), before)
+
+    def test_weather_in_a_layer_is_complete(self):
+        self.post("settings", scope="track", key="alg", values={"WEATHER_0.BASE_TEMPERATURE_AMBIENT": 30})
+        self.assertEqual(self.cfg("presets/tracks/alg/server_cfg.ini")["WEATHER_0"], {"GRAPHICS": "3_clear", "BASE_TEMPERATURE_AMBIENT": "30"})
+
+    def test_passwords_are_not_sent(self):
+        d = json.dumps(self.get("settings?scope=base"))
+        self.assertNotIn("entra", d)
+        self.assertNotIn("teste-admin", d)
+        self.assertEqual(self.post("reveal")[1], {"password": "entra"})
+
+    def test_new_admin_password_still_reaches_the_running_server(self):
+        self.assertTrue(self.get("live")["state"])
+        self.post("settings", scope="base", key="", values={"SERVER.ADMIN_PASSWORD": "outra-comprida"})
+        self.assertTrue(self.get("live")["state"])
+        self.fake.password = "outra-comprida"
+        self.assertTrue(self.get("live")["state"])
+
+    # ---- history
+
+    def test_positions_for_the_map(self):
+        cars = self.get("cars_now")
+        self.assertEqual((len(cars), sorted(cars[0])), (10, ["bot", "id", "inPit", "pos", "ts", "vx", "vz", "x", "z"]))
+        self.fake.running = False
+
+    def test_undo(self):
+        before = (self.root / "cfg/server_cfg.ini").read_bytes()
+        self.post("settings", scope="base", key="", values={"RACE.LAPS": 3})
+        h = self.get("history")
+        self.assertEqual(self.post("undo", id=h[0]["id"])[0], 200)
+        self.assertEqual((self.root / "cfg/server_cfg.ini").read_bytes(), before)
+        self.assertEqual(self.post("undo", id="../..")[0], 400)
+
+    # ---- races, classes, tracks
+
+    def test_change_race(self):
+        self.assertIn("already", self.post("change", track="alg", **{"class": "gt"})[1]["message"])
+        self.assertEqual(self.post("change", track="est", **{"class": "gt"})[0], 400)  # bots without a racing line
+        self.assertEqual(self.post("change", track="est", **{"class": "drift"})[0], 200)  # not in the list: new start
+        self.assertEqual(self.fake.calls, ["/restart"])
+        self.assertEqual((self.root / "current-preset").read_text(), "est+drift")
+        self.fake.calls.clear()
+        self.assertEqual(self.post("change", track="alg", **{"class": "gt"})[0], 200)
+        self.assertEqual([c[1] for c in self.fake.calls], [{"action": "class", "text": "gt next"}, {"action": "rotate", "text": "alg"}])
+
+    def test_change_while_off(self):
+        self.fake.running = False
+        self.assertIn("starts in", self.post("change", track="alg", **{"class": "drift"})[1]["message"])
+        self.assertEqual((self.root / "current-preset").read_text(), "alg+drift")
+        self.assertEqual(yaml_read((self.root / "rotation.yml").read_text())["Class"], "drift")
+        self.assertIsNone(self.get("live")["state"])
+
+    def test_saved_races(self):
+        self.assertEqual(self.get("game")["races"], ["alg+gt", "est+drift"])
+        self.post("race", track="alg", keep=False, **{"class": "gt"})
+        self.post("race", track="alg", keep=True, **{"class": "drift"})
+        self.assertEqual(self.get("game")["races"], ["est+drift", "alg+drift"])
+
+    def test_class(self):
+        new = {"key": "nova", "title": "Nova", "description": "", "models": ["b", "a"], "people": 2, "bots": 3}
+        self.assertEqual(self.post("class", create=True, **new)[0], 200)
+        e = self.cfg("presets/classes/nova/entry_list.ini")
+        self.assertEqual([c["MODEL"] for c in e.values()], ["b", "a", "b", "a", "b"])
+        self.assertEqual([c.get("AI") for c in e.values()], [None, None, "fixed", "fixed", "fixed"])
+        self.assertEqual(e["CAR_0"]["SKIN"], "blue")
+        self.assertEqual(self.post("class", create=True, **new)[0], 400)
+        for bad in ({"key": "../x"}, {"key": "n2", "models": ["nope"]}, {"key": "n2", "models": []}, {"key": "n2", "people": 0}, {"key": "n2", "people": 40, "bots": 40}):
+            self.assertEqual(self.post("class", create=True, **{**new, **bad})[0], 400, bad)
+        self.assertEqual(self.post("class", create=False, **{**new, "key": "gt"})[0], 200)
+        self.assertEqual(self.cfg("presets/classes/gt/server_cfg.ini")["SERVER"]["DAMAGE_MULTIPLIER"], "0")
+        self.assertEqual(self.cfg("presets/classes/gt/entry_list.ini")["CAR_1"]["BALLAST"], "5")
+        self.assertEqual(self.post("class-delete", key="gt")[0], 400)  # in use
+        self.assertEqual(self.post("class-delete", key="drift")[0], 200)
+        self.assertEqual(self.get("game")["races"], ["alg+gt"])
+        self.assertFalse((self.root / "presets/classes/drift").exists())
+        self.post("undo", id=self.get("history")[0]["id"])
+        self.assertIn("est+drift", self.get("game")["races"])
+
+    def test_new_track(self):
+        self.assertEqual([(t["folder"], t["config"], t["ai"]) for t in self.get("game")["newTracks"]], [("monaco", "", "ok"), ("multi", "gp", "ok")])
+        self.assertEqual(self.post("track", folder="multi", config="gp", title="Multi GP")[1]["key"], "multi-gp")
+        self.assertIn("multi-gp", yaml_list((self.root / "rotation.yml").read_text(), "Tracks"))
+        self.assertEqual(self.post("track", folder="../..", config="", title="x")[0], 400)
+
+    # ---- bots
+
+    def test_bots(self):
+        d = self.get("bots")
+        self.assertEqual(set(schema.BOT_DEFAULTS), set(schema.BOT_FIELDS))
+        for k, v in schema.BOT_DEFAULTS.items():
+            schema.check(schema.BOT_FIELDS[k], v)
+        self.assertEqual((d["values"]["RealisticStart"], d["values"]["MaxBots"]), (True, 10))
+        self.assertEqual(d["personalities"], [{"name": "Balanced", "share": 40.0, "traits": d["personalities"][0]["traits"]}, {"name": "Chill", "share": 20.0, "traits": d["personalities"][1]["traits"]}])
+        r = self.post("bots", values={"MaxBots": 6, "AiStrength": "91,5", "HumanErrors": False})[1]
+        self.assertFalse(r["later"])
+        self.assertEqual([c[1] for c in self.fake.calls], [{"strength": 91.5, "spread": 3}, {"action": "command", "text": "bots_count 6"}, {"feature": "errors", "on": False}])
+        r = self.post("bots", values={"PitStops": False}, shares={"Chill": 35})[1]
+        self.assertTrue(r["later"])
+        text = (self.root / "cfg/plugin_bot_driver_cfg.yml").read_text()
+        self.assertEqual(text, BOTS.replace("AiStrength: 88 ", "AiStrength: 91.5 ").replace("MaxBots: 10", "MaxBots: 6").replace("HumanErrors: true", "HumanErrors: false").replace("Share: 20", "Share: 35") + "PitStops: false\n")
+        self.assertEqual(self.post("bots", values={"AiStrength": 300})[0], 400)
+        self.assertEqual(self.post("bots", values={"HumanErrors": "yes"})[0], 400)
+
+    def test_personalities_and_names(self):
+        f = self.root / "cfg/plugin_bot_driver_cfg.yml"
+        before = f.read_text()
+        r = self.post("bots", values={"Names": "Ana: a rápida\n\n  Zé 'Curvas' "}, traits={"Chill": {"Patience": "0,8", "TyreWear": 0.5}})
+        self.assertEqual((r[0], r[1]["later"]), (200, True))
+        d = self.get("bots")
+        self.assertEqual(d["values"]["Names"], ["Ana: a rápida", "Zé 'Curvas'"])
+        chill = next(p for p in d["personalities"] if p["name"] == "Chill")
+        self.assertEqual((chill["traits"]["Patience"], chill["traits"]["TyreWear"], chill["share"]), (0.8, 0.5, 20.0))
+        self.assertNotIn("Patience", next(p for p in d["personalities"] if p["name"] == "Balanced")["traits"].keys() - schema.TRAIT_FIELDS.keys())
+        self.assertEqual(self.post("bots", values={"Names": ""})[0], 200)
+        self.assertEqual(self.get("bots")["values"]["Names"], [])
+        self.assertTrue(set(before.splitlines()) - {"Names: []"} <= set(f.read_text().splitlines()) | {l for l in before.splitlines() if "Patience" in l or "TyreWear:" in l})
+        for bad in ({"Chill": {"Patience": 2}}, {"Chill": {"Name": 1}}, {"Nobody": {"Patience": 1}}):
+            self.assertEqual(self.post("bots", traits=bad)[0], 400, bad)
+
+    def test_settings_in_other_files(self):
+        r = self.post("settings", scope="base", key="", values={"extra_cfg.EnableKickPlayerVote": False, "plugin_server_tools_cfg.RealWeather": True, "welcome.TEXT": "Olá\nBoa corrida", "RACE.LAPS": 7, "SERVER.SUN_ANGLE": "21:30"})
+        self.assertEqual(r[0], 200)
+        self.assertIn("EnableKickPlayerVote: false", (self.root / "cfg/extra_cfg.yml").read_text())
+        self.assertEqual((self.root / "cfg/welcome.txt").read_text(), "Olá\nBoa corrida\n")
+        self.assertEqual((self.cfg()["RACE"]["LAPS"], self.cfg()["SERVER"]["SUN_ANGLE"]), ("7", "136"))
+        v = self.get("settings?scope=base")["values"]
+        self.assertEqual((v["SERVER.SUN_ANGLE"]["own"], v["extra_cfg.EnableKickPlayerVote"]["own"], v["extra_cfg.EnableSessionVote"]["own"]), ("21:30", False, True))
+        for scope, values in (("class", {"extra_cfg.EnableRealTime": True}), ("base", {"extra_cfg.EnableRealTime": None}), ("base", {"extra_cfg.EnablePlugins": "x"}), ("base", {"SERVER.SUN_ANGLE": "25:00"}), ("base", {"SERVER.NAME": ""}),
+                              ("base", {"SERVER.REVERSED_GRID_RACE_POSITIONS": -1}), ("base", {"WEATHER_0.WIND_BASE_SPEED_MIN": 9, "WEATHER_0.WIND_BASE_SPEED_MAX": 2})):
+            self.assertEqual(self.post("settings", scope=scope, key="gt", values=values)[0], 400, values)
+
+    def test_everything_is_translated(self):
+        code = Path(__file__).parent.parent
+        pt = json.loads((code / "web/pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
+        same = {"ABS", "DRS", "Hz", "", "min", "s", "m", "km/h", "%", "± %", "×", "°", "°C"}
+        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (code / "web/app.js").read_text(encoding="utf-8")))
+        for f in [*schema.SERVER_FIELDS.values(), *schema.BOT_FIELDS.values(), *schema.TRAITS]:
+            used |= {f["label"], f.get("help") or "", f.get("unit") or "", *(o[1] for o in f.get("options", []))}
+        used |= {g["title"] for g in schema.SERVER + schema.BOTS}
+
+        def texts(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                yield node.value
+            elif isinstance(node, ast.JoinedStr):
+                n = iter(range(9))
+                yield "".join(v.value if isinstance(v, ast.Constant) else "{%d}" % next(n) for v in node.values)
+            elif isinstance(node, ast.IfExp):
+                yield from (*texts(node.body), *texts(node.orelse))
+            elif isinstance(node, ast.Subscript):
+                yield from texts(node.value)
+            elif isinstance(node, ast.Dict):
+                for v in node.values:
+                    yield from texts(v)
+        for name in ("app", "game", "files", "remote", "schema"):
+            for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
+                    used |= set(texts(node.args[0]))
+                elif isinstance(node, ast.Dict):
+                    for k, v in zip(node.keys, node.values):
+                        if isinstance(k, ast.Constant) and k.value in ("message", "error"):
+                            used |= set(texts(v))
+        self.assertEqual(sorted(t for t in used - set(pt) - same), [])
+        for en, other in pt.items():
+            self.assertEqual(sorted(re.findall(r"\{\w+\}", en)), sorted(re.findall(r"\{\w+\}", other)), en)
+
+    def test_every_default_is_allowed(self):
+        for f in schema.SERVER_FIELDS.values():
+            if f.get("default") not in (None, ""):
+                schema.check(f, f["default"])
+
+    def test_raw_file_conflict(self):
+        f = self.get("file?path=rotation.yml")
+        self.post("race", track="alg", keep=False, **{"class": "gt"})
+        self.assertIn("changed", self.post("file", path="rotation.yml", text="x", stamp=f["stamp"])[1]["error"])
+        f = self.get("file?path=rotation.yml")
+        self.assertEqual(self.post("file", path="rotation.yml", text=f["text"] + "# ola\n", stamp=f["stamp"])[0], 200)
+
+    def test_safety_car(self):
+        self.assertEqual(self.get("live")["safetyCar"], 0)
+        time.sleep(0.02)
+        self.assertEqual(self.post("action", action="safetycar", on=True, a=90)[0], 200)
+        self.assertEqual((self.fake.calls[-1][1]["text"], self.get("live")["safetyCar"]), ("bots_sc on 90", 90))
+        self.assertEqual(self.post("action", action="safetycar", on=True, a=500)[0], 400)
+        os.utime(self.root / "current-preset", (time.time() + 5,) * 2)  # a new start
+        self.assertEqual(self.get("live")["safetyCar"], 0)
+        self.post("action", action="safetycar", on=False)
+        self.assertEqual(self.fake.calls[-1][1]["text"], "bots_sc off")
+
+    def test_actions(self):
+        self.assertEqual(self.post("action", action="command", text="bots")[1]["output"], "Bot limit set")
+        self.assertEqual(self.post("action", action="stop")[0], 400)
+        self.assertEqual(self.post("power", action="rm")[0], 400)
+        self.post("power", action="stop")
+        self.assertEqual(self.fake.calls[-1], "/stop")
+        self.assertTrue(self.get("map")["available"])
+
+
+class GuardOnly(unittest.TestCase):
+    def test_only_the_three_actions_on_one_container(self):
+        seen, real = [], guard.docker
+        guard.docker = lambda m, t, timeout=60: (seen.append((m, t)), (204, b""))[1]
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), guard.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            for path, code in (("/restart", 200), ("/start", 200), ("/kill", 404), ("/../other/stop", 404), ("/stop?x=1", 404), ("/exec", 404)):
+                c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
+                c.request("POST", path, "{}")
+                self.assertEqual(c.getresponse().status, code, path)
+                c.close()
+        finally:
+            guard.docker = real
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(seen, [("POST", "/restart?t=15"), ("POST", "/start")])
+
+
+if __name__ == "__main__":
+    unittest.main()

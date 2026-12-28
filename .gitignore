@@ -1,0 +1,4 @@
+__pycache__/
+.DS_Store
+.amostra/
+docker-compose.local.yml

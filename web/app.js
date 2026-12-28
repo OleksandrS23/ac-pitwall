@@ -1,0 +1,734 @@
+import { TrackMap } from "/map.js";
+import pt from "/pt.js";
+
+// ---------------------------------------------------------------- language
+
+/** The texts in the code are English. Another language is a file with the English text as key and {0}, {1}... for the parts that change. */
+const LANGS = { en: "English", pt: "Português" };
+let lang = "en";
+try { lang = localStorage.getItem("pitwall-lang") || "en"; } catch { /* private window */ }
+if (!LANGS[lang]) lang = "en";
+const words = lang === "pt" ? pt : {};
+document.documentElement.lang = lang;
+
+const T = (text, ...parts) => (words[text] ?? text).replace(/\{(\d)\}/g, (all, i) => parts[i] ?? all);
+
+const patterns = Object.keys(words).filter(k => /\{\d\}/.test(k)).sort((a, b) => b.length - a.length)
+  .map(k => [k, new RegExp("^" + k.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\d\}/g, "(.+)") + "$", "s")]);
+/** A finished sentence from the server, with names and numbers already in it. */
+function said(text) {
+  if (lang === "en" || !text) return text;
+  if (words[text]) return words[text];
+  for (const [key, re] of patterns) {
+    const m = re.exec(text);
+    if (m) return T(key, ...m.slice(1).map(said));
+  }
+  return text.includes(", ") ? text.split(", ").map(x => words[x] || x).join(", ") : text;
+}
+
+const langPicker = () => h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => {
+  try { localStorage.setItem("pitwall-lang", e.target.value); } catch { /* private window */ }
+  location.reload();
+} }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name)));
+
+// ---------------------------------------------------------------- small helpers
+
+const $ = s => document.querySelector(s);
+
+/** Build an element. Text is always set as text, never as HTML. */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && !["list", "form", "min", "max", "step", "type"].includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  el.append(...kids.flat(Infinity).filter(x => x != null && x !== false).map(x => x instanceof Node ? x : String(x)));
+  return el;
+}
+
+class ApiError extends Error {}
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch("/api/" + path, body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Pitwall": "1" }, body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(T("No connection to the page. Check that Tailscale is on."));
+  }
+  const d = await r.json().catch(() => ({ error: T("Unexpected reply.") }));
+  if (r.status === 401) { start(); throw new ApiError(T("Your session ended. Sign in again.")); }
+  if (!r.ok) throw new ApiError(said(d.error) || T("That did not work."));
+  return d;
+}
+
+function toast(text, bad) {
+  const el = h("div", { class: "toast" + (bad ? " bad" : "") }, text);
+  $("#toasts").replaceChildren(el);
+  setTimeout(() => el.remove(), bad ? 8000 : 4500);
+}
+
+/** Run something from a button: one click at a time, errors shown, message shown. */
+async function act(btn, work) {
+  if (btn) btn.disabled = true;
+  try {
+    const d = await work();
+    if (d?.message) toast(said(d.message));
+    return d ?? true;
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : T("Something went wrong on the page."), true);
+    if (!(e instanceof ApiError)) console.error(e);
+    return null;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function button(label, onclick, kind = "", props = {}) {
+  const b = h("button", { type: "button", class: "btn " + kind, ...props }, label);
+  b.addEventListener("click", () => onclick(b));
+  return b;
+}
+
+function ask(title, text, yes, danger) {
+  return new Promise(done => {
+    const d = $("#dialog");
+    d.replaceChildren(h("h2", {}, title), text && h("p", {}, text),
+      h("div", { class: "row end" }, button(T("Cancel"), () => d.close("no")), button(yes, () => d.close("yes"), danger ? "danger" : "main")));
+    d.onclose = () => done(d.returnValue === "yes");
+    d.returnValue = "no";
+    d.showModal();
+  });
+}
+
+const lap = s => s == null ? "–" : `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, "0")}`;
+const clock = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---------------------------------------------------------------- state
+
+let view = null;          // the page shown: { leave(), live(data) }
+let live = null;          // last answer of /api/live
+let game = null;          // tracks and classes
+let schema = null;
+let timer = 0, polling = false, dirty = () => false;
+
+const PAGES = [
+  ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
+  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["advanced", T("Advanced"), advancedPage],
+];
+
+const titleOf = (list, key) => list?.find(x => x.key === key)?.title || key || "?";
+const comboTitle = c => c ? `${titleOf(game?.tracks, c.track)} · ${titleOf(game?.classes, c.class)}` : "";
+const carName = m => game?.carNames[m] || m;
+const loadGame = async () => (game = await api("game"));
+
+// ---------------------------------------------------------------- login
+
+async function start() {
+  clearTimeout(timer);
+  view?.leave?.(); view = null;
+  let s;
+  try { s = await api("session"); } catch (e) { return loginScreen({ error: e.message }); }
+  if (!s.in) return loginScreen(s);
+  try { [schema] = await Promise.all([api("schema"), loadGame()]); } catch (e) { return loginScreen({ error: e.message }); }
+  for (const g of [...schema.server, ...schema.bots, { fields: schema.traits }]) {
+    if (g.title) g.title = T(g.title);
+    for (const f of g.fields) {
+      f.label = T(f.label); f.help = T(f.help || ""); f.unit = T(f.unit || "");
+      f.options = f.options?.map(([v, l]) => [v, T(l)]);
+    }
+  }
+  shell();
+}
+
+function loginScreen(s) {
+  const pw = h("input", { type: "password", id: "pw", autocomplete: s.setup ? "new-password" : "current-password", required: true, maxLength: 200 });
+  const again = s.setup && h("input", { type: "password", id: "pw2", autocomplete: "new-password", required: true });
+  const err = h("p", { class: "error", role: "alert" }, s.error || "");
+  const go = h("button", { class: "btn main wide", type: "submit" }, s.setup ? T("Create password") : T("Sign in"));
+  const form = h("form", {
+    class: "login", onsubmit: async e => {
+      e.preventDefault();
+      if (again && pw.value !== again.value) { err.textContent = T("The two passwords are not the same."); return; }
+      go.disabled = true;
+      try { await api(s.setup ? "setup" : "login", { password: pw.value }); await start(); } catch (x) { err.textContent = x.message; go.disabled = false; pw.select(); }
+    },
+  }, h("div", { class: "brand big" }, "Pitwall"),
+    s.setup === undefined ? [err, button(T("Try again"), start, "main wide")]
+      : s.setup && !s.setupOpen ? h("p", {}, T("For safety, the password can only be created in the first hour after the app starts. Restart the Pitwall app and come back here."))
+        : [s.setup && h("p", {}, T("First time here. Create the password for this page. It can be anything you like.")),
+          h("label", { htmlFor: "pw" }, "Password"), pw, again && [h("label", { htmlFor: "pw2" }, T("Repeat the password")), again], err, go]);
+  $("#root").replaceChildren(h("main", { class: "center" }, form, langPicker()));
+  if (s.setup !== undefined) pw.focus();
+}
+
+// ---------------------------------------------------------------- frame
+
+function shell() {
+  const nav = h("nav", { "aria-label": T("Pages") }, PAGES.map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
+  $("#root").replaceChildren(
+    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall"), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
+    nav, h("div", { id: "pending" }), h("main", { id: "page" }));
+  onhashchange = show;
+  show();
+  poll();
+}
+
+let shown = "";
+async function show() {
+  const id = PAGES.some(p => p[0] === location.hash.slice(1)) ? location.hash.slice(1) : "live";
+  if (shown && id !== shown && dirty()) {
+    if (!await ask(T("Leave without saving?"), T("You have unsaved changes on this page."), T("Leave without saving"), true)) {
+      history.replaceState(null, "", "#" + shown);
+      return;
+    }
+  }
+  dirty = () => false;
+  view?.leave?.(); view = null; shown = id;
+  for (const [p] of PAGES) $("#nav-" + p)?.toggleAttribute("aria-current", p === id);
+  $("#nav-" + id)?.scrollIntoView({ block: "nearest", inline: "center" });
+  const page = $("#page");
+  page.replaceChildren(h("p", { class: "muted" }, T("Loading…")));
+  try {
+    const v = await PAGES.find(p => p[0] === id)[2](page);
+    if (shown !== id) return v?.leave?.();
+    view = v;
+    if (live) view?.live?.(live);
+  } catch (e) {
+    page.replaceChildren(h("p", { class: "error" }, e.message), button(T("Try again"), show));
+    if (!(e instanceof ApiError)) console.error(e);
+  }
+  scrollTo(0, 0);
+}
+
+async function poll() {
+  clearTimeout(timer);
+  if (polling) return;
+  polling = true;
+  try {
+    if (!document.hidden) {
+      const d = await api("live");
+      const before = live?.current;
+      live = d;
+      if (before && (before.track !== d.current.track || before.class !== d.current.class)) await loadGame();
+      if ($("#status")) { drawStatus(d); view?.live?.(d); }
+    }
+  } catch (e) {
+    if ($("#status")) $("#status").replaceChildren(h("span", { class: "dot off" }), e.message);
+  } finally {
+    polling = false;
+    if ($("#status")) timer = setTimeout(poll, shown === "live" ? 1000 : 3500);
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#status")) poll(); });
+
+let powerKey = "";
+function drawStatus(d) {
+  const on = d.docker.running, ready = !!d.state, cars = d.state?.cars || [];
+  const people = cars.filter(c => !c.bot).length, bots = cars.length - people;
+  $("#status").replaceChildren(h("span", { class: "dot " + (ready ? "on" : on ? "wait" : "off") }),
+    h("span", {}, h("strong", {}, ready ? comboTitle(d.current) : on ? T("Starting…") : d.problem && !d.docker.found ? T("No control over Docker") : T("Off")),
+      h("small", {}, ready ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}` : said(d.problem) || (on ? T("It usually takes a few seconds") : T("Starts in {0}", comboTitle(d.current))))));
+  const key = `${on}|${!!$("#power")?.children.length}`;
+  if (key !== powerKey || !$("#power").children.length) {
+    $("#power").replaceChildren(...(on
+      ? [button(T("Restart"), b => power(b, "restart")), button(T("Stop"), b => power(b, "stop"), "danger")]
+      : [button(T("Start"), b => power(b, "start"), "main")]));
+    powerKey = `${on}|true`;
+  }
+  const p = $("#pending");
+  if (d.pending && on && !p.children.length) {
+    p.replaceChildren(h("div", { class: "notice" }, h("span", {}, T("Some saved changes only apply after a restart.")), button(T("Restart now"), b => power(b, "restart"), "main")));
+  } else if (!(d.pending && on)) p.replaceChildren();
+}
+
+async function power(btn, action) {
+  const people = (live?.state?.cars || []).filter(c => !c.bot).length;
+  if (action !== "start" && people &&
+    !await ask(action === "stop" ? T("Stop the server?") : T("Restart the server?"), plural(people, T("person is connected and will be dropped."), T("people are connected and will be dropped.")), action === "stop" ? T("Stop") : T("Restart"), true)) return;
+  await act(btn, () => api("power", { action }));
+  poll();
+}
+
+// ---------------------------------------------------------------- live
+
+const SESSION = { Practice: T("Practice"), Qualifying: T("Qualifying"), Race: T("Race"), Booking: T("Booking") };
+const SKY = {
+  None: T("Default sky"),
+  Clear: T("Clear"), FewClouds: T("Few clouds"), ScatteredClouds: T("Scattered clouds"), BrokenClouds: T("Broken clouds"), OvercastClouds: T("Overcast"), Fog: T("Fog"), Mist: T("Mist"),
+  LightDrizzle: T("Light drizzle"), Drizzle: T("Drizzle"), HeavyDrizzle: T("Heavy drizzle"), LightRain: T("Light rain"), Rain: T("Rain"), HeavyRain: T("Heavy rain"), LightThunderstorm: T("Light thunderstorm"), Thunderstorm: T("Thunderstorm"),
+  HeavyThunderstorm: T("Heavy thunderstorm"), LightSnow: T("Light snow"), Snow: T("Snow"), HeavySnow: T("Heavy snow"), LightSleet: T("Light sleet"), Sleet: T("Sleet"), HeavySleet: T("Heavy sleet"),
+  Smoke: T("Smoke"), Haze: T("Haze"), Sand: T("Sand"), Dust: T("Dust"), Squalls: T("Squalls"), Tornado: "Tornado", Hurricane: T("Hurricane"), Cold: T("Cold"), Hot: T("Hot"), Windy: T("Windy"), Hail: T("Hail"),
+};
+
+async function livePage(page) {
+  const canvas = h("canvas", { role: "img", "aria-label": T("Track map with the position of the cars") });
+  const empty = h("p", { class: "map-empty" });
+  const session = h("div", { class: "session" }), list = h("ol", { class: "timing" }), side = h("div", { class: "carbox" });
+  let picked = null, mapFor = null, trying = 0, shownCar = null, weatherReady = false;
+  const pick = id => { picked = picked === id ? null : id; map.selected = picked; shownCar = null; if (live) view?.live?.(live); };
+  const map = new TrackMap(canvas, pick);
+
+  // The map is drawn at the chosen rate. The positions come on their own, up to 20 times a second: the server has no newer ones.
+  const FPS = [10, 20, 30, 60];
+  let left = false, ticker = 0;
+  try { map.fps = FPS.find(r => r === Number(localStorage.getItem("pitwall-map-fps"))) || 60; } catch { /* private window */ }
+  const speed = h("select", { id: "fps", onchange: () => {
+    map.fps = Number(speed.value);
+    try { localStorage.setItem("pitwall-map-fps", map.fps); } catch { /* private window */ }
+  } }, FPS.map(r => h("option", { value: r, selected: r === map.fps }, `${r} fps`)));
+  async function tick() {
+    while (!left) {
+      const began = performance.now();
+      let wait = 1000 / Math.min(map.fps, 20);
+      if (document.hidden || !mapFor || !live?.state) wait = 500;
+      else {
+        try {
+          const cars = await api("cars_now");
+          if (left) return;
+          if (mapFor) map.setCars(cars, Math.max(wait, performance.now() - began));
+        } catch { wait = 2000; }
+      }
+      await new Promise(done => { ticker = setTimeout(done, Math.max(0, wait - (performance.now() - began))); });
+    }
+  }
+
+  const send = (label, body, kind) => button(label, b => act(b, () => api("action", body())), kind);
+  const time = h("input", { type: "time", id: "tod", value: "14:00" });
+  const sky = h("select", { id: "sky" }, h("option", { value: "" }, T("With the server running")));
+  const rain = h("input", { type: "range", id: "rain", min: 0, max: 100, step: 5, value: 0 });
+  const chat = h("input", { type: "text", id: "chat", maxLength: 200, placeholder: T("Message to everyone") });
+  let scOut = 0;
+  const scSpeed = h("input", { type: "number", id: "sc", min: 31, max: 299, value: 100 });
+  const scButton = button(T("Send out"), async b => {
+    if (!scOut && !scSpeed.reportValidity()) return;
+    await act(b, () => api("action", { action: "safetycar", on: !scOut, a: scSpeed.value })); poll();
+  });
+  const controls = h("section", { class: "panel controls" }, h("h2", {}, T("Quick controls")),
+    h("div", { class: "row" }, send(T("Next session"), () => ({ action: "next" })), send(T("Restart session"), () => ({ action: "restart" }))),
+    h("div", { class: "quick" },
+      h("label", { htmlFor: "sc" }, T("Safety car (km/h)")), scSpeed, scButton,
+      h("label", { htmlFor: "tod" }, T("Time on track")), time, send(T("Change"), () => ({ action: "time", text: time.value })),
+      h("label", { htmlFor: "sky" }, T("Sky")), sky, send(T("Change"), () => ({ action: "cspweather", text: sky.value, a: 30 })),
+      h("label", { htmlFor: "rain" }, T("Rain")), rain, send(T("Change"), () => ({ action: "rain", a: rain.value / 100, b: rain.value / 100, c: rain.value / 150 })),
+      h("label", { htmlFor: "chat" }, "Chat"), chat, button(T("Send"), async b => { if (await act(b, () => api("action", { action: "chat", text: chat.value }))) chat.value = ""; })),
+    h("p", { class: "hint" }, T("Safety car: no car appears on track. The bots drop to that speed and stop overtaking, in any session, until you call it in.")),
+    h("p", { class: "hint" }, T("This changes at once and is lost when the server restarts. To keep it, use Settings.")));
+
+  page.replaceChildren(h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, session, h("div", { class: "fps" }, h("label", { htmlFor: "fps" }, T("Map")), speed)), h("div", { class: "canvas" }, canvas, empty)), h("section", { class: "board" }, side, list)), controls);
+
+  function carBox(c, bot) {
+    const key = `${c.id}|${c.bot}`;
+    const facts = side.querySelector(".facts");
+    const rows = c.bot && bot
+      ? [[T("Speed"), `${c.speed} km/h`], [T("Last"), lap(c.last)], [T("Best"), lap(c.best)], [T("Fuel"), `${bot.fuel} l`], [T("Tyres"), `${bot.compound || ""} ${bot.tyres}%`], [T("Damage"), `${bot.damage}%`]]
+      : [[T("Speed"), `${c.speed} km/h`], [T("Last"), lap(c.last)], [T("Best"), lap(c.best)], ["Ping", c.ping != null ? `${c.ping} ms` : "–"]];
+    const fill = () => rows.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)));
+    if (shownCar === key && facts) return facts.replaceChildren(...fill());
+    shownCar = key;
+    const level = bot && h("input", { type: "number", id: "b-l", min: 50, max: 110, step: 1, value: Math.round(bot.strength) });
+    const aggr = bot && h("input", { type: "number", id: "b-a", min: 0, max: 100, step: 5, value: bot.aggression });
+    const kind = bot && h("select", { id: "b-p" }, (live.bots?.ai?.personalities || []).map(p => h("option", { value: p, selected: p === bot.personality }, p)));
+    side.replaceChildren(h("div", { class: "panel" }, h("div", { class: "row spread" }, h("h2", {}, c.name), button(T("Close"), () => pick(null), "quiet")), h("p", { class: "muted" }, carName(c.model)),
+      h("dl", { class: "facts" }, fill()),
+      bot ? [h("div", { class: "quick two" }, h("label", { htmlFor: "b-l" }, T("Strength (%)")), level, h("label", { htmlFor: "b-a" }, T("Aggression (%)")), aggr, h("label", { htmlFor: "b-p" }, T("Personality")), kind),
+        h("div", { class: "row" }, button(T("Apply"), b => act(b, () => api("bot", { id: c.id, strength: level.value, aggression: aggr.value, personality: kind.value })), "main"),
+          button(T("Call to the pits"), b => act(b, () => api("bot", { id: c.id, pit: true }))))]
+        : h("div", { class: "row" }, button(T("Kick"), async b => { if (await ask(T("Kick {0}?", c.name), T("They can join again afterwards."), T("Kick"), true)) act(b, () => api("action", { action: "kick", id: c.id })); }, "danger"))));
+  }
+
+  tick();
+  return {
+    leave: () => { left = true; clearTimeout(ticker); map.destroy(); },
+    async live(d) {
+      const s = d.state, cars = s?.cars || [];
+      controls.toggleAttribute("inert", !s);
+      if (!s) {
+        mapFor = null; map.setTrack(null); list.replaceChildren(); side.replaceChildren(); shownCar = null; weatherReady = false;
+        session.replaceChildren(h("strong", {}, comboTitle(d.current)));
+        empty.textContent = d.docker.running ? T("The map appears once the server has started.") : T("Start the server to see the track live.");
+        return;
+      }
+      if (mapFor !== s.track && Date.now() > trying) {
+        trying = Date.now() + 4000;
+        const t = await api("map").catch(() => null);
+        if (t?.available) { mapFor = s.track; map.setTrack(t); empty.textContent = ""; } else {
+          map.setTrack(null);
+          empty.textContent = game?.tracks.find(x => x.key === d.current.track)?.ai === false ? T("This track has no AI line, so there is no map.") : T("Preparing the map…");
+        }
+      }
+      if (!weatherReady) {
+        weatherReady = true;
+        api("weather").then(types => sky.replaceChildren(...types.map(t => h("option", { value: t, selected: t === s.weather.type }, SKY[t] || t)))).catch(() => { weatherReady = false; });
+        time.value = s.weather.time; rain.value = Math.round(s.weather.rain * 100);
+      }
+      if (!map.cars.size) map.setCars(cars);
+      const race = s.session.type === "Race", w = s.weather;
+      scOut = d.safetyCar;
+      scButton.textContent = scOut ? T("Call in") : T("Send out");
+      scSpeed.disabled = !!scOut;
+      if (scOut) scSpeed.value = scOut;
+      session.replaceChildren(h("strong", {}, SESSION[s.session.type] || s.session.name), scOut ? h("span", { class: "sc" }, `Safety car · ${scOut} km/h`) : "",
+        h("span", { class: "num" }, race && s.session.laps ? T("Lap {0} of {1}", Math.min(s.session.leaderLap + 1, s.session.laps), s.session.laps) : clock(Math.max(0, s.session.timeLeft ?? 0))),
+        h("span", {}, `${w.time} · ${SKY[w.type] || w.type} · ` + T("air {0}° · track {1}° · grip {2}%", Math.round(w.ambient), Math.round(w.road), (w.grip * 100).toFixed(0))));
+      const best = Math.min(...cars.map(c => c.best ?? Infinity));
+      list.replaceChildren(...(cars.length ? cars.map(c => h("li", { class: (c.bot ? "" : "person ") + (c.id === picked ? "on" : "") },
+        h("button", { type: "button", onclick: () => pick(c.id), "aria-pressed": String(c.id === picked) }, h("b", {}, c.pos), h("span", { class: "who" }, c.name, h("small", {}, c.inPit ? T("In the pits") : carName(c.model))),
+          h("span", { class: "num" + (!race && c.best && c.best === best ? " best" : "") }, race ? plural(c.laps, T("lap"), T("laps")) : lap(c.best))))) : [h("li", { class: "none" }, T("No cars on track yet."))]));
+      const sel = cars.find(c => c.id === picked);
+      if (sel) carBox(sel, d.bots?.bots?.[sel.id]); else { side.replaceChildren(); shownCar = null; }
+    },
+  };
+}
+
+// ---------------------------------------------------------------- race: track and class
+
+function filterBox(label, id, onfilter) {
+  return h("input", { type: "search", id, "aria-label": label, placeholder: label, oninput: e => onfilter(e.target.value.trim().toLowerCase()) });
+}
+const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+async function racePage(page) {
+  await loadGame();
+  let track = game.current.track, cls = game.current.class, qt = "", qc = "";
+  const tl = h("div", { class: "options", role: "radiogroup", "aria-label": T("Track") }), cl = h("div", { class: "options", role: "radiogroup", "aria-label": T("Class") });
+  const sum = h("div", { class: "savebar always" }), ready = h("div", { class: "chips" });
+  const find = () => [game.tracks.find(t => t.key === track), game.classes.find(c => c.key === cls)];
+  const problem = () => {
+    const [t, c] = find();
+    if (!t || !c) return T("Pick a track and a class.");
+    if (!t.installed) return T("The files of this track are missing on the server.");
+    if (c.missing.length) return T("Cars of this class are missing on the server: {0}", c.missing.join(", "));
+    if (c.bots && !t.ai) return T("This track has no AI line. Pick a class without bots.");
+    return "";
+  };
+  const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { choose(item.key); summary(); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
+  const drawT = () => tl.replaceChildren(...game.tracks.filter(t => fold(t.title + " " + t.country + " " + t.key).includes(fold(qt))).map(t =>
+    option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
+  const drawC = () => cl.replaceChildren(...game.classes.filter(c => fold(c.title + " " + c.description + " " + c.key).includes(fold(qc))).map(c =>
+    option("class", c, c.key === cls, `${plural(c.people, T("slot"), T("slots"))}, ${plural(c.bots, "bot", "bots")}${c.description ? " · " + c.description : ""}`, k => (cls = k))));
+  const drawR = () => ready.replaceChildren(...(game.races.length ? game.races.map(r => {
+    const [t, c] = r.split("+");
+    return button(`${titleOf(game.tracks, t)} · ${titleOf(game.classes, c)}`, () => { track = t; cls = c; drawT(); drawC(); summary(); sum.scrollIntoView({ block: "end" }); }, "chip");
+  }) : [h("p", { class: "muted" }, T("None saved yet. Pick a track and a class and press Save race."))]));
+  function summary() {
+    const p = problem(), saved = game.races.includes(`${track}+${cls}`), [t, c] = find();
+    const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
+    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes)),
+      h("div", { class: "row" }, button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
+        button(T("Change now"), async b => {
+          const n = (live?.state?.cars || []).filter(x => !x.bot).length;
+          if (n && !await ask(T("Change the race now?"), plural(n, T("person has to join the server again."), T("people have to join the server again.")), T("Change now"), true)) return;
+          await act(b, () => api("change", { track, class: cls })); poll();
+        }, "main", { disabled: !!p })));
+  }
+  drawT(); drawC(); drawR(); summary();
+  page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), ready),
+    h("div", { class: "pair" }, h("section", {}, h("h2", {}, T("Track")), filterBox(T("Search tracks"), "ft", q => { qt = q; drawT(); }), tl),
+      h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), sum);
+  for (const box of [tl, cl]) { const on = box.querySelector("input:checked"); if (on) box.scrollTop = on.closest("label").offsetTop - box.offsetTop - 60; }
+}
+
+// ---------------------------------------------------------------- forms for settings and bots
+
+/** One setting. get() gives the value to save; undefined means unchanged. */
+function field(f, value, opts, changed) {
+  const id = "f-" + (f.section || "") + f.key;
+  let input, first = value, cleared = false;
+  if (f.type === "bool") input = h("input", { type: "checkbox", class: "switch", id, checked: value === true });
+  else if (f.type === "pick") {
+    const known = value != null && f.options.some(o => o[0] === String(value));
+    input = h("select", { id }, !known && h("option", { value: "" }, value ? T("Other: {0}", value) : opts.empty || T("Not set")), f.options.map(([v, l]) => h("option", { value: v }, l)));
+    input.value = known ? String(value) : "";
+  } else if (f.type === "secret") input = h("input", { type: "password", id, autocomplete: "new-password", placeholder: value ? T("Set. Type to change it") : opts.empty || T("No password") });
+  else if (f.type === "long" || f.type === "names") {
+    value = first = f.type === "names" ? value.join("\n") : value;
+    input = h("textarea", { id, rows: 5, value: value ?? "", maxLength: f.max, spellcheck: false });
+  } else if (f.type === "clock") input = h("input", { type: "time", id, value: value ?? "" });
+  else if (f.type === "text") input = h("input", { type: "text", id, value: value ?? "", placeholder: opts.empty || "", maxLength: 200 });
+  else input = h("input", { type: "number", id, min: f.min, max: f.max, step: f.type === "int" ? 1 : "any", value: value ?? "", placeholder: opts.empty || T("Not set"), inputMode: "decimal" });
+  const read = () => f.type === "bool" ? input.checked : input.value;
+  if (f.type === "secret") first = "";
+  const initial = f.type === "bool" ? value === true : String(f.type === "secret" ? "" : first ?? "");
+  const mayBeEmpty = ["text", "long", "names"].includes(f.type) ? !f.required : f.type === "pick" && f.options.some(o => o[0] === "");
+  const isChanged = () => cleared ? opts.canClear : (f.type === "bool" ? read() !== initial : read() !== initial && (read() !== "" || mayBeEmpty));
+  const reset = opts.canClear && value != null && button(T("Use the base value"), () => { cleared = !cleared; input.disabled = cleared; reset.textContent = cleared ? T("Keep this one") : T("Use the base value"); update(); }, "quiet");
+  const row = h("div", { class: "field" + (f.type === "bool" ? " bool" : input.localName === "textarea" ? " long" : "") }, h("div", { class: "about" }, h("label", { htmlFor: id }, f.label), opts.tag && h("span", { class: "tag" }, opts.tag), f.help && h("small", {}, f.help), opts.note), h("div", { class: "input" }, input, f.unit && h("span", { class: "unit" }, f.unit), opts.extra, reset));
+  function update() { row.classList.toggle("changed", isChanged()); changed(); }
+  input.addEventListener("input", update);
+  return { row, get: () => !isChanged() ? undefined : cleared ? null : f.type === "int" || f.type === "float" ? input.value : read(), valid: () => cleared || input.checkValidity(), check: () => input.reportValidity() };
+}
+
+function saveBar(fields, save, discard, reveal) {
+  const bar = h("div", { class: "savebar" });
+  const count = () => fields().filter(x => x.get() !== undefined).length;
+  dirty = () => count() > 0;
+  const go = async (b, restart) => {
+    const wrong = fields().find(x => x.get() !== undefined && !x.valid());
+    if (wrong) { reveal(wrong.row); return wrong.check(); }
+    if (!await act(b, save)) return;
+    dirty = () => false;
+    if (restart) await power(null, "restart");
+    poll(); await discard();
+  };
+  const draw = () => {
+    const n = count();
+    bar.classList.toggle("open", n > 0);
+    bar.replaceChildren(h("strong", {}, plural(n, T("unsaved change"), T("unsaved changes"))), h("div", { class: "row" },
+      button(T("Discard"), () => { dirty = () => false; discard(); }), live?.docker.running && button(T("Save and restart"), b => go(b, true)), button(T("Save"), b => go(b), "main")));
+  };
+  return { bar, draw };
+}
+
+/** Categories on the side, one at a time: the basics first, the rest under "Advanced". Searching looks in all of them. */
+function categories(name) {
+  const remember = "pitwall-advanced-" + name;
+  const list = h("div", { class: "cats", role: "group", "aria-label": T("Categories") }), panels = h("div");
+  const search = h("input", { type: "search", placeholder: T("Search settings"), "aria-label": T("Search settings"), oninput: () => draw() });
+  const none = h("p", { class: "muted", hidden: true }, T("Nothing with that name."));
+  const root = h("div", { class: "split" }, h("div", { class: "side" }, search, list), h("div", {}, panels, none));
+  let groups = [], at = null, open = false;
+  try { open = localStorage.getItem(remember) === "1"; } catch { /* private window */ }
+  const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const pick = id => { at = id; search.value = ""; draw(); };
+
+  /** Each group has items { x: { f: field }, adv }, and may bring its own nodes: extra (basic) and extraMore (advanced). */
+  function fill(next) {
+    groups = next.filter(g => g.items.length).map(g => {
+      const rows = adv => g.items.filter(i => !!i.adv === adv).map(i => i.x.f.row);
+      const deep = rows(true), count = deep.length + (g.extraMore?.length || 0);
+      const more = count > 0 && h("details", { class: "more" }, h("summary", { onclick: e => {
+        e.preventDefault();
+        open = !open;
+        try { localStorage.setItem(remember, open ? "1" : "0"); } catch { /* private window */ }
+        draw();
+      } }, T("Advanced ({0})", count)), deep, g.extraMore);
+      const mark = h("span", { class: "mark" });
+      return { id: g.id, title: g.title, more, mark, tab: h("button", { type: "button", class: "cat", onclick: () => pick(g.id) }, h("span", {}, g.title), mark),
+        panel: h("section", { class: "panel" }, h("h2", {}, g.title), rows(false), g.extra, more) };
+    });
+    if (!groups.some(g => g.id === at)) at = groups[0].id;
+    list.replaceChildren(...groups.map(g => g.tab));
+    panels.replaceChildren(...groups.map(g => g.panel));
+    draw(); marks();
+  }
+  function draw() {
+    const q = plain(search.value.trim());
+    for (const g of groups) {
+      const rows = [...g.panel.querySelectorAll(".field")];
+      for (const row of rows) row.hidden = !!q && !plain(g.title + " " + row.querySelector(".about").textContent).includes(q);
+      for (const d of g.panel.querySelectorAll("details")) {
+        const hit = [...d.querySelectorAll(".field")].some(r => !r.hidden);
+        d.hidden = !hit;
+        if (q) d.open = hit; else if (d === g.more) d.open = open;
+      }
+      g.panel.hidden = q ? rows.every(r => r.hidden) : g.id !== at;
+      if (!q && g.id === at) g.tab.setAttribute("aria-current", "true"); else g.tab.removeAttribute("aria-current");
+    }
+    none.hidden = groups.some(g => !g.panel.hidden);
+  }
+  /** How many unsaved changes each category has. */
+  function marks() {
+    for (const g of groups) {
+      const n = g.panel.querySelectorAll(".field.changed").length;
+      g.mark.textContent = n || "";
+      g.mark.title = n ? plural(n, T("unsaved change"), T("unsaved changes")) : "";
+    }
+  }
+  /** Bring a field into view, wherever it is. */
+  function reveal(row) {
+    const g = groups.find(g => g.panel.contains(row));
+    if (g.more?.contains(row)) open = true;
+    pick(g.id);
+    const inner = row.closest("details");
+    if (inner) inner.open = true;
+  }
+  return { root, fill, marks, reveal };
+}
+
+async function settingsPage(page) {
+  let scope = "base", key = "";
+  const body = h("div"), view = categories("settings");
+  const select = h("select", { "aria-label": T("Which one"), onchange: e => { key = e.target.value; load(); } });
+  const tabs = h("div", { class: "segments", role: "group", "aria-label": T("Where to save") });
+  async function to(s, k) {
+    if (dirty() && !await ask(T("Switch without saving?"), T("You have unsaved changes."), T("Switch without saving"), true)) return drawTabs();
+    dirty = () => false; scope = s;
+    key = s === "base" ? "" : k || (s === "track" ? game.current.track : game.current.class);
+    drawTabs(); await load();
+  }
+  function drawTabs() {
+    tabs.replaceChildren(...[["base", T("For everything")], ["track", T("One track only")], ["class", T("One class only")]].map(([s, l]) => button(l, () => to(s), "", { "aria-pressed": String(s === scope) })));
+    const list = scope === "track" ? game.tracks : scope === "class" ? game.classes : [];
+    select.hidden = scope === "base";
+    select.replaceChildren(...list.map(x => h("option", { value: x.key, selected: x.key === key }, x.title)));
+  }
+  const nice = (f, v) => f.type === "pick" ? f.options.find(o => o[0] === String(v))?.[1] || v : f.type === "secret" ? T("set") : `${v}${f.unit ? " " + f.unit : ""}`;
+  async function load() {
+    dirty = () => false;
+    let d;
+    try { d = await api(`settings?scope=${scope}&key=${encodeURIComponent(key)}`); } catch (e) { return body.replaceChildren(h("p", { class: "error" }, e.message)); }
+    const all = [];
+    const bar = saveBar(() => all.map(x => x.f), () => api("settings", { scope, key, values: Object.fromEntries(all.map(x => [x.id, x.f.get()]).filter(x => x[1] !== undefined)) }), load, view.reveal);
+    const changed = () => { bar.draw(); view.marks(); };
+    const here = { base: "", track: d.current.track, class: d.current.class };
+    const groups = schema.server.map(g => ({ ...g, items: g.fields.map(f => {
+      const id = `${f.section}.${f.key}`, v = d.values[id];
+      if ((f.type === "secret" || f.file) && scope !== "base") return null; // one value for everything
+      // a higher layer wins: say so where the value is edited, with the way to it
+      const rank = { base: 0, track: 1, class: 2 }, inUse = scope === "base" || here[scope] === key;
+      const beaten = inUse && v.origin && rank[v.origin] > rank[scope];
+      const note = beaten && f.type !== "secret" ? h("small", { class: "warn" }, T(v.origin === "track" ? "Right now it is {0}, because of the track {1}." : "Right now it is {0}, because of the class {1}.", nice(f, v.active), titleOf(v.origin === "track" ? game.tracks : game.classes, here[v.origin])) + " ",
+        h("button", { type: "button", class: "link", onclick: () => to(v.origin, here[v.origin]) }, T("Change it there"))) : null;
+      const extra = id === "SERVER.PASSWORD" && v.own && button(T("Show"), async b => { const r = await act(b, () => api("reveal", {})); if (r) { b.replaceWith(h("code", {}, r.password)); } }, "quiet");
+      const x = { id, f: field(f, v.own, { canClear: scope !== "base", empty: scope !== "base" && v.below != null ? `Base: ${f.type === "int" ? v.below : nice(f, v.below)}` : f.default ? T("Default: {0}", nice(f, f.default)) : "", note, extra }, changed) };
+      all.push(x);
+      return { x, adv: f.adv };
+    }).filter(Boolean) }));
+    view.fill(groups);
+    body.replaceChildren(view.root, bar.bar);
+    bar.draw();
+  }
+  page.replaceChildren(h("h1", {}, T("Settings")), h("p", { class: "lead" }, T("What you set for a track wins over the base, and what you set for a class wins over everything.")), h("div", { class: "row scope" }, tabs, select), body);
+  drawTabs(); await load();
+}
+
+async function botsPage(page) {
+  const body = h("div"), view = categories("bots");
+  async function load() {
+    dirty = () => false;
+    const d = await api("bots"), all = [], shares = [], traits = [];
+    const changed = () => { bar.draw(); view.marks(); };
+    const bar = saveBar(() => [...all, ...shares, ...traits].map(x => x.f), () => {
+      const pickup = l => Object.fromEntries(l.map(x => [x.id, x.f.get()]).filter(x => x[1] !== undefined));
+      const s = pickup(shares);
+      const t = Object.fromEntries(d.personalities.map(p => [p.name, pickup(traits.filter(x => x.name === p.name))]).filter(x => Object.keys(x[1]).length));
+      return api("bots", { values: pickup(all), ...(Object.keys(s).length ? { shares: s } : {}), ...(Object.keys(t).length ? { traits: t } : {}) });
+    }, load, view.reveal);
+    const slots = game.classes.find(c => c.key === game.current.class)?.bots;
+    const groups = schema.bots.map(g => ({ ...g, items: g.fields.map(f => {
+      const note = f.key === "MaxBots" && slots != null ? h("small", {}, T("The current class has {0} for bots.", plural(slots, T("slot"), T("slots")))) : null;
+      const x = { id: f.key, f: field(f, d.values[f.key], { note, empty: T("Default"), tag: f.live && T("instant") }, changed) };
+      all.push(x);
+      return { x, adv: f.adv };
+    }) }));
+    const total = d.personalities.reduce((a, p) => a + p.share, 0) || 1;
+    const about = { Balanced: T("The normal driver"), DiveBomber: T("Brakes late and dives down the inside"), Chill: T("Smooth and patient"), FuelSaver: T("Saves fuel") };
+    const styles = groups.find(g => g.id === "styles");
+    styles.extra = h("div", {}, h("p", { class: "hint gap" }, T("The higher the number, the more bots get this personality.")), d.personalities.map(p => {
+      const x = { id: p.name, f: field({ key: "P" + p.name, label: p.name, type: "float", min: 0, max: 100, help: T("{0}. Now: {1}% of the bots", about[p.name] || T("A personality of yours"), Math.round(p.share / total * 100)) }, p.share, {}, changed) };
+      shares.push(x);
+      return x.f.row;
+    }));
+    styles.extraMore = d.personalities.map(p => h("details", { class: "style" }, h("summary", {}, T("Tune {0}", p.name)), schema.traits.map(f => {
+      const x = { id: f.key, name: p.name, f: field({ ...f, section: p.name }, p.traits[f.key], { empty: T("Default") }, changed) };
+      traits.push(x);
+      return x.f.row;
+    })));
+    view.fill(groups);
+    body.replaceChildren(...[d.overrides.length > 0 && h("p", { class: "notice" }, T("Careful: these files have bot settings of their own, which win over the ones here: {0}", d.overrides.join(", "))), view.root, bar.bar].filter(Boolean));
+    bar.draw();
+  }
+  page.replaceChildren(h("h1", {}, "Bots"), h("p", { class: "lead" }, T("Anything marked “instant” changes while the server runs. The rest waits for the next start.")), body);
+  await load();
+}
+
+// ---------------------------------------------------------------- classes
+
+async function classesPage(page) {
+  await loadGame();
+  const cars = await api("cars"), byKey = new Map(cars.map(c => [c.key, c]));
+  const list = h("div", { class: "cards" });
+  const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title), c.description && h("p", { class: "muted" }, c.description),
+    h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${T("{0} for people", plural(c.people, T("slot"), T("slots")))} · ${plural(c.bots, "bot", "bots")}`),
+    c.missing.length > 0 && h("p", { class: "error" }, T("Missing on the server: {0}", c.missing.join(", "))),
+    h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Duplicate"), () => edit({ ...c, key: "", title: T("{0} (copy)", c.title) }, true)),
+      c.key !== game.current.class && button(T("Delete"), async b => { if (await ask(T("Delete {0}?", c.title), T("You can undo it in the history, under Advanced."), T("Delete"), true) && await act(b, () => api("class-delete", { key: c.key }))) { await loadGame(); draw(); } }, "danger quiet")))));
+  function edit(c, create) {
+    const chosen = new Set(c.models.filter(m => byKey.has(m)));
+    let q = "", touched = false;
+    const title = h("input", { type: "text", id: "c-t", value: c.title, maxLength: 60 }), desc = h("input", { type: "text", id: "c-d", value: c.description, maxLength: 120 });
+    const people = h("input", { type: "number", id: "c-p", min: 1, max: 60, value: c.people }), bots = h("input", { type: "number", id: "c-b", min: 0, max: 60, value: c.bots });
+    const count = h("h2"), box = h("div", { class: "options cars" });
+    const head = () => (count.textContent = plural(chosen.size, T("car chosen"), T("cars chosen")));
+    const drawCars = () => box.replaceChildren(...cars.filter(x => fold(`${x.brand} ${x.name} ${x.key}`).includes(fold(q))).sort((a, b) => chosen.has(b.key) - chosen.has(a.key)).map(x => h("label", { class: "option" },
+      h("input", { type: "checkbox", checked: chosen.has(x.key), onchange: e => { e.target.checked ? chosen.add(x.key) : chosen.delete(x.key); touched = true; head(); } }), h("span", {}, h("strong", {}, x.name), h("small", {}, [x.brand, x.power].filter(Boolean).join(" · ") || x.key)))));
+    head(); drawCars();
+    for (const i of [title, desc, people, bots]) i.addEventListener("input", () => (touched = true));
+    dirty = () => touched;
+    const back = async force => { if (!force && touched && !await ask(T("Leave without saving?"), "", T("Leave without saving"), true)) return; dirty = () => false; page.replaceChildren(...home); draw(); };
+    const slug = () => fold(title.value).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+    page.replaceChildren(h("h1", {}, create ? T("New class") : T("Edit {0}", c.title)),
+      h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-p" }, T("Slots for people")), people, h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots),
+        h("p", { class: "hint" }, T("From 1 slot for people and 0 for bots, up to 60 in total. Right now the server stops at {0} in total: you change that in Settings, under Server.", game.slots)),
+        h("p", { class: "hint" }, T("Slots are shared out among the cars in order. For the damage, aids and fuel of this class, go to Settings."))),
+      h("section", {}, count, filterBox(T("Search cars"), "cq", v => { q = v; drawCars(); }), box),
+      h("div", { class: "savebar always" }, h("span", {}, T("Your friends need to have these cars installed.")), h("div", { class: "row" }, button(T("Cancel"), () => back()), button(T("Save"), async b => {
+        const key = create ? slug() : c.key;
+        if (await act(b, () => api("class", { key, title: title.value, description: desc.value, models: [...chosen], people: people.value, bots: bots.value, create: !!create }))) { await loadGame(); poll(); back(true); }
+      }, "main"))));
+    scrollTo(0, 0);
+  }
+  const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: 4, bots: 16 }, true), "main")), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
+  draw(); page.replaceChildren(...home);
+}
+
+// ---------------------------------------------------------------- tracks
+
+async function tracksPage(page) {
+  await loadGame();
+  const fresh = game.newTracks.filter(t => !t.taken);
+  const state = { ok: T("Ready for bots"), old: T("The AI line is in an old format: only without bots"), missing: T("No AI line: only without bots") };
+  page.replaceChildren(h("h1", {}, T("Tracks")),
+    h("section", {}, h("h2", {}, fresh.length ? T("Found on the server, not added yet") : T("Add tracks")),
+      fresh.length ? h("div", { class: "cards" }, fresh.map(t => {
+        const name = h("input", { type: "text", value: t.title, maxLength: 80, "aria-label": T("Track name") });
+        return h("article", { class: "panel" }, name, h("p", { class: "muted" }, `${t.folder}${t.config ? " / " + t.config : ""}${t.boxes ? " · " + T("{0} pit boxes", t.boxes) : ""}`), h("p", { class: t.ai === "ok" ? "" : "warn" }, state[t.ai]),
+          button(T("Add"), async b => { if (await act(b, () => api("track", { folder: t.folder, config: t.config, title: name.value }))) tracksPage(page); }, "main"));
+      })) : h("p", {}, T("Copy the folder of the track to") + " ", h("code", {}, "data/content/tracks"), " " + T("on the server and come back here. It shows up by itself."))),
+    h("section", {}, h("h2", {}, T("On the server ({0})", game.tracks.length)), h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Country"), T("Pit boxes"), "Bots"].map(x => h("th", { scope: "col" }, x)))),
+      h("tbody", {}, game.tracks.map(t => h("tr", {}, h("td", {}, h("strong", {}, t.title), h("small", {}, t.key)), h("td", {}, t.country || "–"), h("td", { class: "num" }, t.boxes ?? "–"), h("td", {}, !t.installed ? h("span", { class: "error" }, T("Files missing")) : t.ai ? T("Yes") : T("No")))))))));
+}
+
+// ---------------------------------------------------------------- advanced
+
+async function advancedPage(page) {
+  const [history, files] = await Promise.all([api("history"), api("files")]);
+  const when = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+  const past = h("ul", { class: "history" }, history.length ? history.map(x => h("li", {}, h("span", {}, h("strong", {}, said(x.label)), h("small", {}, `${when.format(x.at * 1000)} · ${x.files.join(", ")}`)),
+    button(T("Undo"), async b => { if (await ask(T("Undo this change?"), T("The files go back to how they were before “{0}”. Anything you changed in them since is lost too.", said(x.label)), T("Undo")) && await act(b, () => api("undo", { id: x.id }))) { await loadGame(); poll(); advancedPage(page); } }))) : h("li", {}, T("Nothing changed yet.")));
+
+  const out = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Server reply") }), cmd = h("input", { type: "text", id: "cmd", placeholder: T("For example: bots"), autocapitalize: "off", autocomplete: "off", spellcheck: false });
+  const run = async e => { e.preventDefault(); const r = await act(e.submitter, () => api("action", { action: "command", text: cmd.value })); if (r) { out.textContent += `> ${cmd.value}\n${said(r.output)}\n\n`; out.scrollTop = out.scrollHeight; cmd.select(); } };
+
+  const log = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Log") });
+  const readLog = (b, source) => act(b, async () => { const r = await api("log?source=" + source); log.textContent = r.text || T("Empty."); log.scrollTop = log.scrollHeight; });
+
+  const editor = h("textarea", { class: "editor", spellcheck: false, "aria-label": T("File content"), hidden: true }), save = h("div", { class: "row end", hidden: true });
+  let open = null;
+  const pick = h("select", { id: "file", onchange: () => openFile(pick.value) }, h("option", { value: "" }, T("Pick a file")), files.map(f => h("option", { value: f }, f)));
+  async function openFile(path) {
+    if (dirty() && !await ask(T("Open another one without saving?"), "", T("Open without saving"), true)) { pick.value = open.path; return; }
+    open = path ? await act(null, () => api("file?path=" + encodeURIComponent(path))) : null;
+    editor.hidden = save.hidden = !open; editor.value = open?.text || "";
+    const base = editor.value; dirty = () => !!open && editor.value !== base;
+  }
+  save.append(button(T("Save file"), async b => { if (await act(b, () => api("file", { path: open.path, text: editor.value, stamp: open.stamp }))) { dirty = () => false; await openFile(open.path); poll(); } }, "main"));
+
+  const old = h("input", { type: "password", id: "p-o", autocomplete: "current-password" }), neu = h("input", { type: "password", id: "p-n", autocomplete: "new-password" });
+  page.replaceChildren(h("h1", {}, T("Advanced")),
+    h("section", { class: "panel" }, h("h2", {}, T("History")), h("p", { class: "hint" }, T("A copy is kept before every change.")), past),
+    h("section", { class: "panel" }, h("h2", {}, T("Commands")), h("form", { class: "row", onsubmit: run }, h("label", { htmlFor: "cmd", class: "hide" }, T("Command")), cmd, h("button", { class: "btn main", type: "submit" }, T("Run"))), out),
+    h("section", { class: "panel" }, h("h2", {}, T("Logs")), h("div", { class: "row" }, button(T("Show game log"), b => readLog(b, "game")), button(T("Show Docker log"), b => readLog(b, "docker"))), log),
+    h("section", { class: "panel" }, h("h2", {}, T("Files")), h("p", { class: "hint" }, T("Values are not checked here. A mistake can keep the server from starting, but you can undo it in the history.")), h("label", { htmlFor: "file", class: "hide" }, T("File")), pick, editor, save),
+    h("section", { class: "panel" }, h("h2", {}, T("Password for this page")), h("div", { class: "quick two" }, h("label", { htmlFor: "p-o" }, T("Current")), old, h("label", { htmlFor: "p-n" }, T("New")), neu),
+      h("div", { class: "row" }, button(T("Change password"), async b => { if (await act(b, () => api("account", { old: old.value, new: neu.value }))) old.value = neu.value = ""; }), button(T("Sign out"), async b => { if (await act(b, () => api("logout", {}))) { shown = ""; start(); } }))));
+}
+
+addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
+start();

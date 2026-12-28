@@ -1,0 +1,12 @@
+FROM python:3.13-alpine
+LABEL org.opencontainers.image.source="https://github.com/OleksandrS23/ac-pitwall" \
+      org.opencontainers.image.description="Web page to run a private Assetto Corsa server with race bots" \
+      org.opencontainers.image.licenses="MIT"
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY LICENSE ./
+COPY pitwall ./pitwall
+COPY web ./web
+EXPOSE 8095
+# the page; the guard runs from the same image with: python -m pitwall.guard
+CMD ["python", "-m", "pitwall.app"]

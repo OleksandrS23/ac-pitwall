@@ -1,0 +1,403 @@
+"""Tracks, classes, settings and bots, as the page needs them. Works on the files, with or without a running server."""
+import re
+import struct
+from collections import Counter
+
+from . import schema
+from .files import BadRequest, ini_read, ini_set, yaml_list, yaml_list_add, yaml_list_set, yaml_list_remove, yaml_read, yaml_set
+
+BOT_FILE = "cfg/plugin_bot_driver_cfg.yml"
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+
+
+def split(preset):
+    track, _, cls = (preset or "").partition("+")
+    return track, cls
+
+
+def _json_field(raw, key):
+    """The game's ui files are often not valid JSON (raw line breaks), so only the fields needed are looked up."""
+    m = re.search(rf'"{key}"\s*:\s*(?:"((?:[^"\\]|\\.)*)"|([\d.]+))', raw, re.I)
+    return (m[1] if m[1] is not None else m[2]).strip() if m else ""
+
+
+class Game:
+    def __init__(self, store):
+        self.store = store
+        self.root = store.root
+        self._ui_cache = {}
+
+    def _ui(self, path):
+        try:
+            stamp = path.stat().st_mtime_ns
+            if self._ui_cache.get(path, (None,))[0] != stamp:
+                self._ui_cache[path] = (stamp, path.read_bytes().decode("utf-8-sig", "replace"))
+            return self._ui_cache[path][1]
+        except OSError:
+            return ""
+
+    def _folders(self, kind):
+        base = self.root / "presets" / kind
+        return sorted(p.name for p in base.iterdir() if (p / ("server_cfg.ini" if kind == "tracks" else "entry_list.ini")).is_file()) if base.is_dir() else []
+
+    # ------------------------------------------------------------ what runs
+
+    def current(self):
+        """(track, class) that runs, or starts next time."""
+        track, cls = split(self.store.read("current-preset").strip())
+        return track, cls or self.default_class()
+
+    def default_class(self):
+        return str(yaml_read(self.store.read("rotation.yml")).get("Class") or "")
+
+    def _ai_state(self, track, config):
+        p = self.root / "content/tracks" / track / config / "ai/fast_lane.ai"
+        try:
+            with open(p, "rb") as f:
+                return "ok" if struct.unpack("<i", f.read(4))[0] == 7 else "old"
+        except (OSError, struct.error):
+            return "missing"
+
+    def tracks(self):
+        out = []
+        for key in self._folders("tracks"):
+            cfg = ini_read(self.store.read(f"presets/tracks/{key}/server_cfg.ini"))
+            srv = cfg.get("SERVER", {})
+            folder, config = srv.get("TRACK", ""), srv.get("CONFIG_TRACK", "")
+            ui = self._ui(self.root / "content/tracks" / folder / "ui" / config / "ui_track.json")
+            boxes = re.match(r"\d+", _json_field(ui, "pitboxes"))
+            out.append({
+                "key": key, "title": cfg.get("PRESET", {}).get("TRACK_TITLE") or key, "folder": folder, "config": config,
+                "country": _json_field(ui, "country"), "boxes": int(boxes[0]) if boxes else None,
+                "ai": self._ai_state(folder, config) == "ok", "installed": (self.root / "content/tracks" / folder).is_dir(),
+            })
+        return sorted(out, key=lambda t: t["title"].lower())
+
+    def classes(self):
+        out = []
+        for key in self._folders("classes"):
+            cfg = ini_read(self.store.read(f"presets/classes/{key}/server_cfg.ini"))
+            cars = [s for n, s in ini_read(self.store.read(f"presets/classes/{key}/entry_list.ini")).items() if n.upper().startswith("CAR_")]
+            bots = [c for c in cars if c.get("AI", "").lower() in ("fixed", "auto")]
+            models = list(dict.fromkeys(c.get("MODEL", "") for c in cars if c.get("MODEL")))
+            out.append({
+                "key": key, "title": cfg.get("PRESET", {}).get("CLASS_TITLE") or key.upper(),
+                "description": cfg.get("PRESET", {}).get("DESCRIPTION", ""), "people": len(cars) - len(bots), "bots": len(bots),
+                "models": models, "missing": [m for m in models if not (self.root / "content/cars" / m / "data.acd").is_file()],
+            })
+        return sorted(out, key=lambda c: c["title"].lower())
+
+    def total_slots(self):
+        """MAX_CLIENTS of the base: people and bots together, whatever the class has."""
+        v = ini_read(self.store.read("cfg/server_cfg.ini")).get("SERVER", {}).get("MAX_CLIENTS", "")
+        return int(v) if v.isdigit() and int(v) else 60
+
+    def cars(self):
+        base = self.root / "content/cars"
+        out = []
+        for p in sorted(base.iterdir()) if base.is_dir() else []:
+            if (p / "data.acd").is_file():
+                ui = self._ui(p / "ui/ui_car.json")
+                out.append({"key": p.name, "name": _json_field(ui, "name") or p.name, "brand": _json_field(ui, "brand"),
+                            "power": _json_field(ui, "bhp"), "kind": _json_field(ui, "class")})
+        return sorted(out, key=lambda c: (c["brand"].lower(), c["name"].lower()))
+
+    def ready_races(self):
+        """Track and class pairs saved in the rotation."""
+        return [e for e in yaml_list(self.store.read("rotation.yml"), "Tracks") if "+" in e]
+
+    def check_combo(self, track, cls):
+        t = next((x for x in self.tracks() if x["key"] == track), None)
+        c = next((x for x in self.classes() if x["key"] == cls), None)
+        if not t:
+            raise BadRequest("That track is not on the server.")
+        if not c:
+            raise BadRequest("That class is not on the server.")
+        if not t["installed"]:
+            raise BadRequest(f"The files of the track {t['title']} are missing.")
+        if c["missing"]:
+            raise BadRequest(f"{c['title']}: cars missing: {', '.join(c['missing'])}.")
+        if c["bots"] and not t["ai"]:
+            raise BadRequest(f"{t['title']} has no AI line. Pick a class without bots.")
+        return t, c
+
+    def prepare(self, track, cls):
+        """The rotation must know the track before the server can change to it."""
+        self.check_combo(track, cls)
+        rot = self.store.read("rotation.yml")
+        self.store.write({"rotation.yml": yaml_list_add(rot, "Tracks", track)}, f"Track on the list: {track}")
+
+    def set_next_start(self, track, cls):
+        self.prepare(track, cls)
+        self.store.write({"rotation.yml": yaml_set(self.store.read("rotation.yml"), "Class", cls),
+                          "current-preset": f"{track}+{cls}"}, f"Next start: {track} · {cls}")
+
+    def save_race(self, track, cls, keep):
+        entry = f"{track}+{cls}"
+        rot = self.store.read("rotation.yml")
+        if keep:
+            self.check_combo(track, cls)
+        new = (yaml_list_add if keep else yaml_list_remove)(rot, "Tracks", entry)
+        self.store.write({"rotation.yml": new}, ("Race saved: " if keep else "Race removed: ") + entry)
+
+    # ------------------------------------------------------------ new tracks
+
+    def new_tracks(self):
+        known = {(t["folder"], t["config"]) for t in self.tracks()}
+        taken = set(self._folders("tracks"))
+        out = []
+        base = self.root / "content/tracks"
+        for tr in sorted(p for p in base.iterdir() if p.is_dir() and p.name != "csp") if base.is_dir() else []:
+            layouts = [x.name for x in sorted(tr.iterdir()) if x.is_dir() and x.name != "ai" and (x / "ai").is_dir()] or [""]
+            for lay in layouts:
+                if (tr.name, lay) in known:
+                    continue
+                ui = self._ui(tr / "ui" / lay / "ui_track.json")
+                name = tr.name.removeprefix("ks_") + (f"-{lay.removeprefix('layout_')}" if lay else "")
+                key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+                boxes = re.match(r"\d+", _json_field(ui, "pitboxes"))
+                out.append({"folder": tr.name, "config": lay, "key": key, "title": _json_field(ui, "name") or key,
+                            "boxes": int(boxes[0]) if boxes else None, "ai": self._ai_state(tr.name, lay), "taken": key in taken})
+        return out
+
+    def add_track(self, folder, config, title):
+        t = next((x for x in self.new_tracks() if (x["folder"], x["config"]) == (folder, config)), None)
+        if not t or t["taken"]:
+            raise BadRequest("That track is already on the list, or its files are not on the server.")
+        title = schema.check({"label": "Name", "type": "text", "key": "TITLE"}, title or t["title"]) or t["key"]
+        limit = f"MAX_CLIENTS={t['boxes']}\n" if t["boxes"] and t["boxes"] < 24 else ""
+        self.store.write({
+            f"presets/tracks/{t['key']}/server_cfg.ini": f"[SERVER]\nTRACK={folder}\nCONFIG_TRACK={config}\n{limit}\n[PRESET]\nTRACK_TITLE={title}\n",
+            "rotation.yml": yaml_list_add(self.store.read("rotation.yml"), "Tracks", t["key"]) if t["ai"] == "ok" else self.store.read("rotation.yml"),
+        }, f"New track: {title}")
+        return t["key"]
+
+    # ------------------------------------------------------------ classes
+
+    def _skins(self):
+        """Skins known for each car. The server has no skin folders, so they come from the existing entry lists."""
+        pool, extra = {}, {}
+        files = ["cfg/entry_list.ini"] + [f"presets/classes/{k}/entry_list.ini" for k in self._folders("classes")]
+        for f in files:
+            for name, car in ini_read(self.store.read(f)).items():
+                if name.upper().startswith("CAR_") and car.get("MODEL"):
+                    pool.setdefault(car["MODEL"], {}).setdefault(car.get("SKIN", ""), None)
+        return {m: [s for s in skins if s] for m, skins in pool.items()}
+
+    def save_class(self, key, title, description, models, people, bots, create):
+        if not SLUG.fullmatch(key or ""):
+            raise BadRequest("The code can only have lowercase letters, numbers and hyphens.")
+        exists = key in self._folders("classes")
+        if create and exists:
+            raise BadRequest("There is already a class with that code.")
+        if not create and not exists:
+            raise BadRequest("That class no longer exists.")
+        title = schema.check({"label": "Name", "type": "text", "key": "TITLE"}, title)
+        description = schema.check({"label": "Description", "type": "text", "key": "DESCRIPTION"}, description or "")
+        if not title:
+            raise BadRequest("The name is missing.")
+        known = {c["key"] for c in self.cars()}
+        models = list(dict.fromkeys(models))
+        if not models or any(m not in known for m in models):
+            raise BadRequest("Pick at least one car that is on the server.")
+        people = schema.check({"label": "Slots for people", "type": "int", "key": "P", "min": 1, "max": 60}, people)
+        bots = schema.check({"label": "Slots for bots", "type": "int", "key": "B", "min": 0, "max": 60}, bots)
+        if people + bots > 60:
+            raise BadRequest("The maximum is 60 slots.")
+        base = f"presets/classes/{key}/"
+        old = [c for n, c in ini_read(self.store.read(base + "entry_list.ini")).items() if n.upper().startswith("CAR_")]
+        keep = {c["MODEL"]: {k: v for k, v in c.items() if k in ("BALLAST", "RESTRICTOR")} for c in reversed(old) if c.get("MODEL")}
+        skins, used, entries = self._skins(), Counter(), []
+        for i in range(people + bots):
+            m = models[(i if i < people else i - people) % len(models)]
+            pool = skins.get(m) or [""]
+            car = {"MODEL": m, "SKIN": pool[used[m] % len(pool)], **keep.get(m, {})}
+            if i >= people:
+                car["AI"] = "fixed"
+            used[m] += 1
+            entries.append(f"[CAR_{i}]\n" + "".join(f"{k}={v}\n" for k, v in car.items()))
+        cfg = self.store.read(base + "server_cfg.ini") or "[SERVER]\n\n[PRESET]\n"
+        for s, k, v in (("SERVER", "CARS", ";".join(models)), ("PRESET", "CLASS_TITLE", title), ("PRESET", "DESCRIPTION", description or None)):
+            cfg = ini_set(cfg, s, k, v)
+        self.store.write({base + "entry_list.ini": "\n".join(entries), base + "server_cfg.ini": cfg},
+                         ("New class: " if create else "Class: ") + title)
+
+    def delete_class(self, key):
+        if key not in self._folders("classes"):
+            raise BadRequest("That class no longer exists.")
+        if key in (self.current()[1], self.default_class()):
+            raise BadRequest("This class is in use. Change to another one first.")
+        rot = self.store.read("rotation.yml")
+        for e in yaml_list(rot, "Tracks"):
+            if split(e)[1] == key:
+                rot = yaml_list_remove(rot, "Tracks", e)
+        base = f"presets/classes/{key}/"
+        files = {base + p.name: None for p in (self.root / base).iterdir() if p.is_file()}
+        self.store.write({**files, "rotation.yml": rot}, f"Class deleted: {key}")
+
+    # ------------------------------------------------------------ settings
+
+    def _layer_files(self):
+        track, cls = self.current()
+        out = [("base", "cfg/server_cfg.ini")]
+        if track and track != "default":
+            out.append(("track", f"presets/tracks/{track}/server_cfg.ini"))
+        if cls:
+            out.append(("class", f"presets/classes/{cls}/server_cfg.ini"))
+        return out
+
+    def _scope_file(self, scope, key):
+        if scope == "base":
+            return "cfg/server_cfg.ini"
+        if scope == "track" and key in self._folders("tracks"):
+            return f"presets/tracks/{key}/server_cfg.ini"
+        if scope == "class" and key in self._folders("classes"):
+            return f"presets/classes/{key}/server_cfg.ini"
+        raise BadRequest("Choose where to save.")
+
+    @staticmethod
+    def _value(ini, field):
+        return schema.shown(field, next((v for s, keys in ini.items() if s.upper() == field["section"].upper()
+                                         for k, v in keys.items() if k.upper() == field["key"]), None))
+
+    @staticmethod
+    def _has_weather(ini):
+        return any(s.upper().startswith("WEATHER_") for s in ini)
+
+    def settings(self, scope, key):
+        """For every field: its value in this scope, what applies below it, and what the running server really uses."""
+        file = self._scope_file(scope, key)
+        own = ini_read(self.store.read(file))
+        yml = {}
+        base = own if scope == "base" else ini_read(self.store.read("cfg/server_cfg.ini"))
+        layers = [(name, ini_read(self.store.read(f))) for name, f in self._layer_files()]
+        out = {}
+        for ident, f in schema.SERVER_FIELDS.items():
+            if f.get("file"):
+                if f["type"] == "long":
+                    v = self.store.read(f["file"]).lstrip("\ufeff").rstrip()
+                else:
+                    if f["file"] not in yml:
+                        yml[f["file"]] = yaml_read(self.store.read(f["file"]))
+                    v = yml[f["file"]].get(f["key"])
+                    v = f["default"] if v is None or v == "" else v
+                out[ident] = {"own": v, "below": None, "active": None, "origin": None}
+                continue
+            weather = f["section"].startswith("WEATHER_")
+            active, origin = None, None
+            for name, ini in layers:
+                if weather and self._has_weather(ini):
+                    active, origin = None, None  # a layer with weather replaces all the weather below it
+                v = self._value(ini, f)
+                if v is not None:
+                    active, origin = v, name
+            row = {"own": self._value(own, f), "below": None if scope == "base" else self._value(base, f), "active": active, "origin": origin}
+            if f["type"] == "secret":
+                row = {k: (v if k == "origin" else bool(v)) for k, v in row.items()}
+            out[ident] = row
+        track, cls = self.current()
+        return {"values": out, "current": {"track": track, "class": cls}}
+
+    def save_settings(self, scope, key, values):
+        file = self._scope_file(scope, key)
+        text = self.store.read(file)
+        others = {}
+        for ident, value in values.items():
+            f = schema.SERVER_FIELDS.get(ident)
+            if not f:
+                raise BadRequest("Unknown setting.")
+            if f.get("file"):
+                if scope != "base" or value is None:
+                    raise BadRequest(f"{f['label']}: always applies to everything.")
+                value = schema.check(f, value)
+                other = others.get(f["file"], self.store.read(f["file"]))
+                others[f["file"]] = value if f["type"] == "long" else yaml_set(other, f["key"], value)
+                continue
+            if value is None:
+                if scope == "base":
+                    raise BadRequest(f"{f['label']}: the base needs a value.")
+                text = ini_set(text, f["section"], f["key"], None)
+                continue
+            value = schema.check(f, value)
+            if f["section"].startswith("WEATHER_") and scope != "base" and not self._has_weather(ini_read(text)):
+                # the server drops all weather below, so the block has to be complete
+                for k, v in ini_read(self.store.read("cfg/server_cfg.ini")).get(f["section"], {}).items():
+                    text = ini_set(text, f["section"], k, v)
+            text = ini_set(text, f["section"], f["key"], value)
+        ini = ini_read(text)
+        for s in [s for s in ini if s.upper().startswith("WEATHER_") and not ini[s]]:
+            text = re.sub(rf"(?mi)^\[{re.escape(s)}\][ \t]*\r?\n?", "", text)
+        wind = [self._value(ini_read(text), schema.SERVER_FIELDS[f"WEATHER_0.WIND_BASE_SPEED_{m}"]) for m in ("MIN", "MAX")]
+        if None not in wind and float(wind[0]) > float(wind[1]):
+            raise BadRequest("The minimum wind cannot be above the maximum.")
+        where = {"base": "base", "track": f"track {key}", "class": f"class {key}"}[scope]
+        names = ", ".join(schema.SERVER_FIELDS[i]["label"] for i in values)
+        return self.store.write({**({file: text} if len(others) == 0 or text != self.store.read(file) else {}), **others}, f"{names} ({where})"[:180])
+
+    def password(self, admin=False):
+        track_layers = [ini_read(self.store.read(f)) for _, f in self._layer_files()]
+        f = schema.SERVER_FIELDS["SERVER.ADMIN_PASSWORD" if admin else "SERVER.PASSWORD"]
+        return next((v for v in (self._value(i, f) for i in reversed(track_layers)) if v is not None), "")
+
+    # ------------------------------------------------------------ bots
+
+    def bots(self):
+        text = self.store.read(BOT_FILE)
+        values = {**schema.BOT_DEFAULTS, **{k: v for k, v in yaml_read(text).items() if k in schema.BOT_FIELDS and v is not None}}
+        values["Names"] = yaml_list(text, "Names")
+        overrides = [f for f in (f"presets/tracks/{self.current()[0]}", f"presets/classes/{self.current()[1]}")
+                     if (self.root / f / "plugin_bot_driver_cfg.yml").is_file()]
+        return {"values": values, "personalities": self._personalities(text), "overrides": overrides}
+
+    @staticmethod
+    def _personalities(text):
+        block = re.search(r"(?ms)^Personalities:[ \t]*\r?\n((?:[ \t-].*?(?:\r?\n|\Z)|\r?\n)*)", text)
+        out = []
+        for item in re.split(r"(?m)^\s*-\s+(?=Name:)", block[1] if block else "")[1:]:
+            name = re.match(r"Name:\s*([^\s#]+)", item)
+            share = re.search(r"(?m)^\s+Share:\s*([\d.]+)", item)
+            traits = {k: float(v) for k, v in re.findall(r"(?m)^\s+(\w+):\s*(-?[\d.]+)", item) if k in schema.TRAIT_FIELDS}
+            out.append({"name": name[1].strip("'\""), "share": float(share[1]) if share else 1.0, "traits": traits})
+        return out
+
+    @staticmethod
+    def _set_trait(text, name, key, n):
+        """Change one number of one personality, or add it under the name."""
+        who = rf"['\"]?{re.escape(name)}['\"]?(?=[ \t#\r\n])"
+        pat = rf"(?m)(^[ \t]*-[ \t]+Name:[ \t]*{who}[^\n]*\n(?:(?![ \t]*-[ \t]|\S)[^\n]*\n)*?[ \t]+{key}:[ \t]*)-?[\d.]+"
+        text, hits = re.subn(pat, lambda m: m[1] + str(n), text, count=1)
+        if not hits:
+            text = re.sub(rf"(?m)^([ \t]*)-([ \t]+)Name:[ \t]*{who}[^\n]*\n", lambda m: f"{m[0]}{m[1]} {m[2]}{key}: {n}\n", text, count=1)
+        return text
+
+    def save_bots(self, values, shares=None, traits=None):
+        text = self.store.read(BOT_FILE)
+        clean = {}
+        for k, v in values.items():
+            if k not in schema.BOT_FIELDS:
+                raise BadRequest("Unknown setting.")
+            clean[k] = schema.check(schema.BOT_FIELDS[k], v)
+            text = yaml_list_set(text, k, clean[k]) if schema.BOT_FIELDS[k]["type"] == "names" else yaml_set(text, k, clean[k])
+        known = [p["name"] for p in self._personalities(text)]
+        share_field = {"type": "float", "key": "Share", "min": 0, "max": 100}
+        edits = [(name, {**share_field, "label": name}, v) for name, v in (shares or {}).items()]
+        for name, changes in (traits or {}).items():
+            for key, v in changes.items():
+                if key not in schema.TRAIT_FIELDS:
+                    raise BadRequest("Unknown setting.")
+                edits.append((name, schema.TRAIT_FIELDS[key], v))
+        for name, f, v in edits:
+            if name not in known:
+                raise BadRequest("Unknown personality.")
+            text = self._set_trait(text, name, f["key"], schema.check(f, v))
+        names = [schema.BOT_FIELDS[k]["label"] for k in clean] + (["personalities"] if shares or traits else [])
+        self.store.write({BOT_FILE: text}, ("Bots: " + ", ".join(names))[:180])
+        return clean
+
+    # ------------------------------------------------------------ raw files
+
+    def editable_files(self):
+        out = [f"cfg/{p.name}" for p in sorted((self.root / "cfg").glob("*")) if p.suffix in (".ini", ".yml", ".txt")]
+        for kind in ("tracks", "classes"):
+            out += [str(p.relative_to(self.root)) for p in sorted((self.root / "presets" / kind).glob("*/*")) if p.suffix in (".ini", ".yml", ".txt")]
+        return ["rotation.yml", "admins.txt", "blacklist.txt", "whitelist.txt"] + out

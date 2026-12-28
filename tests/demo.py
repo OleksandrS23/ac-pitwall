@@ -1,0 +1,55 @@
+"""The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]"""
+import struct
+import sys
+import tempfile
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
+from fake_server import Fake  # noqa: E402
+from pitwall.app import App, make_handler  # noqa: E402
+
+TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "Lakeside Park", "Canada", 30, True), ("old-harbour", "Old Harbour Street Circuit", "Malta", 18, True),
+          ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
+CARS = [("vento_gt3", "Vento GT3", "Vento", 540), ("aro_r8c", "Aro R8 Cup", "Aro", 520), ("lince_gt3", "Lince GT3 Evo", "Lince", 550), ("brisa_mx", "Brisa MX Cup", "Brisa", 160),
+        ("kart_270", "Kart 270", "Rua Kart", 9), ("faisca_79", "Faísca 312 (1979)", "Faísca", 510)]
+CLASSES = [("gt3", "GT3", "Three brands, equal pace", CARS[:3], 4, 20), ("gt3-casual", "GT3 Casual", "All aids, no damage", CARS[:3], 4, 20), ("brisa-cup", "Brisa Cup", "Small, light and close", CARS[3:4], 6, 14),
+           ("karts", "Karts", "Nobody lifts", CARS[4:5], 10, 4), ("classics", "Classic Grand Prix", "No aids at all", CARS[5:], 4, 16)]
+
+
+def make(root):
+    def put(rel, text):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text if isinstance(text, bytes) else text.encode())
+    put("cfg/server_cfg.ini", "[SERVER]\nNAME=Sunday League | {track} | {class}\nPASSWORD=demo\nADMIN_PASSWORD=demo-admin\nMAX_CLIENTS=24\nSUN_ANGLE=16\nTC_ALLOWED=1\nABS_ALLOWED=1\nSTABILITY_ALLOWED=0\n"
+        "AUTOCLUTCH_ALLOWED=1\nTYRE_BLANKETS_ALLOWED=1\nFUEL_RATE=100\nDAMAGE_MULTIPLIER=50\nTYRE_WEAR_RATE=100\nALLOWED_TYRES_OUT=3\nSTART_RULE=1\n\n[PRACTICE]\nTIME=15\nIS_OPEN=1\n\n[QUALIFY]\nTIME=10\nIS_OPEN=1\n\n"
+        "[RACE]\nLAPS=10\nTIME=0\nWAIT_TIME=60\nIS_OPEN=2\n\n[DYNAMIC_TRACK]\nSESSION_START=96\nLAP_GAIN=30\n\n[WEATHER_0]\nGRAPHICS=3_clear_type=16\nBASE_TEMPERATURE_AMBIENT=20\nBASE_TEMPERATURE_ROAD=8\nWIND_BASE_SPEED_MIN=0\nWIND_BASE_SPEED_MAX=5\n")
+    put("cfg/plugin_bot_driver_cfg.yml", "AiStrength: 88\nMaxBots: -1\nPersonalities:\n" + "".join(f"  - Name: {n}\n    Share: {s}\n" for n, s in (("Balanced", 40), ("DiveBomber", 20), ("Chill", 20), ("FuelSaver", 20))))
+    put("cfg/extra_cfg.yml", "EnableWeatherFx: true\n")
+    put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS[:5]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\nClass: gt3\n")
+    put("current-preset", "costa-norte+gt3")
+    for key, title, country, boxes, ai in TRACKS:
+        put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")
+        put(f"content/tracks/{key}/ui/ui_track.json", f'{{"name": "{title}", "country": "{country}", "pitboxes": "{boxes}"}}')
+        if ai:
+            put(f"content/tracks/{key}/ai/fast_lane.ai", struct.pack("<ii", 7, 0))
+    for key, name, brand, power in CARS:
+        put(f"content/cars/{key}/data.acd", "x")
+        put(f"content/cars/{key}/ui/ui_car.json", f'{{"name": "{name}", "brand": "{brand}", "bhp": "{power} bhp"}}')
+    for key, title, text, cars, people, bots in CLASSES:
+        put(f"presets/classes/{key}/entry_list.ini", "\n".join(f"[CAR_{i}]\nMODEL={cars[i % len(cars)][0]}\nSKIN=\n" + ("AI=fixed\n" if i >= people else "") for i in range(people + bots)))
+        put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n")
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8095
+    with tempfile.TemporaryDirectory() as tmp:
+        data = Path(tmp) / "data"
+        make(data)
+        url = Fake(data, "demo-admin").serve()[1]
+        print(f"http://127.0.0.1:{port} (create any password)")
+        try:
+            ThreadingHTTPServer(("127.0.0.1", port), make_handler(App(data, tmp, url, url))).serve_forever()
+        except KeyboardInterrupt:
+            pass

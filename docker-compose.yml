@@ -1,0 +1,63 @@
+# Change the lines marked with <-- and leave the rest.
+name: pitwall
+services:
+  pitwall:
+    image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    container_name: pitwall
+    user: "999:1000"  # <-- the user that owns the server's files: "id" shows the numbers
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Europe/Lisbon
+      AC_URL: http://192.168.1.10:9601  # <-- address of the game server, with the HTTP_PORT of its server_cfg.ini
+      GUARD_URL: http://pitwall-guard:8096
+    ports:
+      # only on the Tailscale address of this machine: not on the home network, not on the internet
+      - "100.64.0.1:8095:8095"  # <-- the Tailscale address of this machine
+    volumes:
+      - /DATA/AppData/pitwall/state:/state  # must exist and belong to the user above
+      - /DATA/AppData/assetto-corsa/data:/data  # <-- the folder that holds cfg, presets and content
+    networks: [web, guard]
+    depends_on: [pitwall-guard]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+  # The only container with access to Docker. It has no port and can only start, stop and restart AC_CONTAINER.
+  pitwall-guard:
+    image: ghcr.io/oleksandrs23/ac-pitwall:latest
+    container_name: pitwall-guard
+    command: ["python", "-m", "pitwall.guard"]
+    restart: unless-stopped
+    init: true
+    environment:
+      AC_CONTAINER: assetto-corsa  # <-- name of the game server's container
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [guard]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+
+networks:
+  web: {}
+  guard:
+    internal: true
+
+x-casaos:
+  architectures: [amd64, arm64]
+  main: pitwall
+  category: Games
+  developer: OleksandrS23
+  icon: https://cdn.jsdelivr.net/npm/@mdi/svg@7.4.47/svg/view-dashboard.svg
+  title:
+    en_us: Pitwall
+  tagline:
+    en_us: Assetto Corsa server control
+  scheme: http
+  hostname: 100.64.0.1  # <-- the Tailscale address again
+  port_map: "8095"
+  index: /

@@ -1,0 +1,59 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover -s tests
+      - name: The image starts and shows the page
+        run: |
+          docker build -t pitwall .
+          docker run -d --name p --user 999:1000 --read-only --tmpfs /tmp --tmpfs /state:mode=777 --tmpfs /data --cap-drop ALL -p 8095:8095 pitwall
+          for i in $(seq 10); do curl -fsS http://127.0.0.1:8095/ -o page.html && break; sleep 1; done
+          grep -q Pitwall page.html
+          curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
+          docker run --rm pitwall python -c "import pitwall.guard"
+
+  image:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # a version (v1.2.3) becomes 1.2.3, 1.2 and latest; the main branch becomes edge
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=edge,branch=main
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

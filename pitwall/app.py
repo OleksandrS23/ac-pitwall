@@ -1,0 +1,507 @@
+"""The web page's server: login, API and static files. Python's standard library only."""
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import traceback
+import urllib.parse
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import schema
+from .files import BadRequest, Store
+from .game import Game
+from .remote import Guard, Offline, Server
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json"}
+SESSION_DAYS = 30
+SETUP_MINUTES = 60
+
+
+class Denied(Exception):
+    pass
+
+
+class Auth:
+    """One user, one password (scrypt). Sessions are random tokens of which only the hash is stored."""
+
+    def __init__(self, folder):
+        self.file, self.sessions_file = Path(folder) / "auth.json", Path(folder) / "sessions.json"
+        self.started, self.lock = time.time(), threading.Lock()
+        self.fails, self.blocked_until = 0, 0.0
+        self.sessions = self._load(self.sessions_file)
+
+    @staticmethod
+    def _load(p):
+        try:
+            return json.loads(p.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def _save(p, data):
+        tmp = p.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, p)
+
+    @property
+    def configured(self):
+        return self.file.is_file()
+
+    @property
+    def setup_open(self):
+        return not self.configured and time.time() - self.started < SETUP_MINUTES * 60
+
+    @staticmethod
+    def _hash(password, salt):
+        return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1).hex()
+
+    def set_password(self, password):
+        if not isinstance(password, str) or not 1 <= len(password) <= 200:
+            raise BadRequest("Type a password, up to 200 characters.")
+        salt = secrets.token_hex(16)
+        self._save(self.file, {"salt": salt, "hash": self._hash(password, salt)})
+        self.sessions = {}
+
+    def setup(self, password):
+        with self.lock:
+            if self.configured:
+                raise BadRequest("The password is already set.")
+            if not self.setup_open:
+                raise BadRequest("The time to create the password is over. Restart the Pitwall app and try again.")
+            self.set_password(password)
+            return self._new_session()
+
+    def _verify(self, password):
+        d = self._load(self.file)
+        return bool(d) and isinstance(password, str) and len(password) <= 200 and hmac.compare_digest(self._hash(password, d["salt"]), d["hash"])
+
+    def login(self, password):
+        with self.lock:
+            wait = self.blocked_until - time.time()
+            if wait > 0:
+                raise BadRequest(f"Too many attempts. Wait {int(wait) + 1} seconds.")
+            if not self._verify(password):
+                self.fails += 1
+                if self.fails >= 5:
+                    self.blocked_until = time.time() + min(900, 15 * 2 ** (self.fails - 5))
+                raise BadRequest("Wrong password.")
+            self.fails = 0
+            return self._new_session()
+
+    def change(self, old, new):
+        with self.lock:
+            if not self._verify(old):
+                raise BadRequest("The current password is wrong.")
+            self.set_password(new)
+            return self._new_session()
+
+    def _new_session(self):
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+        self.sessions[hashlib.sha256(token.encode()).hexdigest()] = now + SESSION_DAYS * 86400
+        self._save(self.sessions_file, self.sessions)
+        return token
+
+    def valid(self, token):
+        return self.configured and bool(token) and self.sessions.get(hashlib.sha256(token.encode()).hexdigest(), 0) > time.time()
+
+    def logout(self, token):
+        with self.lock:
+            if self.sessions.pop(hashlib.sha256((token or "").encode()).hexdigest(), None):
+                self._save(self.sessions_file, self.sessions)
+
+
+class App:
+    def __init__(self, data, state, ac_url, guard_url):
+        self.store = Store(data, Path(state) / "backups")
+        self.game = Game(self.store)
+        self.auth = Auth(state)
+        self.guard = Guard(guard_url)
+        self.server = Server(ac_url, lambda: self.game.password(admin=True))
+        self.dirty_file = Path(state) / "changed-at"
+        self.safety_file = Path(state) / "safety-car"
+        self.lock = threading.RLock()
+
+    # ------------------------------------------------------------ helpers
+
+    def changed(self):
+        self.dirty_file.write_text(str(time.time()))
+
+    def pending(self):
+        """Something was saved after the server last read its files (it writes current-preset on every start)."""
+        try:
+            return float(self.dirty_file.read_text()) > (self.store.root / "current-preset").stat().st_mtime
+        except (OSError, ValueError):
+            return False
+
+    def safety_car(self):
+        """Its speed while it is out, else 0. The server does not tell, so the last order counts, until the next start."""
+        try:
+            if self.safety_file.stat().st_mtime > (self.store.root / "current-preset").stat().st_mtime:
+                return int(self.safety_file.read_text())
+        except (OSError, ValueError):
+            pass
+        return 0
+
+    def try_ask(self, path):
+        try:
+            return self.server.ask(path, timeout=3)
+        except Offline:
+            return None
+
+    # ------------------------------------------------------------ reading
+
+    def get_live(self, q):
+        docker = self.guard.status()
+        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "problem": docker.get("error")}
+        if docker["running"] or docker.get("error"):
+            try:
+                out["state"] = self.try_ask("/api/admin/state")
+                if out["state"]:
+                    out["bots"] = self.try_ask("/api/bots/state")
+            except BadRequest as e:
+                out["problem"] = str(e)
+        track, cls = self.game.current()
+        out["current"] = {"track": track, "class": cls}
+        return out
+
+    def get_cars_now(self, q):
+        """Only what the map needs, for many updates per second."""
+        state = self.try_ask("/api/admin/state") or {}
+        return [{k: c.get(k) for k in ("id", "bot", "pos", "x", "z", "vx", "vz", "ts", "inPit")} for c in state.get("cars", [])]
+
+    def get_map(self, q):
+        return self.try_ask("/api/admin/track") or {"available": False}
+
+    def get_game(self, q):
+        track, cls = self.game.current()
+        return {"tracks": self.game.tracks(), "classes": self.game.classes(), "races": self.game.ready_races(),
+                "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls}}
+
+    def get_schema(self, q):
+        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS}
+
+    def get_cars(self, q):
+        return self.game.cars()
+
+    def get_settings(self, q):
+        return self.game.settings(q.get("scope", "base"), q.get("key", ""))
+
+    def get_bots(self, q):
+        return self.game.bots()
+
+    def get_weather(self, q):
+        return self.server.ask("/api/admin/server", {"action": "weathertypes"})
+
+    def get_files(self, q):
+        return self.game.editable_files()
+
+    def get_file(self, q):
+        rel = q.get("path", "")
+        if not self.store.path(rel).is_file():
+            raise BadRequest("That file does not exist.")
+        text = self.store.read(rel)
+        return {"path": rel, "text": text.encode("utf-8", "replace").decode(), "stamp": hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()}
+
+    def get_history(self, q):
+        return self.store.history()
+
+    def get_log(self, q):
+        if q.get("source") == "docker":
+            return {"name": "Docker", "text": self.guard.logs()[-60000:]}
+        logs = sorted((self.store.root / "logs").glob("*.txt"), key=lambda p: p.stat().st_mtime)
+        if not logs:
+            return {"name": "", "text": ""}
+        with open(logs[-1], "rb") as f:
+            f.seek(max(0, logs[-1].stat().st_size - 60000))
+            return {"name": logs[-1].name, "text": f.read().decode("utf-8", "replace")}
+
+    # ------------------------------------------------------------ changing
+
+    def post_power(self, d):
+        self.guard.do(d.get("action"))
+        return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
+
+    def post_change(self, d):
+        track, cls = str(d.get("track", "")), str(d.get("class", ""))
+        t, c = self.game.check_combo(track, cls)
+        title = f"{t['title']} · {c['title']}"
+        state = self.try_ask("/api/tools/state") if self.guard.status()["running"] else None
+        if not state:
+            self.game.set_next_start(track, cls)
+            return {"message": f"Saved. The server starts in {title}."}
+        rot = state["rotation"]
+        same_track = rot["current"] == track
+        if rot["active"] and track in rot["tracks"]:
+            if same_track and rot.get("runningClass") == cls:
+                return {"message": f"The server is already in {title}."}
+            act = "/api/tools/action"
+            if same_track:
+                self.server.ask(act, {"action": "class", "text": cls})
+            else:
+                self.server.ask(act, {"action": "class", "text": cls + " next"})
+                if not self.server.ask(act, {"action": "rotate", "text": track}).get("ok"):
+                    raise BadRequest("A change is already under way. Wait a few seconds.")
+        else:
+            # the running server does not know this track yet
+            self.game.set_next_start(track, cls)
+            self.guard.do("restart")
+        return {"message": f"Changing to {title}. Anyone connected has to join again."}
+
+    def post_race(self, d):
+        self.game.save_race(str(d.get("track", "")), str(d.get("class", "")), bool(d.get("keep")))
+        return {"message": "Race saved." if d.get("keep") else "Race removed."}
+
+    def post_settings(self, d):
+        if self.game.save_settings(d.get("scope"), d.get("key", ""), d.get("values") or {}):
+            self.changed()
+        return {"message": "Saved. It applies from the next start."}
+
+    def post_reveal(self, d):
+        return {"password": self.game.password()}
+
+    def post_bots(self, d):
+        values = self.game.save_bots(d.get("values") or {}, d.get("shares"), d.get("traits"))
+        live = {schema.BOT_FIELDS[k]["live"]: v for k, v in values.items() if schema.BOT_FIELDS[k].get("live")}
+        later = bool(d.get("shares") or d.get("traits")) or len(live) < len(values)
+        try:
+            if live and self.guard.status()["running"]:
+                self._bots_now(live)
+        except (Offline, BadRequest):
+            later = True
+        if later:
+            self.changed()
+        return {"message": "Saved. Some of it only applies from the next start." if later else "Saved and already in effect.", "later": later}
+
+    def _bots_now(self, live):
+        ai = "/api/bots/ai"
+        if "strength" in live or "spread" in live:
+            now = self.game.bots()["values"]
+            self.server.ask(ai, {"strength": now.get("AiStrength", 94), "spread": now.get("AiStrengthSpread", 3)})
+        if "aggression" in live:
+            self.server.ask(ai, {"aggression": live["aggression"]})
+        if "rubber" in live:
+            self.server.ask(ai, {"rubber": live["rubber"]})
+        if "grid" in live:
+            self.server.ask(ai, {"gridOrder": live["grid"]})
+        if "count" in live:
+            self.server.command(f"bots_count {live['count'] if live['count'] >= 0 else 'on'}")
+        for name, value in live.items():
+            if isinstance(value, bool):
+                self.server.ask(ai, {"feature": name, "on": value})
+
+    def post_bot(self, d):
+        body = {}
+        if d.get("strength") is not None:
+            body["strength"] = schema.check({"label": "Strength", "type": "float", "key": "s", "min": 50, "max": 110}, d["strength"])
+        if d.get("aggression") is not None:
+            body["aggression"] = schema.check({"label": "Aggression", "type": "float", "key": "a", "min": 0, "max": 100}, d["aggression"])
+        if d.get("personality"):
+            body["personality"] = str(d["personality"])
+        body["pit"] = bool(d.get("pit"))
+        self.server.ask(f"/api/bots/bot/{int(d['id'])}", body)
+        return {"message": "Bot called to the pits." if body["pit"] else "Bot changed until the next start."}
+
+    def post_action(self, d):
+        kind = d.get("action")
+        if kind in ("next", "restart"):
+            ok = self.server.ask("/api/admin/server", {"action": kind}).get("ok")
+            return {"message": ("Next session." if kind == "next" else "Session restarted.") if ok else "The server did not allow a session change right now."}
+        if kind in ("time", "cspweather", "rain", "grip", "chat", "kick", "temperature"):
+            body = {k: d[k] for k in ("text", "a", "b", "c", "id") if k in d}
+            self.server.ask("/api/admin/server", {"action": kind, **body})
+            return {"message": {"chat": "Message sent.", "kick": "Player kicked."}.get(kind, "Changed. It lasts until the next start.")}
+        if kind == "safetycar":
+            kmh = schema.check({"label": "Safety car", "type": "int", "key": "SC", "min": 31, "max": 299}, d.get("a", 100)) if d.get("on") else 0
+            self.server.command(f"bots_sc on {kmh}" if kmh else "bots_sc off")
+            self.safety_file.write_text(str(kmh))
+            return {"message": f"Safety car out: the bots slow down to {kmh} km/h." if kmh else "Safety car in: racing again."}
+        if kind == "command":
+            text = str(d.get("text", "")).strip()
+            if not text:
+                raise BadRequest("Type a command.")
+            return {"output": self.server.command(text) or "Done. The server gave no reply."}
+        raise BadRequest("Unknown action.")
+
+    def post_class(self, d):
+        self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],
+                             d.get("people"), d.get("bots"), bool(d.get("create")))
+        if d.get("key") == self.game.current()[1]:
+            self.changed()
+        return {"message": "Class saved."}
+
+    def post_class_delete(self, d):
+        self.game.delete_class(str(d.get("key", "")))
+        return {"message": "Class deleted. You can undo it in the history."}
+
+    def post_track(self, d):
+        return {"key": self.game.add_track(str(d.get("folder", "")), str(d.get("config", "")), str(d.get("title", ""))), "message": "Track added."}
+
+    def post_file(self, d):
+        rel, text = str(d.get("path", "")), d.get("text")
+        if rel == "current-preset" or not self.store.path(rel).is_file() or not isinstance(text, str) or len(text) > 500_000:
+            raise BadRequest("That file cannot be saved.")
+        old = self.store.read(rel)
+        if hashlib.sha256(old.encode("utf-8", "surrogateescape")).hexdigest() != d.get("stamp"):
+            raise BadRequest("The file changed in the meantime. Open it again before saving.")
+        text = text.replace("\r\n", "\n")
+        if self.store.write({rel: text.replace("\n", "\r\n") if "\r\n" in old else text}, f"File {rel}"):
+            self.changed()
+        return {"message": "File saved. It applies from the next start."}
+
+    def post_undo(self, d):
+        self.store.undo(str(d.get("id", "")))
+        self.changed()
+        return {"message": "Undone. It applies from the next start."}
+
+
+def host_ok(host):
+    """Only addresses, localhost and Tailscale names. A foreign domain pointed at this machine (DNS rebinding) is refused."""
+    name = urllib.parse.urlsplit("//" + (host or "")).hostname or ""
+    if not name:
+        return False
+    if name == "localhost" or name.endswith(".ts.net") or name in os.environ.get("ALLOWED_HOSTS", "").split(","):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version, sys_version = "pitwall", ""
+        timeout = 30
+
+        def token(self):
+            try:
+                c = SimpleCookie(self.headers.get("Cookie", "")).get("pitwall")
+            except CookieError:
+                return ""
+            return c.value if c else ""
+
+        def reply(self, code, body, kind="application/json", extra=()):
+            if not isinstance(body, bytes):
+                body = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace")
+            self.send_response(code)
+            for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff"),
+                         ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
+                         ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+                                                     "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
+                         ("Cache-Control", "max-age=604800" if kind == "font/woff2" else "no-cache"), *extra):
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def cookie(self, token):
+            age = SESSION_DAYS * 86400 if token else 0
+            return (("Set-Cookie", f"pitwall={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}"),)
+
+        def run(self, work):
+            try:
+                if not host_ok(self.headers.get("Host")):
+                    return self.reply(403, {"error": "Address not allowed."})
+                work()
+            except Denied:
+                self.reply(401, {"error": "Sign in first."})
+            except BadRequest as e:
+                self.reply(400, {"error": str(e)})
+            except Offline:
+                self.reply(400, {"error": "The server is not answering. Is it on?"})
+            except (KeyError, TypeError, ValueError, AttributeError):
+                traceback.print_exc()
+                self.reply(400, {"error": "Invalid request."})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                traceback.print_exc()
+                self.reply(500, {"error": "Something went wrong on the page. Look at the logs of the Pitwall app."})
+
+        def do_GET(self):
+            self.run(self._get)
+
+        do_HEAD = do_GET
+
+        def _get(self):
+            url = urllib.parse.urlsplit(self.path)
+            if not url.path.startswith("/api/"):
+                name = "index.html" if url.path == "/" else url.path.lstrip("/")
+                p = (WEB / name).resolve()
+                if WEB not in p.parents or not p.is_file() or p.suffix not in TYPES:
+                    return self.reply(404, {"error": "Not found."})
+                return self.reply(200, p.read_bytes(), TYPES[p.suffix])
+            if url.path == "/api/session":
+                return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open})
+            if not app.auth.valid(self.token()):
+                raise Denied
+            work = getattr(app, "get_" + url.path[5:], None) if re.fullmatch(r"/api/[a-z_]+", url.path) else None
+            if not work:
+                return self.reply(404, {"error": "Not found."})
+            self.reply(200, work(dict(urllib.parse.parse_qsl(url.query))))
+
+        def do_POST(self):
+            self.run(self._post)
+
+        def _post(self):
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= size <= 1_000_000:
+                self.close_connection = True
+                raise BadRequest("Request too large.")
+            raw = self.rfile.read(size)
+            # a form on another site can send neither this header nor JSON
+            if self.headers.get("X-Pitwall") != "1" or "application/json" not in self.headers.get("Content-Type", ""):
+                return self.reply(403, {"error": "Request refused."})
+            d = json.loads(raw or b"{}")
+            if not isinstance(d, dict):
+                raise ValueError("object expected")
+            path = self.path
+            if path == "/api/setup":
+                return self.reply(200, {"ok": True}, extra=self.cookie(app.auth.setup(d.get("password"))))
+            if path == "/api/login":
+                return self.reply(200, {"ok": True}, extra=self.cookie(app.auth.login(d.get("password"))))
+            if not app.auth.valid(self.token()):
+                raise Denied
+            if path == "/api/logout":
+                app.auth.logout(self.token())
+                return self.reply(200, {"ok": True}, extra=self.cookie(""))
+            if path == "/api/account":
+                return self.reply(200, {"message": "Password changed."}, extra=self.cookie(app.auth.change(d.get("old"), d.get("new"))))
+            work = getattr(app, "post_" + path[5:].replace("-", "_"), None) if re.fullmatch(r"/api/[a-z-]+", path) else None
+            if not work:
+                return self.reply(404, {"error": "Not found."})
+            with app.lock:
+                self.reply(200, work(d))
+
+        def log_message(self, fmt, *args):
+            if self.command == "POST":
+                print(time.strftime("%H:%M:%S"), self.path, args[1] if len(args) > 1 else "", flush=True)
+
+    return Handler
+
+
+def main():
+    data, state = os.environ.get("AC_DATA", "/data"), os.environ.get("PITWALL_STATE", "/state")
+    port = int(os.environ.get("PORT", "8095"))
+    Path(state).mkdir(parents=True, exist_ok=True)
+    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"))
+    print(f"Pitwall on port {port}", flush=True)
+    ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
