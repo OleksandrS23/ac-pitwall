@@ -781,5 +781,7 @@ export default {
  "Pitwall cannot write in the folder of the downloads, so new mods are not kept there. Check who owns it.": "O Pitwall não consegue escrever na pasta dos downloads, por isso os mods novos não ficam lá. Vê quem é o dono dela.",
  "Add link": "Juntar link",
  "Not available.": "Não está disponível.",
- "Installed version": "Versão instalada"
+ "Installed version": "Versão instalada",
+ "Statistics of the drivers": "Estatísticas dos pilotos",
+ "Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.": "Corridas, vitórias, melhores voltas e distância de quem já correu aqui. As contas nunca aparecem."
 };

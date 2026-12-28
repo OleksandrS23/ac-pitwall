@@ -1,5 +1,7 @@
 """The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
 The page for the friends runs on the next port."""
+import json
+import os
 import struct
 import sys
 import tempfile
@@ -46,16 +48,29 @@ def make(root):
         put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n")
 
 
+def past(root):
+    """What invented players did before, in the server's own format."""
+    def lap(ms, laps, clean):
+        return {"Best": {"Ms": ms, "Date": "2026-01-02T20:00:00Z"}, "Weeks": {}, "Laps": laps, "CleanLaps": clean}
+    people = [("Ana Duarte", 14, 5, 9, 412, 361, {"costa-norte|vento_gt3": lap(100870, 96, 88), "lakeside|vento_gt3": lap(93410, 61, 50), "karthalle|kart_270": lap(48120, 120, 111)}, 900, 30),
+              ("Rui Prata", 12, 3, 7, 350, 280, {"costa-norte|vento_gt3": lap(101560, 80, 60), "sierra-alta|lince_gt3": lap(121300, 44, 31)}, 700, 160), ("Marta Reis", 6, 0, 2, 120, 96, {"costa-norte|lince_gt3": lap(100410, 40, 33)}, 260, 60)]
+    data = {str(76561190000000001 + i): {"Name": n, "LastSeen": "2026-01-02T21:00:00Z", "Km": km * 1.9, "Laps": laps, "CleanLaps": clean, "CarContacts": 11 + i, "WallContacts": 7 + i, "Cuts": laps - clean, "Races": races, "Finishes": races - 1, "Wins": wins, "Podiums": pod,
+                                                "RecentKm": km, "RecentIncidents": bad, "Tracks": t} for i, (n, races, wins, pod, laps, clean, t, km, bad) in enumerate(people)}
+    (root / "stats").mkdir(exist_ok=True)
+    (root / "stats/players.json").write_text(json.dumps(data), "utf-8")
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8095
     with tempfile.TemporaryDirectory() as tmp:
         data, share = Path(tmp) / "data", Path(tmp) / "share"
         make(data)
+        past(data)
         share.mkdir()
         for name, size in (("Lakeside Park 1.2.zip", 640), ("Vento GT3 pack.rar", 85), ("Karthalle Sued.7z", 210)):
             with open(share / name, "wb") as f:
                 f.truncate(size * 1_000_000)
-        url = Fake(data, "demo-admin").serve()[1]
+        url = Fake(data, "demo-admin", float(os.environ.get("LAP", 110))).serve()[1]
         app = App(data, tmp, url, url, share, True)
         app.friends.save({"on": True, "downloads": True, "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
         for item in app.friends.items():

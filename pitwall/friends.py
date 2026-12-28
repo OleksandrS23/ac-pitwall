@@ -3,6 +3,7 @@
 Run it in a container of its own: python -m pitwall.friends. It knows no password of the game and has none of its files, only
 the folder with the downloads, read only. What it shows comes from the feed of Pitwall (feed.py). See docs/friends.md.
 """
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -20,9 +21,9 @@ from pathlib import Path
 from .remote import Offline, _call
 from .web import SAFE, Replies
 
-PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
+PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"/config": 2, "/live": 1, "/cars": 0.1, "/map": 5}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 
 
@@ -33,14 +34,16 @@ class Busy(Exception):
 class Site:
     def __init__(self, feed, folder, downloads=6):
         self.feed, self.folder = feed.rstrip("/"), Path(folder)
-        self.kept, self.locks = {}, {k: threading.Lock() for k in KEEP}
+        self.kept, self.locks = {}, {}
         self.slots = threading.BoundedSemaphore(downloads)
         self.fails, self.lock = {}, threading.Lock()
 
     def ask(self, path):
-        with self.locks[path]:
+        with self.lock:
+            lock = self.locks.setdefault(path, threading.Lock())
+        with lock:
             at, value = self.kept.get(path, (0, None))
-            if not at or time.monotonic() - at > KEEP[path]:
+            if not at or time.monotonic() - at > KEEP[path.split("/")[1]]:
                 try:
                     value = _call(self.feed + path, timeout=5)
                 except (Offline, urllib.error.HTTPError):
@@ -117,12 +120,18 @@ def make_handler(site):
             if path == "/api/site":
                 shut = conf["on"] and conf["all"] and not known
                 return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
-                                        "note": "" if shut else conf.get("note", ""), "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
             if not conf["on"] or conf["all"] and not known:
                 return self.reply(403, {"error": "Not available."})
             if path in ("/api/live", "/api/cars", "/api/map"):
                 value = site.ask(path[4:])
                 return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
+            if path == "/api/drivers" or re.fullmatch(r"/api/driver/\d{1,3}", path):
+                value = site.ask(path[4:])
+                return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
+            if re.fullmatch(r"/api/picture/\d{1,3}", path):
+                value = site.ask(path[4:])
+                return self.reply(200, base64.b64decode(value["jpg"]), "image/jpeg") if value else self.reply(404, {"error": "Not found."})
             if path.startswith("/files/"):
                 name = urllib.parse.unquote(path[7:])
                 if not known or not any(x.get("file") == name for x in conf["items"]):

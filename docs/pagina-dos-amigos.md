@@ -6,7 +6,7 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 
 É opcional, e está desligada até a ligares.
 
-![A página dos amigos](friends.png)
+![A página dos amigos, com a ficha de um piloto aberta](friends.png)
 
 *Imagem da demonstração, com pistas, carros e pilotos inventados.*
 
@@ -15,6 +15,7 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 | | |
 |---|---|
 | Ver o mapa, as posições, as voltas, os tempos e a meteorologia | Sim, quem tiver o endereço. Também podes pedir um código aqui |
+| Ver tudo sobre um piloto | O mesmo |
 | Sacar mods | Só com o teu código |
 | Mudar alguma coisa, ou ver as definições, o chat ou as passwords | Não |
 
@@ -100,9 +101,25 @@ Precisas de um nome que aponte para tua casa, por exemplo um grátis do [DuckDNS
 
 O proxy usa as portas 80 e 443. Se já funciona para outros sites, não há nada para abrir no router. **Não encaminhes a 8097**: sem o proxy não há HTTPS.
 
+## Tudo sobre um piloto
+
+Carrega num nome da lista ou num carro do mapa. A ficha mostra:
+
+- **Neste momento:** velocidade, mudança, rotações, acelerador, travão, e como vai a volta comparada com a melhor dele, naquele ponto da pista.
+- **Contra os outros:** quem vai à frente e atrás, a quantos segundos e metros, e quem fez a melhor última volta. Carrega num deles para passares à ficha dele.
+- **Volta a volta:** todas as voltas desde o início da sessão, com setores, posição e velocidade máxima.
+- **Neste servidor até agora:** corridas, vitórias, pódios, distância, segurança e a melhor volta em cada pista.
+
+Com **Sou eu**, a ficha abre sozinha sempre que estiveres em pista. Fica só naquele browser e não é uma conta: só se lembra do nome.
+
+Por baixo da corrida há uma lista de quem já correu no servidor, que também funciona com ele desligado. Podes desligar estas estatísticas em **Amigos**. As contas Steam nunca aparecem.
+
+*Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. O desgaste dos pneus só se sabe nos bots: o servidor não conhece o dos jogadores. Os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
+
 ## Como funcionam os downloads
 
 - Quando instalas um mod na página **Mods**, escolhes o que os amigos recebem: **o ficheiro**, **só um link** para o site do autor, ou **nada**. Com o ficheiro, aparece sozinho na página deles.
+- Estão num separador só deles, **Mods para sacar**, com o número dos que ainda faltam.
 - Cada mod é um download próprio, por isso ninguém tem de sacar tudo outra vez por causa de um novo. A página marca o que cada amigo já tem. Isso fica no browser dele: noutro browser começa do zero.
 - Os ficheiros que puseres à mão na pasta (zip, rar, 7z, txt, pdf) aparecem em **Amigos**, escondidos, até os mostrares. Dá jeito para packs que já tinhas.
 - Se desfizeres um mod que era novo, o download dele fica escondido.
@@ -126,6 +143,7 @@ O proxy usa as portas 80 e 443. Se já funciona para outros sites, não há nada
 |---|---|
 | **Amigos** diz que é preciso juntar primeiro | Falta `FEED_PORT` no serviço `pitwall`. |
 | A página diz que não consegue chegar ao server | `pitwall` e `pitwall-friends` precisam da mesma rede (`friends`), e o `FEED_URL` da mesma porta que o `FEED_PORT`. |
+| A ficha de um piloto fica vazia | O `LiveView` está desligado em `cfg/plugin_web_portal_cfg.yml`. Liga-o e reinicia o servidor. |
 | A Pitwall não consegue escrever na pasta | O dono é outro. Corre outra vez o `chown` do passo 1. |
 | "Demasiados códigos errados" | Depois de 8 códigos errados, esse endereço espera 15 minutos. |
 | O proxy diz 502 | O endereço ou a porta do passo 2 não é o que está no proxy. |

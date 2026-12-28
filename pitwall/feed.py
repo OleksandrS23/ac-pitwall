@@ -4,6 +4,7 @@ The friends' page runs in a container of its own (friends.py), which can be on t
 no access to its files and no way to change anything. All it can do is ask this server, on a network without published ports,
 for the few things below.
 """
+import base64
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
+from .drivers import Follower, alias, profiles
 from .files import BadRequest
 from .web import Replies, save_private
 
@@ -44,7 +46,7 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        return {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "secret": "", "items": {}, **d}
+        return {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "secret": "", "salt": "", "items": {}, **d}
 
     def files(self):
         out = {}
@@ -65,13 +67,14 @@ class Friends:
 
     def state(self):
         d = self.load()
-        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all")}}
+        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats")}}
 
     def save(self, new):
         with self.lock:
             d = self.load()
             for k in ("on", "downloads", "all"):
                 d[k] = bool(new.get(k))
+            d["stats"], d["salt"] = bool(new.get("stats", True)), d["salt"] or secrets.token_hex(16)
             d["title"], d["note"] = str(new.get("title") or "").strip()[:80], str(new.get("note") or "").strip()[:2000]
             code = str(new.get("code") or "").strip()
             if not code and (d["downloads"] or d["all"]):
@@ -132,7 +135,7 @@ class Friends:
         if not d["on"]:
             return {"on": False}
         items = [{k: v for k, v in x.items() if k != "show"} for x in self.items(d) if x["show"]] if d["downloads"] else []
-        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "secret")}, "items": items}
+        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "secret")}, "items": items}
 
 
 class Feed:
@@ -140,6 +143,7 @@ class Feed:
 
     def __init__(self, app):
         self.app, self.kept, self.lock, self.docker = app, {}, threading.Lock(), (-9, None)
+        self.follower = Follower(app, self._running)
 
     def _status(self):
         at, value = self.docker
@@ -147,6 +151,11 @@ class Feed:
             value = self.app.guard.status()
             self.docker = (time.monotonic(), value)
         return value
+
+    def _running(self):
+        """No need to go looking for a server that Docker says is stopped."""
+        docker = self._status()
+        return bool(docker["running"] or docker.get("error"))
 
     def _once(self, key, seconds, work):
         with self.lock:
@@ -158,9 +167,7 @@ class Feed:
 
     def _state(self):
         def ask():
-            # no need to go looking for a server that Docker says is stopped
-            docker = self._status()
-            if not docker["running"] and not docker.get("error"):
+            if not self._running():
                 return None
             try:
                 return self.app.try_ask("/api/admin/state")
@@ -170,19 +177,50 @@ class Feed:
 
     def _names(self):
         g = self.app.game
-        return self._once("names", 20, lambda: ({t["key"]: t["title"] for t in g.tracks()}, {c["key"]: c["title"] for c in g.classes()}, {c["key"]: c["name"] for c in g.cars()}))
+        return self._once("names", 20, lambda: ({t["key"]: t["title"] for t in g.tracks()}, {c["key"]: c["title"] for c in g.classes()}, {c["key"]: c for c in g.cars()},
+                                             {t["folder"] + ("-" + t["config"] if t["config"] else ""): t["title"] for t in g.tracks()}))
 
     def live(self):
-        state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()
+        state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()[:3]
         out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state)}
         if state:
             s, w = state.get("session") or {}, state.get("weather") or {}
             out |= {"session": {k: s.get(k) for k in SESSION}, "weather": {k: w.get(k) for k in WEATHER}, "safetyCar": self.app.safety_car(),
-                    "cars": [{**{k: c.get(k) for k in IN_LIST}, "car": cars.get(c.get("model"), c.get("model"))} for c in state.get("cars", [])]}
+                    "cars": [{**{k: c.get(k) for k in IN_LIST}, "car": cars.get(c.get("model"), {}).get("name") or c.get("model"), "who": self._who(c)} for c in state.get("cars", [])]}
         return out
 
     def cars(self):
         return [{k: c.get(k) for k in ON_MAP} for c in (self._state() or {}).get("cars", [])]
+
+    def _who(self, car):
+        """The player behind a car, under the name used in drivers(). Never the account itself."""
+        d = self.app.friends.load()
+        return alias(d["salt"], car["guid"]) if d["stats"] and d["salt"] and not car.get("bot") and car.get("guid") else None
+
+    def driver(self, ident):
+        d = self.follower.driver(ident)
+        if d:
+            car = self._names()[2].get(d["model"], {})
+            d |= {"car": car.get("name") or d["model"], "brand": car.get("brand"), "power": car.get("power"),
+                  "who": next((self._who(c) for c in (self._state() or {}).get("cars", []) if c.get("id") == ident), None)}
+        return d
+
+    def drivers(self):
+        d, (_, _, cars, titles), now = self.app.friends.load(), self._names(), self.app.game.current()[0]
+        if not d["stats"] or not d["salt"]:
+            return {"track": None, "drivers": []}
+        t = self._once("track " + now, 20, lambda: next((t for t in self.app.game.tracks() if t["key"] == now), None))
+        return {"track": t and t["folder"] + ("-" + t["config"] if t["config"] else ""),
+                "drivers": profiles(self.app.store.root / "stats/players.json", d["salt"], titles, {k: c["name"] for k, c in cars.items()})}
+
+    def picture(self, ident):
+        """The livery of a slot. The game gives every slot a fixed one."""
+        try:
+            slot = self.app.game.liveries(self.app.game.current()[1])["slots"][ident]
+        except (BadRequest, IndexError):
+            return None
+        image = self.app.game.preview(slot["car"], slot["skin"])
+        return {"jpg": base64.b64encode(image).decode()} if image else None
 
     def map(self):
         def ask():
@@ -193,13 +231,17 @@ class Feed:
 
 def make_feed(app):
     feed = Feed(app)
+    feed.follower.start()
 
     class Handler(Replies, BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": app.friends.public, "/live": feed.live, "/cars": feed.cars, "/map": feed.map}.get(self.path)
+            work = {"/config": app.friends.public, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers}.get(self.path)
+            one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
+            if one:
+                work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
             try:
                 if not work or self.path != "/config" and not app.friends.load()["on"]:
                     return self.reply(404, {"error": "Not found."})

@@ -6,7 +6,7 @@ A separate page where your friends watch the race live, on the map and in the ti
 
 It is optional, and off until you turn it on.
 
-![The page for the friends](friends.png)
+![The page for the friends, with the card of a driver open](friends.png)
 
 *Picture of the demo, with invented tracks, cars and drivers.*
 
@@ -15,6 +15,7 @@ It is optional, and off until you turn it on.
 | | |
 |---|---|
 | See the map, positions, laps, times and weather | Yes, everybody with the address. You can ask for a code here too |
+| See everything about a driver | The same |
 | Download mods | Only with your code |
 | Change anything, or see your settings, the chat or the passwords | No |
 
@@ -100,9 +101,25 @@ You need a name that points to your home, for example a free one from [DuckDNS](
 
 The proxy uses the ports 80 and 443. If it already works for other sites, there is nothing to open on the router. **Do not forward 8097**: without the proxy there is no HTTPS.
 
+## Everything about a driver
+
+Press a name in the list or a car on the map. The card shows:
+
+- **Right now:** speed, gear, revs, throttle, brake, and how the lap compares with the driver's own best one, at that point of the track.
+- **Against the others:** who is ahead and behind, by how many seconds and metres, and who had the better last lap. Press one to go to their card.
+- **Lap by lap:** every lap since the session began, with sectors, position and top speed.
+- **On this server so far:** races, wins, podiums, distance, safety rating and best lap on each track.
+
+With **This is me**, the card opens by itself whenever you are on track. It is kept in that browser only, and it is no account: it only remembers the name.
+
+Below the race is a list of everybody who raced on the server, which also works while it is off. You can turn those statistics off under **Friends**. Steam accounts are never shown.
+
+*Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. The tyre wear of players is not known to the server, only that of the bots. The live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
+
 ## How the downloads work
 
 - When you install a mod on the **Mods** page, you choose what your friends get: **the file**, **only a link** to the site of the author, or **nothing**. With the file, it shows up on their page by itself.
+- They are on a tab of their own, **Mods to download**, with the number of the ones still missing.
 - Each mod is a download of its own, so nobody has to get everything again because of a new one. The page marks what each friend has. That is kept in their browser: another browser starts from zero.
 - Files you put in the folder yourself (zip, rar, 7z, txt, pdf) appear under **Friends**, hidden, until you show them. That is good for packs you already had.
 - Undo a mod that was new, and its download is hidden.
@@ -126,6 +143,7 @@ The proxy uses the ports 80 and 443. If it already works for other sites, there 
 |---|---|
 | **Friends** says it has to be added first | `FEED_PORT` is missing in the `pitwall` service. |
 | The page says it cannot reach the server | `pitwall` and `pitwall-friends` need the same network (`friends`), and `FEED_URL` the same port as `FEED_PORT`. |
+| A driver's card stays empty | `LiveView` is off in `cfg/plugin_web_portal_cfg.yml`. Turn it on and restart the server. |
 | Pitwall cannot write in the folder | Its owner is another one. Run the `chown` of step 1 again. |
 | "Too many wrong codes" | After 8 wrong codes, that address waits 15 minutes. |
 | The proxy says 502 | The address or the port of step 2 is not the one in the proxy. |

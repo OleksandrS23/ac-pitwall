@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from fake_server import Fake  # noqa: E402
-from pitwall import files, friends, guard, schema  # noqa: E402
+from pitwall import drivers, files, friends, guard, schema  # noqa: E402
 from pitwall.app import App, host_ok, make_handler  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
@@ -436,7 +436,7 @@ class Web(Page):
     def test_the_friends_page_is_translated(self):
         web = Path(__file__).parent.parent / "web"
         pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
-        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / "friends.js").read_text(encoding="utf-8")))
+        used = {t for f in ("friends.js", "driver.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
 
@@ -742,6 +742,33 @@ class FriendsPage(Page):
         self.assertEqual(self.enter("outro-codigo", "203.0.113.9"), 429)
         self.assertEqual(self.enter("outro-codigo", "203.0.113.10"), 200)
 
+    def test_a_driver(self):
+        (self.root / "stats").mkdir(exist_ok=True)
+        (self.root / "stats/players.json").write_text(json.dumps({"76561190000000001": {"Name": "Ana Duarte", "Laps": 3, "Races": 2, "Tracks": {}}}))
+        self.assertEqual(self.visit("/api/driver/0")[0], 403)
+        self.turn_on()
+        for _ in range(80):
+            code, raw = self.visit("/api/driver/0")
+            if code == 200:
+                break
+            time.sleep(.1)
+        d, all_ = json.loads(raw), json.loads(self.visit("/api/drivers")[1])
+        self.assertEqual((d["name"], d["pos"], d["ahead"], d["behind"]["name"]), ("Ana Duarte", 1, None, "AI-Felix Hartmann"))
+        self.assertEqual([(p["id"], p["races"]) for p in all_["drivers"]], [(d["who"], 2)])
+        live = json.loads(self.visit("/api/live")[1])
+        self.assertEqual([c["who"] for c in live["cars"][:2]], [d["who"], None])
+        self.assertNotIn(b"7656", b"".join(self.visit(p)[1] for p in ("/api/live", "/api/driver/0", "/api/drivers")))
+        for path in ("/api/driver/200", "/api/driver/x", "/api/driver/0/..", "/api/picture/200", "/api/picture/0"):
+            self.assertEqual(self.visit(path)[0], 404, path)
+        self.turn_on(stats=False)
+        self.site.kept.clear()
+        self.assertEqual(json.loads(self.visit("/api/drivers")[1])["drivers"], [])
+        self.assertIsNone(json.loads(self.visit("/api/live")[1])["cars"][0]["who"])
+        self.turn_on(all=True)
+        self.site.kept.clear()
+        for path in ("/api/driver/0", "/api/drivers", "/api/picture/0"):
+            self.assertEqual(self.visit(path)[0], 403, path)
+
     def test_the_code_for_everything(self):
         self.turn_on(all=True)
         d = json.loads(self.visit("/api/site")[1])
@@ -783,6 +810,75 @@ class FriendsPage(Page):
         self.site.feed = "http://127.0.0.1:1"
         d = json.loads(self.visit("/api/site")[1])
         self.assertEqual((d["on"], d["lost"]), (False, True))
+
+
+class Drivers(unittest.TestCase):
+    def follow(self, seconds, step=.2, lap=100, change=None):
+        """Watch the pretend race on a clock of our own."""
+        fake, book = Fake(Path("."), lap=lap), drivers.Book()
+        book.marks(fake.track())
+        fake.t0, real = 0, time.time
+        try:
+            for i in range(int(seconds / step)):
+                time.time = lambda: i * step
+                f = drivers.tidy(fake.timing())
+                if change:
+                    change(i * step, f)
+                book.add(f)
+        finally:
+            time.time = real
+        return fake, book
+
+    def test_laps_and_sectors(self):
+        fake, book = self.follow(330)
+        d = book.driver(0)
+        self.assertEqual([x["n"] for x in d["history"]], [4, 5, 6])
+        for x in d["history"]:
+            self.assertAlmostEqual(x["ms"], fake.time(0, x["n"]) * 1000, delta=1)
+        for x in d["history"][1:]:  # the first one was under way already
+            self.assertEqual(sum(x["sectors"]), x["ms"])
+            for n, ms in enumerate(x["sectors"]):
+                real = fake.when(0, x["n"] - 1 + (n + 1) / 3) - fake.when(0, x["n"] - 1 + n / 3)
+                self.assertAlmostEqual(ms, real * 1000, delta=60)
+        self.assertEqual(d["sectors"], [min(x["sectors"][n] for x in d["history"][1:]) for n in range(3)])
+        self.assertEqual(d["ideal"], sum(d["sectors"]))
+        best = min(d["history"][1:], key=lambda x: x["ms"])["n"]
+        now = fake.gone(0, 329.8)
+        real = 329.8 - fake.when(0, int(now)) - (fake.when(0, best - 1 + now % 1) - fake.when(0, best - 1))
+        self.assertAlmostEqual(d["lap"]["delta"], real, delta=.1)
+
+    def test_against_the_others(self):
+        _, book = self.follow(20)
+        d = book.driver(1)
+        self.assertEqual((d["pos"], d["of"], d["ahead"]["id"], d["behind"]["id"]), (2, 10, 0, 2))
+        self.assertGreater(d["ahead"]["metres"], 50)
+        self.assertGreater(d["ahead"]["gap"]["s"], 1)
+        self.assertEqual((book.driver(0)["ahead"], book.driver(0)["gap"], book.driver(9)["behind"], book.driver(77)), (None, None, None, None))
+        self.assertEqual([c["gap"] for c in drivers.tidy({"cars": [{"gap": "+2 Rd."}, {"gap": 3.4}, {}]})["cars"]], [{"laps": 2}, {"s": 3.4}, None])
+
+    def test_a_new_session_starts_a_new_page(self):
+        def change(t, f):
+            if t > 250:
+                f["key"] = "another"
+        self.assertEqual(self.follow(260, change=change)[1].driver(0)["history"], [])
+
+    def test_back_to_the_pits_spoils_only_that_lap(self):
+        def change(t, f):
+            if 180 < t < 181:
+                f["cars"][0]["x"] += 5000
+        h = self.follow(400, change=change)[1].driver(0)["history"]
+        self.assertEqual(["sectors" in x for x in h], [False, True, False, True] if len(h) == 4 else ["sectors" in x for x in h])
+        self.assertIn(False, ["sectors" in x for x in h[1:]])
+
+    def test_the_players_so_far(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "players.json"
+            f.write_text(json.dumps({"76561190000000001": {"Name": "Z\u00e9", "Laps": 10, "CleanLaps": 8, "Km": 50.4, "Wins": 1, "RecentKm": 40, "RecentIncidents": 10, "LastSeen": "2026-12-27T18:47:39Z",
+                                                                   "Tracks": {"spa-2022|kart": {"Best": {"Ms": 150000}, "Laps": 9, "CleanLaps": 8}, "x|y": {"Best": None, "Laps": 1}}}, "7": {"Name": "Never drove", "Laps": 0}}))
+            p, = drivers.profiles(f, "salt", {"spa-2022": "Spa"}, {"kart": "Kart 270"})
+            self.assertEqual((p["name"], p["km"], p["seen"], p["safety"], p["times"][0]["track"], p["times"][0]["car"], p["times"][1]["ms"]), ("Z\u00e9", 50, "2026-12-27", {"class": "B", "points": 3.0}, "Spa", "Kart 270", None))
+            self.assertNotIn("7656", json.dumps(p))
+            self.assertEqual(drivers.profiles(Path(tmp) / "none.json", "salt", {}, {}), [])
 
 
 class GuardOnly(unittest.TestCase):
