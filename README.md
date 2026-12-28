@@ -30,9 +30,11 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 | **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, and the last 5 can be undone. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
 
-| Settings, with the basics first | On the phone, for you | And for your friends |
-|---|---|---|
-| ![Settings in categories](docs/settings.png) | <img src="docs/phone.png" alt="The live page on a phone" width="230"> | <img src="docs/phone-vote.png" alt="The vote on a phone" width="230"> |
+![Settings in categories](docs/settings.png)
+
+| On your phone | On your friends' phones |
+|:---:|:---:|
+| <img src="docs/phone.png" alt="The live page on a phone" width="320"> | <img src="docs/phone-vote.png" alt="The vote on a phone" width="320"> |
 
 ## For your friends
 
