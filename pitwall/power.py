@@ -68,6 +68,9 @@ class Power(threading.Thread):
         while True:
             try:
                 self.look(time.monotonic())
+                if self.app.guard.status()["running"]:
+                    with self.app.lock:
+                        self.app.end_once()
             except Exception as e:
                 print("power:", type(e).__name__, e, flush=True)
             time.sleep(STEP)

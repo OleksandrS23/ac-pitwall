@@ -731,6 +731,47 @@ class Rules(Page):
         self.assertEqual(self.post("class", **{**new, "create": False}, values={"SERVER.FUEL_RATE": None})[0], 200)
         self.assertNotIn("FUEL_RATE", self.text("copia"))
 
+    def test_rules_for_one_race(self):
+        (self.root / "presets/classes/gt/extra_cfg.yml").write_text("MinimumCSPVersion: 3465\n", "utf-8")
+        before, history = self.text("gt"), len(self.get("history"))
+        self.fake.calls.clear()
+        other = {"SERVER.FUEL_RATE": 0, "SERVER.DAMAGE_MULTIPLIER": None}
+        self.assertEqual(self.post("change", track="alg", values=other, **{"class": "gt"})[0], 200)
+        self.assertEqual([c[1] for c in self.fake.calls], [{"action": "class", "text": "pitwall-once-1"}])
+        (self.root / "current-preset").write_text("alg+pitwall-once-1")  # what the server does then
+        rot = self.root / "rotation.yml"
+        rot.write_text(re.sub(r"(?m)^Class:.*", "Class: pitwall-once-1", rot.read_text()))
+        self.assertEqual((self.text("gt"), len(self.get("history"))), (before, history))
+        self.assertIn("3465", (self.root / "presets/classes/pitwall-once-1/extra_cfg.yml").read_text("utf-8"))
+        game = self.get("game")
+        self.assertEqual(game["current"], {"track": "alg", "class": "gt", "once": {"SERVER.FUEL_RATE": "0", "SERVER.DAMAGE_MULTIPLIER": None}})
+        self.assertNotIn("pitwall-once-1", {c["key"] for c in game["classes"]})
+        self.assertFalse([f for f in self.get("files") if "once" in f])
+        self.assertEqual(self.get("settings?scope=base")["values"]["SERVER.FUEL_RATE"]["active"], "0")
+        self.assertEqual(self.post("class-delete", key="gt")[0], 400)
+        # it runs: the class goes back, so that the next track has the real one, and a restart keeps the race
+        self.fake.calls.clear()
+        self.app.end_once()
+        self.assertEqual(self.fake.calls, [("/api/tools/action", {"action": "class", "text": "gt next"})])
+        rot.write_text(rot.read_text().replace("Class: pitwall-once-1", "Class: gt"))
+        self.app.end_once()
+        self.assertEqual(len(self.fake.calls), 1)
+        self.post("power", action="restart")
+        self.assertEqual(yaml_read(rot.read_text())["Class"], "pitwall-once-1")
+        # once more goes to the other copy, and without changes back to the class
+        self.fake.calls.clear()
+        self.post("change", track="alg", values={"SERVER.FUEL_RATE": 50}, **{"class": "gt"})
+        self.post("change", track="alg", **{"class": "gt"})
+        self.assertEqual([c[1]["text"] for c in self.fake.calls], ["pitwall-once-2", "gt"])
+        for wrong in ({"values": {"SERVER.FUEL_RATE": 9999}}, {"values": {"PRESET.X": 1}}, {"class": "pitwall-once-1"}):
+            self.assertEqual(self.post("change", **{"track": "alg", "class": "gt", **wrong})[0], 400, wrong)
+
+    def test_rules_for_one_race_while_off(self):
+        self.fake.running = False
+        self.assertEqual(self.post("change", track="alg", values={"SERVER.FUEL_RATE": 0}, **{"class": "gt"})[0], 200)
+        self.assertEqual((self.root / "current-preset").read_text(), "alg+pitwall-once-1")
+        self.assertEqual(self.get("live")["current"], {"track": "alg", "class": "gt"})
+
     def test_same_race_with_other_rules_starts_again(self):
         self.fake.calls.clear()
         self.assertIn("already", self.post("change", track="alg", **{"class": "gt"})[1]["message"])

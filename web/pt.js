@@ -848,7 +848,7 @@ export default {
  "Kind of race: F1, GT3, karts…": "Tipo de corrida: F1, GT3, karts…",
  "Class: GT3 Sprint, GT3 Night…": "Categoria: GT3 Sprint, GT3 Noite…",
  "only in this class": "só nesta categoria",
- "Change what you like for this race. Then save it in the class, or make a new class out of it.": "Muda o que quiseres para esta corrida. Depois guarda na categoria, ou cria uma categoria nova com isto.",
+ "Change what you like for this race. Then change without saving, save it in the class, or make a new class out of it.": "Muda o que quiseres para esta corrida. Depois muda sem guardar, guarda na categoria, ou cria uma categoria nova com isto.",
  "Rules of {0}": "Regras de {0}",
  "{0} in the rules": "{0} nas regras",
  "Undo changes": "Desfazer alterações",
@@ -864,5 +864,7 @@ export default {
  "What you do not change here follows the general rules.": "O que não mudares aqui segue as regras gerais.",
  "General rules": "Regras gerais",
  "They apply to every class and track that has no rule of its own. The rest is in Settings.": "Valem para todas as categorias e pistas que não têm regra própria. O resto está em Definições.",
- "New class: {0}.": "Categoria nova: {0}."
+ "New class: {0}.": "Categoria nova: {0}.",
+ "Change without saving": "Mudar sem guardar",
+ "The race on now runs with these changes. They are not saved.": "A corrida atual está com estas alterações. Não estão guardadas."
 };

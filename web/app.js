@@ -389,8 +389,9 @@ async function racePage(page) {
   const sum = h("div", { class: "savebar always" }), ready = h("div", { class: "chips" }), kinds = h("div", { class: "groups", role: "group", "aria-label": T("Groups of saved races") });
   const groupOf = r => game.classes.find(c => c.key === r.split("+")[1])?.group || "Other";
   let group = game.races.includes(`${track}+${cls}`) ? groupOf(`${track}+${cls}`) : "";
-  const rules = rulesBox(() => { summary(); }), about = h("summary"), box = h("details", { class: "panel rulesof", open: true }, about, h("p", { class: "hint" }, T("Change what you like for this race. Then save it in the class, or make a new class out of it.")), rules.root);
-  dirty = () => rules.count() > 0;
+  const rules = rulesBox(() => { summary(); }), about = h("summary"), box = h("details", { class: "panel rulesof", open: true }, about, h("p", { class: "hint" }, T("Change what you like for this race. Then change without saving, save it in the class, or make a new class out of it.")), rules.root);
+  const running = () => track === game.current.track && cls === game.current.class && JSON.stringify(Object.entries(rules.changes()).sort()) === JSON.stringify(Object.entries(game.current.once || {}).sort());  // these changes are what is on now
+  dirty = () => rules.count() > 0 && !running();
   const reload = keep => rules.load(track, cls, keep).catch(e => toast(e.message, true));
   const find = () => [game.tracks.find(t => t.key === track), game.classes.find(c => c.key === cls)];
   const problem = () => {
@@ -451,21 +452,26 @@ async function racePage(page) {
     const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
     const n = rules.count();
     about.replaceChildren(T("Rules of {0}", c?.title || "?"), n ? h("span", { class: "tag" }, plural(n, T("unsaved change"), T("unsaved changes"))) : "");
-    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes), n > 0 && h("small", {}, T("{0} in the rules", plural(n, T("unsaved change"), T("unsaved changes"))))),
+    sum.replaceChildren(h("span", {}, h("strong", {}, comboTitle({ track, class: cls })), (p || boxes) && h("small", { class: p ? "error" : "" }, p || boxes), n > 0 && h("small", {}, running() ? T("The race on now runs with these changes. They are not saved.") : T("{0} in the rules", plural(n, T("unsaved change"), T("unsaved changes"))))),
       h("div", { class: "row" }, n > 0 && button(T("Undo changes"), () => reload(false), "quiet"), n > 0 && c && button(T("Save in {0}", c.title), keepRules), n > 0 && c && button(T("New class with this"), newRules), !n && button(saved ? T("Remove from saved") : T("Save race"), async b => { if (await act(b, () => api("race", { track, class: cls, keep: !saved }))) { await loadGame(); if (!saved) group = groupOf(`${track}+${cls}`); drawR(); summary(); } }, "", { disabled: !saved && !!p }),
-        button(n > 0 ? T("Save and change now") : T("Change now"), async b => {
+        n > 0 && button(T("Save and change now"), b => go(b, true), "", { disabled: !!p }),
+        button(n > 0 ? T("Change without saving") : T("Change now"), b => go(b, false), "main", { disabled: !!p })));
+  }
+  async function go(b, save) {
           let again = false;
-          if (rules.count()) {
+          if (!rules.ok()) return;
+          if (save && rules.count()) {
             const how = await saveHow();
             if (!how || !await (how === "new" ? newRules(b) : keepRules(b))) return;
             again = true;
           }
           const n = (live?.state?.cars || []).filter(x => !x.bot).length;
           if (n && !await ask(T("Change the race now?"), plural(n, T("person has to join the server again."), T("people have to join the server again.")), T("Change now"), true)) return;
-          await act(b, () => api("change", { track, class: cls, again })); poll();
-        }, "main", { disabled: !!p })));
+          const values = rules.changes();  // without saving, they count for this race only
+          if (await act(b?.isConnected ? b : null, () => api("change", { track, class: cls, again, values }))) { game.current = { track, class: cls, once: values }; summary(); }
+          poll();
   }
-  drawT(); drawC(); drawR(); summary(); reload(false);
+  drawT(); drawC(); drawR(); summary(); reload(false).then(() => rules.set(game.current.once || {}));
   page.replaceChildren(h("h1", {}, T("Race")), h("section", {}, h("h2", {}, T("Saved races")), kinds, ready),
     h("div", { class: "pair" }, h("section", {}, h("h2", {}, T("Track")), filterBox(T("Search tracks"), "ft", q => { qt = q; drawT(); }), tl),
       h("section", {}, h("h2", {}, T("Class")), filterBox(T("Search classes"), "fc", q => { qc = q; drawC(); }), cl)), box, sum);
@@ -498,7 +504,7 @@ function field(f, value, opts, changed) {
   const isChanged = () => cleared ? opts.canClear : (f.type === "bool" ? read() !== initial : read() !== initial && (read() !== "" || mayBeEmpty));
   const quick = percent && h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": f.label, checked: Number(value) > 0, onchange: () => { input.value = quick.checked ? Number(value) || 100 : 0; update(); } });
   const reset = opts.canClear && value != null && button(T("Use the base value"), () => { cleared = !cleared; input.disabled = cleared; reset.textContent = cleared ? T("Keep this one") : T("Use the base value"); update(); }, "quiet");
-  const row = h("div", { class: "field" + (f.type === "bool" || onoff ? " bool" : input.localName === "textarea" ? " long" : "") }, h("div", { class: "about" }, h("label", { htmlFor: id }, f.label), opts.tag && h("span", { class: "tag" }, opts.tag), f.help && h("small", {}, f.help), opts.note), h("div", { class: "input" }, quick, input, f.unit && h("span", { class: "unit" }, f.unit), opts.extra, reset));
+  const row = h("div", { class: "field" + (f.type === "bool" || onoff ? " bool" : input.localName === "textarea" ? " long" : "") }, h("div", { class: "about" }, h("label", { htmlFor: id }, f.label), opts.quick ? (opts.tag || reset) && h("div", { class: "own" }, opts.tag && h("span", { class: "tag" }, opts.tag), reset) : opts.tag && h("span", { class: "tag" }, opts.tag), f.help && h("small", {}, f.help), opts.note), h("div", { class: "input" }, quick, input, f.unit && h("span", { class: "unit" }, f.unit), opts.extra, !opts.quick && reset));
   function update() { if (quick) quick.checked = Number(input.value) > 0; row.classList.toggle("changed", isChanged()); changed(); }
   input.addEventListener("input", update);
   const set = v => { if (v === null) { if (reset && !cleared) reset.click(); return; } if (input.type === "checkbox") input.checked = v === true || v === "1"; else input.value = v; update(); };
@@ -526,7 +532,8 @@ function rulesBox(changed) {
     changed();
   }
   const bad = () => all.find(x => x.f.get() !== undefined && !x.f.valid());
-  return { root, load, changes, count: () => Object.keys(changes()).length, ok: () => { const x = bad(); if (x) { x.f.row.scrollIntoView({ block: "center" }); x.f.check(); } return !x; }, forget: () => { turn++; all = []; } };
+  const set = values => { for (const x of all) if (x.id in values) x.f.set(values[x.id]); };
+  return { root, load, set, changes, count: () => Object.keys(changes()).length, ok: () => { const x = bad(); if (x) { x.f.row.scrollIntoView({ block: "center" }); x.f.check(); } return !x; }, forget: () => { turn++; all = []; } };
 }
 
 /** Ask for a name. Gives "" when it was cancelled. */

@@ -21,6 +21,7 @@ TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "La
           ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
 CARS = [("vento_gt3", "Vento GT3", "Vento", 540), ("aro_r8c", "Aro R8 Cup", "Aro", 520), ("lince_gt3", "Lince GT3 Evo", "Lince", 550), ("brisa_mx", "Brisa MX Cup", "Brisa", 160),
         ("kart_270", "Kart 270", "Rua Kart", 9), ("faisca_79", "Faísca 312 (1979)", "Faísca", 510)]
+CASUAL = "ABS_ALLOWED=2\nTC_ALLOWED=2\nSTABILITY_ALLOWED=1\nAUTOCLUTCH_ALLOWED=1\nTYRE_BLANKETS_ALLOWED=1\nDAMAGE_MULTIPLIER=0\nFUEL_RATE=0\nTYRE_WEAR_RATE=0\n"
 CLASSES = [("gt3", "GT3", "Three brands, equal pace", CARS[:3], 4, 20), ("gt3-casual", "GT3 Casual", "All aids, no damage", CARS[:3], 4, 20), ("brisa-cup", "Brisa Cup", "Small, light and close", CARS[3:4], 6, 14),
            ("karts", "Karts", "Nobody lifts", CARS[4:5], 10, 4), ("classics", "Classic Grand Prix", "No aids at all", CARS[5:], 4, 16)]
 
@@ -47,7 +48,7 @@ def make(root):
         put(f"content/cars/{key}/ui/ui_car.json", f'{{"name": "{name}", "brand": "{brand}", "bhp": "{power} bhp"}}')
     for key, title, text, cars, people, bots in CLASSES:
         put(f"presets/classes/{key}/entry_list.ini", "\n".join(f"[CAR_{i}]\nMODEL={cars[i % len(cars)][0]}\nSKIN=\n" + ("AI=fixed\n" if i >= people else "") for i in range(people + bots)))
-        put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n")
+        put(f"presets/classes/{key}/server_cfg.ini", f"[SERVER]\nCARS={';'.join(c[0] for c in cars)}\n{CASUAL if key == 'gt3-casual' else ''}\n[PRESET]\nCLASS_TITLE={title}\nDESCRIPTION={text}\n")
 
 
 def past(root):

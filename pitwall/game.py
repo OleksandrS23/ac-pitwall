@@ -2,7 +2,6 @@
 import re
 import struct
 import unicodedata
-import unicodedata
 from collections import Counter
 
 from . import schema
@@ -10,6 +9,8 @@ from .files import BadRequest, ini_read, ini_set, yaml_list, yaml_list_add, yaml
 
 BOT_FILE = "cfg/plugin_bot_driver_cfg.yml"
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+# Copies of a class with other rules for one race. Never shown. Two, so that the one that runs is not the one being written.
+ONCE = ("pitwall-once-1", "pitwall-once-2")
 
 
 # The group of a class, from its name. The first match wins; GROUP in [PRESET] of the class goes before all of this.
@@ -61,17 +62,58 @@ class Game:
 
     def _folders(self, kind):
         base = self.root / "presets" / kind
-        return sorted(p.name for p in base.iterdir() if (p / ("server_cfg.ini" if kind == "tracks" else "entry_list.ini")).is_file()) if base.is_dir() else []
+        return sorted(p.name for p in base.iterdir() if p.name not in ONCE and (p / ("server_cfg.ini" if kind == "tracks" else "entry_list.ini")).is_file()) if base.is_dir() else []
 
     # ------------------------------------------------------------ what runs
 
     def current(self):
-        """(track, class) that runs, or starts next time."""
+        """(track, class) that runs, or starts next time. A race with rules of its own counts as the class they came from."""
+        track, cls = self.preset()
+        return track, self.origin(cls)
+
+    def preset(self):
+        """The same, with the folder that is really used."""
         track, cls = split(self.store.read("current-preset").strip())
-        return track, cls or self.default_class()
+        return track, cls or self._class_line()
+
+    def _class_line(self):
+        return str(yaml_read(self.store.read("rotation.yml")).get("Class") or "")
 
     def default_class(self):
-        return str(yaml_read(self.store.read("rotation.yml")).get("Class") or "")
+        return self.origin(self._class_line())
+
+    def origin(self, cls):
+        return ini_read(self.store.read(f"presets/classes/{cls}/server_cfg.ini")).get("PRESET", {}).get("ONCE_OF", "") if cls in ONCE else cls
+
+    # ------------------------------------------------------------ rules for one race
+
+    def once(self, track, cls, values):
+        """A hidden copy of the class with these rules. Gives its key. The class itself stays as it is, so there is nothing to undo."""
+        self.check_combo(track, cls)
+        base = f"presets/classes/{cls}/"
+        files = {p.name: self.store.read(base + p.name) for p in (self.root / base).iterdir() if p.is_file()}
+        files["server_cfg.ini"] = ini_set(self._with(files.get("server_cfg.ini", ""), "class", values, track), "PRESET", "ONCE_OF", cls)
+        key = next(k for k in ONCE if k not in (self.preset()[1], self._class_line()))
+        folder = self.root / "presets/classes" / key
+        for name in {p.name for p in folder.iterdir() if p.is_file()} - set(files) if folder.is_dir() else ():
+            self.store._put(f"presets/classes/{key}/{name}", None)
+        for name, text in files.items():
+            self.store._put(f"presets/classes/{key}/{name}", text)
+        return key
+
+    def once_values(self):
+        """The rules that only the race on now has: {field: value}, None where it leaves out what the class says."""
+        track, cls = self.preset()
+        if cls not in ONCE or self.origin(cls) not in self._folders("classes"):
+            return {}
+        saved, now = self.rules(track, self.origin(cls)), self.rules(track, cls)
+        return {k: r["value"] if r["own"] else None for k, r in now.items() if r["value"] != saved[k]["value"]}
+
+    def hold_once(self):
+        """Before a restart: the same race goes on, with its own rules."""
+        cls = self.preset()[1]
+        if cls in ONCE:
+            self.store._put("rotation.yml", yaml_set(self.store.read("rotation.yml"), "Class", cls))
 
     def _ai_state(self, track, config):
         p = self.root / "content/tracks" / track / config / "ai/fast_lane.ai"
@@ -132,7 +174,7 @@ class Game:
 
     def check_combo(self, track, cls):
         t = next((x for x in self.tracks() if x["key"] == track), None)
-        c = next((x for x in self.classes() if x["key"] == cls), None)
+        c = next((x for x in self.classes() if x["key"] == self.origin(cls)), None)
         if not t:
             raise BadRequest("That track is not on the server.")
         if not c:
@@ -154,7 +196,7 @@ class Game:
     def set_next_start(self, track, cls):
         self.prepare(track, cls)
         self.store.write({"rotation.yml": yaml_set(self.store.read("rotation.yml"), "Class", cls),
-                          "current-preset": f"{track}+{cls}"}, f"Next start: {track} · {cls}")
+                          "current-preset": f"{track}+{cls}"}, f"Next start: {track} · {self.origin(cls)}")
 
     def save_race(self, track, cls, keep):
         entry = f"{track}+{cls}"
@@ -274,7 +316,7 @@ class Game:
         self.store.write({f"presets/classes/{key}/entry_list.ini": text}, f"Liveries: {key}")
 
     def save_class(self, key, title, description, models, people, bots, create, group=None, values=None, source=""):
-        if not SLUG.fullmatch(key or ""):
+        if not SLUG.fullmatch(key or "") or key in ONCE:
             raise BadRequest("The code can only have lowercase letters, numbers and hyphens.")
         exists = key in self._folders("classes")
         if create and exists:
@@ -395,7 +437,7 @@ class Game:
     # ------------------------------------------------------------ settings
 
     def _layer_files(self):
-        track, cls = self.current()
+        track, cls = self.preset()
         out = [("base", "cfg/server_cfg.ini")]
         if track and track != "default":
             out.append(("track", f"presets/tracks/{track}/server_cfg.ini"))
@@ -408,7 +450,7 @@ class Game:
             return "cfg/server_cfg.ini"
         if scope == "track" and key in self._folders("tracks"):
             return f"presets/tracks/{key}/server_cfg.ini"
-        if scope == "class" and key in self._folders("classes"):
+        if scope == "class" and (key in self._folders("classes") or key in ONCE):
             return f"presets/classes/{key}/server_cfg.ini"
         raise BadRequest("Choose where to save.")
 
@@ -477,7 +519,7 @@ class Game:
     def free_key(self, title):
         """A folder name for a new class, from its name."""
         plain = "".join(c for c in unicodedata.normalize("NFD", str(title or "")) if not unicodedata.combining(c)).lower()
-        key, taken, n = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:50].strip("-"), set(self._folders("classes")), 2
+        key, taken, n = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:50].strip("-"), {*self._folders("classes"), *ONCE}, 2
         if not key:
             raise BadRequest("The name is missing.")
         free = key
@@ -613,5 +655,5 @@ class Game:
     def editable_files(self):
         out = [f"cfg/{p.name}" for p in sorted((self.root / "cfg").glob("*")) if p.suffix in (".ini", ".yml", ".txt")]
         for kind in ("tracks", "classes"):
-            out += [str(p.relative_to(self.root)) for p in sorted((self.root / "presets" / kind).glob("*/*")) if p.suffix in (".ini", ".yml", ".txt")]
+            out += [str(p.relative_to(self.root)) for p in sorted((self.root / "presets" / kind).glob("*/*")) if p.parent.name not in ONCE and p.suffix in (".ini", ".yml", ".txt")]
         return ["rotation.yml", "admins.txt", "blacklist.txt", "whitelist.txt"] + out

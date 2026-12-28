@@ -17,7 +17,7 @@ from pathlib import Path
 from . import schema
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
-from .game import GROUP_ORDER, Game
+from .game import ONCE, GROUP_ORDER, Game
 from .league import League
 from .mods import MAX_PART, Mods
 from .power import Power
@@ -186,7 +186,7 @@ class App:
     def get_game(self, q):
         track, cls = self.game.current()
         return {"tracks": self.game.tracks(), "classes": self.game.classes(), "races": self.game.ready_races(), "groups": GROUP_ORDER,
-                "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls}}
+                "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls, "once": self.game.once_values()}}
 
     def get_schema(self, q):
         return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
@@ -232,11 +232,16 @@ class App:
     # ------------------------------------------------------------ changing
 
     def post_power(self, d):
+        if d.get("action") == "restart":
+            self.game.hold_once()
         self.guard.do(d.get("action"))
         return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
 
     def post_change(self, d):
-        out = self.change(str(d.get("track", "")), str(d.get("class", "")), bool(d.get("again")))
+        track, cls, values = str(d.get("track", "")), str(d.get("class", "")), d.get("values") or {}
+        if cls in ONCE:
+            raise BadRequest("That class is not on the server.")
+        out = self.change(track, self.game.once(track, cls, values) if values else cls, bool(d.get("again")))
         self.vote.cancel()
         return out
 
@@ -271,6 +276,15 @@ class App:
             self.game.set_next_start(track, cls)
             self.guard.do("restart")
         return {"message": f"Changing to {title}. Anyone connected has to join again."}
+
+    def end_once(self):
+        """Rules for one race: once it runs, the class goes back to the real one, for the next track and the next start."""
+        cls = self.game.preset()[1]
+        if cls not in ONCE or self.game._class_line() != cls:
+            return
+        rot = (self.try_ask("/api/tools/state") or {}).get("rotation") or {}
+        if rot.get("runningClass") == cls and not rot.get("changing"):
+            self.server.ask("/api/tools/action", {"action": "class", "text": self.game.origin(cls) + " next"})
 
     def post_race(self, d):
         self.game.save_race(str(d.get("track", "")), str(d.get("class", "")), bool(d.get("keep")))
