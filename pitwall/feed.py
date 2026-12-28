@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler
 
 from .drivers import Follower, alias, profiles
 from .files import BadRequest
+from .league import PERIOD, POINTS, parse_points
 from .power import MINUTES, Refused
 from .vote import EVERY, Closed
 from .web import Replies, save_private
@@ -51,7 +52,7 @@ class Friends:
             d = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
-        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "start": False, "idle": 0, "vote": False, "every": 3, "skipKinds": [], "skipTracks": [], "lang": "en", "secret": "", "salt": "", "items": {}, **d}
+        d = {"on": False, "title": "", "note": "", "downloads": False, "code": "", "all": False, "stats": True, "telemetry": False, "address": "", "game": "", "start": False, "idle": 0, "vote": False, "every": 3, "skipKinds": [], "skipTracks": [], "league": False, "points": POINTS, "against": "all", "fastest": False, "lang": "en", "secret": "", "salt": "", "items": {}, **d}
         d["salt"] = d["salt"] or d["secret"]  # settings saved before the statistics came
         return d
 
@@ -74,7 +75,7 @@ class Friends:
 
     def state(self):
         d = self.load()
-        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "every", "skipKinds", "skipTracks")}}
+        return {"active": self.active, "folder": bool(self.folder), "writable": self.writable, "items": self.items(d), **{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "every", "skipKinds", "skipTracks", "league", "points", "against", "fastest")}}
 
     def save(self, new):
         with self.lock:
@@ -88,6 +89,8 @@ class Friends:
                 raise BadRequest("The address of the page has to look like https://races.example.com, with nothing after it.")
             d["start"], d["idle"] = bool(new.get("start")), new.get("idle") if new.get("idle") in MINUTES else 0
             d["vote"], d["every"] = bool(new.get("vote")), new.get("every") if new.get("every") in EVERY else 3
+            d["league"], d["fastest"], d["against"] = bool(new.get("league")), bool(new.get("fastest")), "people" if new.get("against") == "people" else "all"
+            d["points"] = parse_points(new["points"]) if "points" in new else d["points"]
             for k in ("skipKinds", "skipTracks"):
                 d[k] = sorted({str(x)[:120] for x in new.get(k) or []})[:2000]
             d["game"] = str(new.get("game") or "").strip()
@@ -162,7 +165,7 @@ class Friends:
         if not d["on"]:
             return {"on": False}
         items = [{k: v for k, v in x.items() if k != "show"} for x in self.items(d) if x["show"]] if d["downloads"] else []
-        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "lang", "secret")}, "port": port, "cars": hashlib.sha256(("cars" + d["salt"]).encode()).hexdigest(), "items": items}
+        return {**{k: d[k] for k in ("on", "title", "note", "downloads", "code", "all", "stats", "telemetry", "address", "game", "start", "idle", "vote", "league", "lang", "secret")}, "port": port, "cars": hashlib.sha256(("cars" + d["salt"]).encode()).hexdigest(), "items": items}
 
 
 class Feed:
@@ -270,6 +273,9 @@ def make_feed(app):
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
+            league = re.fullmatch(r"/league/(" + PERIOD.pattern + ")", self.path)
+            if league and app.friends.load()["league"]:
+                work = lambda: app.league.table(league[1])  # noqa: E731
             try:
                 if not work or self.path != "/config" and not app.friends.load()["on"]:
                     return self.reply(404, {"error": "Not found."})

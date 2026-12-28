@@ -121,6 +121,35 @@ const SESSION = { Practice: T("Practice"), Qualifying: T("Qualifying"), Race: T(
 const sky = type => T((type || "").replace(/([a-z])([A-Z])/g, (all, a, b) => a + " " + b.toLowerCase()));
 let site = null, watching = false, current = null;
 
+// ---------------------------------------------------------------- the points
+
+const board = h("div");
+let period = "", boardKey = "", boardTimer = 0;
+const monthName = m => { const d = new Date(m + "-15T12:00"), s = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { month: "long", year: "numeric" }).format(d); return s[0].toUpperCase() + s.slice(1); };
+
+async function loadBoard(fresh) {
+  clearTimeout(boardTimer);
+  boardTimer = setTimeout(loadBoard, 15000);
+  if (!site?.on || !site.league || document.hidden || location.hash !== "#league") return;
+  const today = new Date(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, asked = period || (period = month);
+  let d;
+  try { d = await get("league/" + asked); } catch { if (!board.children.length) board.replaceChildren(h("p", { class: "muted" }, T("No connection. Try again."))); return; }
+  if (asked !== period || !fresh && JSON.stringify(d) === boardKey) return;
+  boardKey = JSON.stringify(d);
+  const kind = period === "all" ? "all" : period.length === 4 ? "year" : "month", go = p => { period = p; loadBoard(true); };
+  const tab = (k, label, p) => h("button", { type: "button", class: "btn", "aria-pressed": String(kind === k), onclick: () => kind !== k && go(p) }, label), list = kind === "month" ? d.months : d.years;
+  const at = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
+  board.replaceChildren(
+    h("div", { class: "row periods" }, tab("month", T("Month"), month), tab("year", T("Year"), month.slice(0, 4)), tab("all", T("All time"), "all"),
+      kind !== "all" && h("select", { "aria-label": kind === "month" ? T("Month") : T("Year"), onchange: e => go(e.target.value) }, (list.includes(period) ? list : [period, ...list]).map(p => h("option", { value: p, selected: p === period }, kind === "month" ? monthName(p) : p)))),
+    d.table.length ? h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
+      h("tbody", {}, d.table.map((p, i) => h("tr", { class: i < 3 ? "first" : "" }, h("td", {}, h("b", {}, i + 1)), h("td", {}, p.known && site.stats ? h("button", { type: "button", class: "link", onclick: () => { location.hash = "#race"; setTimeout(() => choose(null, p.id, p.name)); } }, p.name) : p.name, p.name === me ? h("small", {}, T("you")) : ""),
+        h("td", { class: "num" }, h("strong", {}, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.best + "."))))))
+      : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
+    d.races.length > 0 && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, d.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
+      h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points)))))))));
+}
+
 // ---------------------------------------------------------------- the vote
 
 const voting = h("div");
@@ -278,13 +307,14 @@ const live = h("div"), rest = h("div"), note = h("div"), racing = h("div", { cla
 
 /** Two pages, the race and the downloads. The race stays alive behind the other one. */
 function tabs() {
-  const open = site.on && !site.shut, mods = open && site.downloads && location.hash === "#mods", votes = open && site.vote && location.hash === "#vote";
+  const open = site.on && !site.shut, mods = open && site.downloads && location.hash === "#mods", votes = open && site.vote && location.hash === "#vote", league = open && site.league && location.hash === "#league";
   const fresh = open && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
-  const pages = open ? [["#race", T("Race"), !mods && !votes], site.vote && ["#vote", T("Vote"), votes], site.downloads && ["#mods", T("Mods to download"), mods]].filter(Boolean) : [];
+  const pages = open ? [["#race", T("Race"), !mods && !votes && !league], site.vote && ["#vote", T("Vote"), votes], site.league && ["#league", T("Leaderboard"), league], site.downloads && ["#mods", T("Mods to download"), mods]].filter(Boolean) : [];
   nav.hidden = pages.length < 2;
   nav.replaceChildren(...(pages.length > 1 ? pages.map(([href, label, on]) =>
     h("a", { href, "aria-current": on ? "page" : null }, label, href === "#mods" && fresh > 0 && h("span", { class: "mark", title: T("Missing on this device") }, fresh))) : []));
-  racing.hidden = mods || votes; voting.hidden = !votes; rest.hidden = open && !mods;
+  racing.hidden = mods || votes || league; voting.hidden = !votes; board.hidden = !league; rest.hidden = open && !mods;
+  if (league) loadBoard();
   if (votes) { drawn = ""; drawVote(); loadVote(); }
 }
 addEventListener("hashchange", () => { if (site) { tabs(); scrollTo(0, 0); } });
@@ -312,5 +342,5 @@ async function loadSite() {
   if (JSON.stringify(d) !== JSON.stringify(site) && !(typing && !d.in)) { site = d; draw(); loadPlayers(); }
   next = setTimeout(loadSite, site.on ? 30000 : 10000);
 }
-main.replaceChildren(racing, voting, rest);
+main.replaceChildren(racing, voting, board, rest);
 loadSite();

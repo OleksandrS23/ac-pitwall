@@ -27,7 +27,7 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 - **Liveries:** pick the livery of each slot from its picture. The pictures come from the game; the page says how to copy them to the server.
 - **Classes and tracks:** build groups of cars, and add the tracks it finds in the server's folder.
 - **Mods:** drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, asks in which classes a new car should race, and the last 5 can be undone.
-- **Friends' page (optional):** a separate page, for any browser, where your friends watch the race, see everything about each driver on a full screen dashboard (gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage), join with one button, start the server and vote on the next race and download the mods they are missing. They cannot change your settings. [How to set it up](docs/friends.md) ([em português](docs/pagina-dos-amigos.md)).
+- **Friends' page (optional):** a separate page, for any browser, where your friends watch the race, see everything about each driver on a full screen dashboard (gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage), join with one button, start the server, vote on the next race and collect points by month and year and download the mods they are missing. They cannot change your settings. [How to set it up](docs/friends.md) ([em português](docs/pagina-dos-amigos.md)).
 - **Undo:** every change keeps a copy of the files from before.
 - **English and Portuguese.**
 

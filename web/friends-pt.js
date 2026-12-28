@@ -206,5 +206,14 @@ export default {
  "The server changes after {0} more races, when the last one is over.": "O server muda depois de mais {0} corridas, quando a última acabar.",
  "The server only changes when the race is over.": "O server só muda quando a corrida acabar.",
  "If nobody votes, everything stays as it is.": "Se ninguém votar, fica tudo como está.",
- "One vote for each internet connection. You can change it.": "Um voto por cada ligação à internet. Podes mudá-lo."
+ "One vote for each internet connection. You can change it.": "Um voto por cada ligação à internet. Podes mudá-lo.",
+ "Leaderboard": "Classificação",
+ "Month": "Mês",
+ "Year": "Ano",
+ "All time": "Sempre",
+ "Points": "Pontos",
+ "Best place": "Melhor lugar",
+ "Last races": "Últimas corridas",
+ "won by {0}": "ganhou {0}",
+ "No races with people in this period yet. Finish one and the points show up here.": "Ainda não há corridas com pessoas neste período. Acaba uma e os pontos aparecem aqui."
 };

@@ -18,6 +18,7 @@ from . import schema
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import GROUP_ORDER, Game
+from .league import League
 from .mods import MAX_PART, Mods
 from .power import Power
 from .remote import Guard, Offline, Server
@@ -129,7 +130,7 @@ class App:
         self.lock = threading.RLock()
         self.friends = Friends(Path(state), Path(share) if share else None, friends)
         self.mods = Mods(self.game, self.changed, self.friends)
-        self.power, self.vote = Power(self), Vote(self)
+        self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
 
     # ------------------------------------------------------------ helpers
 
@@ -399,7 +400,7 @@ class App:
 
     def get_friends(self, q):
         groups = {c["group"] for c in self.game.classes()}
-        return {**self.friends.state(), "kinds": [g for g in GROUP_ORDER if g in groups] + sorted(groups - set(GROUP_ORDER)), "tracks": [{"key": t["key"], "title": t["title"]} for t in self.game.tracks() if t["installed"]]}
+        return {**self.friends.state(), "results": self.league.recent(), "kinds": [g for g in GROUP_ORDER if g in groups] + sorted(groups - set(GROUP_ORDER)), "tracks": [{"key": t["key"], "title": t["title"]} for t in self.game.tracks() if t["installed"]]}
 
     def post_friends(self, d):
         if d.get("start") and not self.game.password():
@@ -413,6 +414,10 @@ class App:
             self.changed()
             return {"message": "Saved. The data of the cars changes from the next start of the server."}
         return {"message": "Saved. Your friends see it in a few seconds."}
+
+    def post_league_remove(self, d):
+        self.league.remove(str(d.get("id", "")))
+        return {"message": "Race taken out. The points are worked out without it."}
 
     def post_friends_code(self, d):
         return {"code": new_code()}
@@ -581,6 +586,7 @@ def main():
         threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(feed)), make_feed(app)).serve_forever, daemon=True).start()
     app.power.start()
     app.vote.start()
+    app.league.start()
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 

@@ -821,6 +821,39 @@ class FriendsPage(Page):
         look(20000)
         self.assertEqual(f.calls.count("/stop"), 1)
 
+    def test_points(self):
+        lg, state = self.app.league, lambda at, *rows: {"cars": [{"name": "Ana", "guid": "111", "bot": False}, {"name": "AI-X", "bot": True}], "lastRace": {"at": at, "rows": [{"pos": i + 1, "name": n, "bot": n.startswith("AI"), "laps": laps, "gap": "", "best": best} for i, (n, laps, best) in enumerate(rows)]}}  # noqa: E731
+        when = lambda y, m: time.mktime((y, m, 15, 20, 0, 0, 0, 0, -1))  # noqa: E731
+
+        def table(period):
+            self.site.kept.clear()
+            code, raw = self.visit("/api/league/" + period)
+            return {p["name"]: (p["points"], p["races"], p["wins"]) for p in json.loads(raw)["table"]} if code == 200 else code
+        self.turn_on()
+        self.assertEqual(table("all"), 404)  # off until somebody turns it on
+        self.assertEqual(self.post("friends", on=True, points="25, x")[0], 400)
+        self.turn_on(league=True, points="10, 5 3")
+        first = state("20:10", ("AI-X", 10, "1:33.603"), ("Ana", 10, "1:33.100"), ("Rui", 9, "1:40.000"), ("Eva", 4, "1:20.000"))
+        self.assertTrue(lg.look(first, when(2026, 11)))
+        self.assertFalse(lg.look(first, when(2026, 11)))  # the server shows the last race until the next one
+        self.assertFalse(lg.look(state("21:00", ("AI-X", 5, "1:30.000")), when(2026, 11)))  # only bots
+        self.assertTrue(lg.look(state("22:00", ("Rui", 3, "1:41.000"), ("Ana", 3, "1:35.000")), when(2026, 12)))
+        self.assertEqual(table("2026-11"), {"Ana": (5, 1, 0), "Rui": (3, 1, 0), "Eva": (0, 1, 0)})  # Eva did less than half
+        self.assertEqual(table("2026-12"), {"Rui": (10, 1, 1), "Ana": (5, 1, 0)})
+        self.assertEqual(table("2026"), {"Rui": (13, 2, 1), "Ana": (10, 2, 0), "Eva": (0, 1, 0)})
+        self.assertEqual(table("all"), table("2026"))
+        self.assertEqual(table("2025"), {})
+        for wrong in ("2026-13", "x", "2026-1", "../config"):
+            self.assertIn(table(wrong), (404, 503), wrong)
+        self.turn_on(league=True, points="10, 5, 3", against="people", fastest=True)  # counts for the races so far too
+        self.assertEqual(table("2026-11"), {"Ana": (10, 1, 1), "Rui": (5, 1, 0), "Eva": (0, 1, 0)})
+        self.assertNotIn(b"111", self.visit("/api/league/all")[1])
+        raw = self.get("friends")["results"]
+        self.assertEqual([p["name"] for p in raw[0]["people"]], ["Rui", "Ana"])
+        self.assertEqual(self.post("league-remove", id=raw[0]["id"])[0], 200)
+        self.assertEqual(self.post("league-remove", id=raw[0]["id"])[0], 400)
+        self.assertEqual(table("2026-12"), {})
+
     def test_vote_for_the_next_race(self):
         v, race, quali = self.app.vote, {"type": "Race"}, {"type": "Qualifying"}
         rot = {"active": True, "current": "est", "runningClass": "drift", "tracks": ["alg", "est"], "racesDone": 0}

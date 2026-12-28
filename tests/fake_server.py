@@ -12,7 +12,7 @@ class Fake:
         self.data, self.password = data, password
         self.lap = lap
         self.running, self.calls, self.asked, self.tracks, self.t0 = True, [], [], None, time.time()
-        self.people, self.done = 1, 0
+        self.people, self.done, self.last = 1, 0, None
 
     def pos(self, s):
         a = s * 2 * math.pi
@@ -72,7 +72,7 @@ class Fake:
 
     def state(self):
         return {"server": "S", "track": "costa_norte", "t": 1, "session": {"name": "Race", "type": "Race", "timeLeft": None, "laps": 10, "leaderLap": 3, "raceStarted": True},
-                "weather": {"type": "FewClouds", "ambient": 21, "road": 29, "rain": 0, "wetness": 0, "water": 0, "grip": .97, "time": "14:12"}, "cars": self.cars(), "lastRace": None, "health": {}}
+                "weather": {"type": "FewClouds", "ambient": 21, "road": 29, "rain": 0, "wetness": 0, "water": 0, "grip": .97, "time": "14:12"}, "cars": self.cars(), "lastRace": self.last, "health": {}}
 
     def bots(self):
         return {"ai": {"enabled": True, "strength": 88, "personalities": ["Balanced", "DiveBomber", "Chill", "FuelSaver"]},

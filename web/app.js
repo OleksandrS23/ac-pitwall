@@ -902,9 +902,14 @@ async function friendsPage(page) {
   const ticks = (list, off) => list.map(([key, label]) => { const x = h("input", { type: "checkbox", checked: !off.includes(key) }); x.dataset.key = key; return h("label", { class: "row" }, x, label); });
   const kinds = h("div", { class: "ticks" }, ticks(d.kinds.map(k => [k, T(k)]), d.skipKinds)), tracks = h("div", { class: "ticks" }, ticks(d.tracks.map(t => [t.key, t.title]), d.skipTracks));
   const off = el => [...el.querySelectorAll("input:not(:checked)")].map(x => x.dataset.key);
+  const league = box("f-league", d.league), fastest = box("f-fastest", d.fastest), points = h("input", { type: "text", id: "f-points", value: d.points.join(", "), maxLength: 300, autocomplete: "off" });
+  const against = h("select", { id: "f-against" }, [["all", T("Everybody, bots too")], ["people", T("Only people")]].map(([k, label]) => h("option", { value: k, selected: k === d.against }, label)));
+  const day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const results = d.results.map(r => h("li", {}, h("div", {}, h("strong", {}, r.title), h("small", {}, `${day.format(r.at * 1000)} · ${r.people.map(p => `${p.place}. ${p.name} +${p.points}`).join(", ")}`)),
+    button(T("Take out"), async b => { if (await ask(T("Take this race out?"), T("Its points are gone for everybody."), T("Take out"), true) && await act(b, () => api("league-remove", { id: r.id }))) again(); }, "quiet")));
   const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
   const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
-  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
+  const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), league: league.checked, points: points.value, against: against.value, fastest: fastest.checked, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
   const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
   const again = () => { dirty = () => false; friendsPage(page); };
   const field = (input, label, help, wide) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : wide ? " long" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), help && h("small", {}, help)), h("div", { class: "input" }, input));
@@ -938,6 +943,14 @@ async function friendsPage(page) {
       field(every, T("How often"), T("They can always vote. This is how many races are driven on a track before the votes count.")),
       h("details", { class: "more" }, h("summary", {}, T("Kinds of race")), h("p", { class: "hint" }, T("Only the ones with a tick can come up.")), kinds),
       h("details", { class: "more" }, h("summary", {}, T("Tracks")), h("p", { class: "hint" }, T("Karts only go to kart tracks. A class with two or more saved races only gets the tracks of those.")), tracks),
+      h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
+    h("section", { class: "panel" }, h("h2", {}, T("Leaderboard")),
+      field(league, T("Points for every race"), T("The page gets a tab with the points of the month, of the year and altogether. Races count from when you turn this on.")),
+      field(points, T("Points"), T("The winner first. A change also counts for the races so far."), true),
+      field(against, T("Places count against"), T("With only people, a race needs at least two of them to give points.")),
+      field(fastest, T("One more point for the fastest lap")),
+      h("p", { class: "hint" }, T("Whoever did less than half the laps of the winner gets nothing.")),
+      results.length > 0 && h("details", { class: "more" }, h("summary", {}, T("Last races")), h("ul", { class: "results" }, results)),
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
     h("section", { class: "panel" }, h("h2", {}, T("Downloads")),
       h("p", { class: "hint" }, d.folder ? T("Every mod you install on the Mods page can show up here by itself. Files you put in the folder yourself start hidden.") : T("There is no folder for the files, so only links work."), " ", guide(T("How it works"))),

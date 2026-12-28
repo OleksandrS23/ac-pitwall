@@ -140,6 +140,20 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 - **Tipos de corrida** e **Pistas:** tira o visto ao que nunca deve calhar. As categorias de karts só vão para pistas com *kart* ou *gpk* no nome. As que têm bots só vão para pistas com linha de IA. Quando uma categoria tem duas ou mais corridas guardadas, só calham as pistas dessas.
 - **Um voto por endereço de internet.** Outro browser não dá outro voto. Duas pessoas na mesma casa partilham um, e quem usar dados móveis pode votar mais uma vez. O código deixa os estranhos de fora. A Pitwall não guarda endereços.
 
+## Classificação
+
+Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e as últimas corridas por baixo.
+
+- **Quando se ganham pontos:** no fim de cada corrida com pessoas, pela classificação final do servidor. As corridas contam a partir do momento em que ligas isto.
+- **Pontos:** uma lista com o vencedor primeiro. Começa com 25, 18, 15, 12, 10, 8, 6, 4, 2, 1. Se a fizeres maior, pontuam mais lugares.
+- **Os lugares contam contra:** toda a gente, com os bots, ou só pessoas. Só com pessoas, uma corrida precisa de pelo menos duas para dar pontos.
+- **Mais um ponto pela volta mais rápida**, se quiseres.
+- Quem fizer menos de metade das voltas do vencedor não recebe nada.
+- **Podes mudar de ideias.** A Pitwall guarda como cada corrida acabou e calcula os pontos quando alguém abre a página, por isso outra lista de pontos também conta para as corridas já feitas.
+- **Tirar uma corrida**, por exemplo um teste, faz-se em **Últimas corridas**, na Pitwall.
+
+Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página só mostra nomes, nunca contas.
+
 ## Tudo sobre um piloto
 
 Carrega num nome da lista ou num carro do mapa. Abre-se um painel que enche a janela. No computador cabe tudo sem scroll, por isso pode ficar aberto num segundo monitor: carrega em **Ecrã inteiro**. O ecrã não se apaga. **Esc** fecha.

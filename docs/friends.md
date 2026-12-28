@@ -140,6 +140,20 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 - **Kinds of race** and **Tracks:** take the tick off what should never come up. Kart classes only go to tracks with *kart* or *gpk* in their name. Classes with bots only go to tracks with an AI line. When a class has two or more saved races, only their tracks come up.
 - **One vote for each internet address.** Another browser does not give another vote. Two people in the same house share one, and somebody with mobile data can vote once more. The code keeps strangers out. Pitwall keeps no addresses.
 
+## Leaderboard
+
+Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the last races below.
+
+- **When points are given:** at the end of every race with people in it, by the final classification of the server. Races count from when you turn this on.
+- **Points:** a list with the winner first. It starts with 25, 18, 15, 12, 10, 8, 6, 4, 2, 1. Make it longer and more places score.
+- **Places count against:** everybody, with the bots, or only people. With only people, a race needs at least two of them to give points.
+- **One more point for the fastest lap**, if you like.
+- Whoever did less than half the laps of the winner gets nothing.
+- **You can change your mind.** Pitwall keeps how every race ended and works out the points when somebody looks, so another list of points also counts for the races so far.
+- **Take a race out** under **Last races** in Pitwall, for example a test.
+
+The results are in `results.json`, in the state folder of Pitwall. The page only shows names, never accounts.
+
 ## Everything about a driver
 
 Press a name in the list or a car on the map. A dashboard opens and fills the window. On a computer everything fits without scrolling, so it can stay open on a second monitor: press **Full screen**. The screen stays awake. **Esc** closes it.
