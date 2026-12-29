@@ -111,7 +111,7 @@ export function driverPage(c, p, races, more) {
     h("dl", { class: "headline" }, big.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
     races && form(c, races),
     h("section", {}, h("h2", {}, T("Races")), !races ? h("p", { class: "muted" }, T("Loading…")) : !races.length ? h("p", { class: "muted" }, T("No race of theirs is kept. The next one shows up here.")) :
-      [h("ul", { class: "raced" }, races.slice(0, more.all ? 200 : 8).map(r => raceRow(c, r))), !more.all && races.length > 8 && h("button", { type: "button", class: "btn", onclick: more.show }, T("Show all {0}", races.length))]),
+      [h("ul", { class: "raced" }, races.slice(0, more.all ? 200 : 8).map(r => raceRow(c, r))), races.slice(0, more.all ? 200 : 8).some(r => !r.id) && h("p", { class: "hint" }, T("Press one with an arrow to see all of it. Of the others only the result is left.")), !more.all && races.length > 8 && h("button", { type: "button", class: "btn", onclick: more.show }, T("Show all {0}", races.length))]),
     h("section", {}, h("h2", {}, T("Driving")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
     times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), T("To the best here"), T("Among everybody"), T("Laps")].map(x => h("th", {}, x)))),
       h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps))))))));

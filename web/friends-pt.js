@@ -298,6 +298,7 @@ export default {
  "Driving": "Condução",
  "Track by track": "Pista a pista",
  "To the best here": "Para o melhor daqui",
+ "Press one with an arrow to see all of it. Of the others only the result is left.": "Carrega numa com seta para a veres toda. Das outras só ficou o resultado.",
  "The replay and the laps of this race are no longer kept.": "O replay e as voltas desta corrida já não estão guardados.",
  "point": "ponto",
  "points": "pontos",

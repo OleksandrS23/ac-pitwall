@@ -150,8 +150,6 @@ if __name__ == "__main__":
         feed = ThreadingHTTPServer(("127.0.0.1", 0), make_feed(app))
         page = friends.Site(f"http://127.0.0.1:{feed.server_port}", share)
         site = friends.Limited((bind, port + 1), friends.make_handler(page))
-        for s in (feed, site):
-            threading.Thread(target=s.serve_forever, daemon=True).start()
         app.vote.start()
         names, bots = [(n, str(76561190000000001 + i)) for i, n in enumerate(("Ana Duarte", "Rui Prata", "Marta Reis", "Tiago Lemos", "Inês Faria"))], ["AI-Felix Hartmann", "AI-Diego Ferraz", "AI-Mika Salonen", "AI-Tom Baker"]
         for n in range(0 if os.environ.get("NEW") else 14):
@@ -159,7 +157,17 @@ if __name__ == "__main__":
             grid.sort(key=lambda g: (len(g[0]) * 7 + n * 13 + ord(g[0][-1]) * (n + 3)) % 11 + (3 if g[1] is None else 0))
             app.league.names.update(names)
             app.game.current = lambda c=("gt3", "karts", "gt3-casual")[n % 3], t=("costa-norte", "karthalle", "lakeside")[n % 3]: (t, c)
-            app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (15 - n) * 5 * 86400)
+            app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (20 - n) * 6 * 86400)  # older than what is kept
+        everybody = [(p["Name"], a) for a, p in json.loads((data / "stats/players.json").read_text("utf-8")).items()]
+        app.league.names.update(everybody)
+        for n in range(0 if os.environ.get("NEW") else 24):  # a month of races, short ones, with other people every time
+            app.game.current = lambda c=("gt3", "karts", "gt3-casual", "gt3")[n % 4], t=("costa-norte", "karthalle", "lakeside", "sierra-alta")[n % 4]: (t, c)
+            grid = [everybody[(n * 5 + i * 7) % len(everybody)] for i in range(3)] + [names[n % 5], names[(n + 2) % 5]] + [(b, None) for b in bots[:2]]
+            grid = list(dict(grid[n % 7:] + grid[:n % 7]).items())
+            when = time.time() - (30 - n) * 86400 + 3600
+            for t, state in race(fake, grid, 4, 100, every=1, at=f"m{n}"):
+                app.archive.look(state, when + t)
+            app.league.look(state, when + t)
         for n in range(0 if os.environ.get("NEW") else 3):  # races to look at again
             app.game.current = lambda c=("gt3", "gt3-casual", "gt3")[n]: ("costa-norte", c)
             grid = names[n % 2:4] + [(b, None) for b in bots + ["AI-Luca Moretti", "AI-Kenji Mori", "AI-Sven Olsen"]]
@@ -169,6 +177,8 @@ if __name__ == "__main__":
             app.league.look(state, time.time() - (3 - n) * 2 * 86400 + t)
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
         app.game.__dict__.pop("current", None)
+        for s in (feed, site):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
         def ballots():
             """A few votes, as soon as there is something to vote for."""
             while not app.vote.ballot:
