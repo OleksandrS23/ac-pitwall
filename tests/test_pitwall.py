@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -107,6 +108,31 @@ class Files(unittest.TestCase):
         self.assertEqual(yaml_list(files.yaml_list_add(t, "Tracks", "c"), "Tracks"), ["a", "b", "c"])
         self.assertEqual(files.yaml_list_remove(t, "Tracks", "a"), t.replace("  - a\n", ""))
         self.assertEqual(yaml_list(files.yaml_list_add("Tracks: []\nClass: x\n", "Tracks", "c"), "Tracks"), ["c"])
+
+    def test_history_keeps_its_order_when_the_second_changes(self):
+        class Clock:
+            """Every look at the clock is 0.1 s after the one before."""
+            now = 1_800_000_000_000_000_000
+
+            def time_ns(self):
+                self.now += 100_000_000
+                return self.now
+
+            def time(self):
+                return self.time_ns() / 1e9
+
+            def localtime(self, at=None):
+                return time.localtime(self.time() if at is None else at)
+
+            def strftime(self, form, at=None):
+                return time.strftime(form, at or self.localtime())
+
+        with tempfile.TemporaryDirectory() as t, unittest.mock.patch.object(files, "time", Clock()):
+            (Path(t) / "data").mkdir()
+            store = files.Store(Path(t) / "data", Path(t) / "backups")
+            for i in range(12):
+                store.write({"admins.txt": f"{i}\n"}, str(i))
+            self.assertEqual([h["label"] for h in store.history()], [str(i) for i in reversed(range(12))])
 
 
 class Page(unittest.TestCase):

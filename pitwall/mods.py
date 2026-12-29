@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from . import acd
-from .files import BadRequest, ini_read
+from .files import BadRequest, ini_read, time_id
 
 try:
     import resource
@@ -502,7 +502,7 @@ class Mods:
                 ready = self._keep_file(job["name"], packed)
                 if not ready:
                     raise BadRequest("The file for your friends could not be made, and without it nobody could join. Nothing was installed.")
-            stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
+            stamp = time_id()
             keep, done = self.old / stamp, []
             keep.mkdir(parents=True)
             try:

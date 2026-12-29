@@ -200,6 +200,12 @@ def yaml_list_remove(text, key, item):
 
 # ---------------------------------------------------------------- files with history
 
+def time_id():
+    """A name that sorts by time. The clock is read only once: read twice, the second could change in between."""
+    now = time.time_ns()
+    return time.strftime("%Y%m%d-%H%M%S", time.localtime(now // 1_000_000_000)) + f"-{now % 1_000_000_000:09d}"
+
+
 class Store:
     KEEP = 200
 
@@ -261,7 +267,7 @@ class Store:
             changes = {rel: t for rel, t in changes.items() if t != before[rel]}
             if not changes:
                 return None
-            ident = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
+            ident = time_id()
             folder = self.backups / ident
             folder.mkdir(mode=0o700)
             files = []
