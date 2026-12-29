@@ -171,6 +171,8 @@ python3 -m unittest discover -s tests    # the tests
 
 **Languages:** the texts in the code are English. `web/pt.js` and `web/friends-pt.js` have the Portuguese ones, with the English text as key. For another language, copy those files, import them in `web/app.js` and `web/friends.js` and add it to `LANGS`. A test checks that no text is missing.
 
+**The game server, releases and what goes where:** [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence and credits
 
 Pitwall is free to use, and not for sale. The [licence](LICENSE) is its own, and in short it says:

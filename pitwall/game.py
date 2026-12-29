@@ -681,6 +681,10 @@ class Game:
                      if (self.root / f / "plugin_bot_driver_cfg.yml").is_file()]
         return {"values": values, "personalities": self._personalities(text), "overrides": overrides}
 
+    def bots_written(self):
+        """The settings that are in the bots' file, whatever their value."""
+        return set(yaml_read(self.store.read(BOT_FILE)))
+
     @staticmethod
     def _personalities(text):
         block = re.search(r"(?ms)^Personalities:[ \t]*\r?\n((?:[ \t-].*?(?:\r?\n|\Z)|\r?\n)*)", text)

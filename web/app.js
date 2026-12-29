@@ -740,7 +740,7 @@ async function botsPage(page) {
       return api("bots", { values: pickup(all), ...(Object.keys(s).length ? { shares: s } : {}), ...(Object.keys(t).length ? { traits: t } : {}) });
     }, load, view.reveal);
     const slots = game.classes.find(c => c.key === game.current.class)?.bots;
-    const groups = schema.bots.map(g => ({ ...g, items: g.fields.map(f => {
+    const groups = schema.bots.map(g => ({ ...g, items: g.fields.filter(f => f.key in d.values).map(f => {
       const note = f.key === "MaxBots" && slots != null ? h("small", {}, T("The current class has {0} for bots.", plural(slots, T("slot"), T("slots")))) : null;
       const x = { id: f.key, f: field(f, d.values[f.key], { note, empty: T("Default"), tag: f.live && T("instant") }, changed) };
       all.push(x);
