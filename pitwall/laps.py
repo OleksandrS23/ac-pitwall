@@ -5,6 +5,9 @@ which diary.py reads (counted, check). Kept for each driver and car are the best
 
 The laps of today are in Pitwall's own state folder (laps.json). Once a day they go to one file for each track, in the folder of the
 past races when that one is on another disk (/archive), so that a disk that sleeps is not woken up for every lap.
+
+The session that goes on is in the state folder too (session.jsonl.gz), with a line more for every lap, so that Pitwall can start again
+in the middle of it. Once it is over it becomes one file with the others, and that one goes.
 """
 import bisect
 import gzip
@@ -24,6 +27,7 @@ from .drivers import MARKS, alias
 from .web import save_private
 
 WAIT = 300              # seconds a lap waits for the statistics to say that it counts
+AGAIN = 6 * 3600        # seconds after the last lap: from there on it is another session
 HOLE = 2500             # ms without news of the car: such a lap cannot be compared
 EVERY = 10              # metres between two points
 FEWEST, MOST = 100, 1500
@@ -172,8 +176,16 @@ class Laps:
         self.waiting = []           # whole laps that nobody confirmed yet
         self.new = self.index = None  # the tracks of today, and [ms, when] of every lap that is kept
         self.current = None         # the active session in memory
+        self.under_way = state / "session.jsonl.gz"  # and on the disk
+        self.seen = None            # what the live timing said when the last lap was written there, for Book in drivers.py
+        self.brought = False        # the session is from before Pitwall started, and nobody drove in it since
         self.recent = []            # recently saved sessions for late clean/cut marks
         self.slist = None           # cached list of session briefs
+        try:
+            self._resume(time.time())
+        except Exception as e:  # nothing in there is worth not starting
+            print("laps:", type(e).__name__, e, flush=True)
+            self.current, self.seen, self.brought = None, None, False
 
     def _path(self, track):
         return self.folder / f"{hashlib.sha256(track.encode()).hexdigest()[:16]}.json.gz"
@@ -326,6 +338,56 @@ class Laps:
                 was["best"] = best
         return out
 
+    # ------------------------------------------------------------ the session that goes on
+
+    def _note(self, *lines, new=False):
+        """Add to the file of the session. Each time is a gzip of its own: put one after the other they can be read as one."""
+        try:
+            fd = os.open(self.under_way, os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if new else os.O_APPEND), 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(gzip.compress("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in lines).encode("utf-8", "replace"), 6))
+        except OSError as e:  # it still is in memory
+            print("laps:", e, flush=True)
+
+    def _resume(self, now):
+        """The session that went on when Pitwall stopped."""
+        try:
+            data = self.under_way.read_bytes()
+        except FileNotFoundError:
+            return
+        cur, seen, rest = None, None, data
+        while rest:
+            z = zlib.decompressobj(31)
+            try:
+                lines = [json.loads(x) for x in z.decompress(rest).splitlines()]
+            except (zlib.error, ValueError):
+                break
+            if not z.eof:  # cut short
+                break
+            for x in lines:
+                if "session" in x:
+                    cur = {**x["session"], "laps": []}
+                elif "lap" in x:
+                    cur["laps"].append(x["lap"])
+                    seen = x["seen"]
+                elif "mark" in x:
+                    cur["laps"][x["mark"][0]]["mark"] = x["mark"][1]
+            rest = z.unused_data
+        if not cur or not cur["laps"] or self._session_path(cur["id"]).exists():  # or it was written down already
+            self.under_way.unlink()
+            return
+        if rest:
+            os.truncate(self.under_way, len(data) - len(rest))
+        self.current, self.seen, self.brought = cur, seen, True
+        for l in cur["laps"]:  # the statistics may still say that these count
+            if l["mark"] == "unknown" and now - l["at"] < WAIT:
+                self.waiting.append({"since": time.monotonic() - (now - l["at"]), "name": l["name"], "model": l["model"], "ms": l["ms"], "lap": l["trace"], "length": cur["length"], "map": cur["map"]})
+
+    def _another(self, name, n, now):
+        """After a start: does this lap belong to another session than the one from before? Then the laps of a driver begin again."""
+        before = [l["n"] for l in self.current["laps"] if l["name"] == name]
+        return now - self.current["laps"][-1]["at"] > AGAIN or bool(n and before and n <= max(before))
+
     # ------------------------------------------------------------ writing down
 
     def drove(self, who, lap, samples, length, outline, session=None):
@@ -342,21 +404,25 @@ class Laps:
                 wall = time.time()
                 track = session.get("track") or self.app.game.current()[0]
                 kind = self._kind(session.get("kind"))
-                if self.current and (self.current["track"], self.current["kind"]) != (track, kind):
-                    if self.current["laps"]:
-                        self._save_session(self.current, wall)
-                    self.current = None
-                if self.current is None:
-                    self.current = {"track": track, "cls": self.app.game.current()[1], "kind": kind, "began": round(wall), "length": length, "map": outline, "laps": []}
+                if self.current and ((self.current["track"], self.current["kind"]) != (track, kind) or self.brought and self._another(who[0], lap.get("n"), wall)):
+                    self.end_session()
+                new = self.current is None
+                if new:
+                    self.current = {"id": secrets.token_hex(4), "track": track, "cls": self.app.game.current()[1], "kind": kind, "began": round(wall), "length": length, "map": outline, "laps": []}
                 self.current["length"], self.current["map"] = length, outline
                 n = lap.get("n") or (sum(1 for x in self.current["laps"] if x["name"] == who[0]) + 1)
-                self.current["laps"].append({"n": n, "name": who[0], "model": who[1], "ms": lap["ms"], "at": round(wall), "pit": bool(lap["pit"]), "mark": "pit" if lap["pit"] else "unknown", "trace": t})
+                one = {"n": n, "name": who[0], "model": who[1], "ms": lap["ms"], "at": round(wall), "pit": bool(lap["pit"]), "mark": "pit" if lap["pit"] else "unknown", "trace": t}
+                self.current["laps"].append(one)
+                self.brought = False
+                line = {"lap": one, "seen": {k: session.get(k) for k in ("key", "left", "started")}}
+                self._note(*([{"session": {k: v for k, v in self.current.items() if k != "laps"}}] if new else []), line, new=new)
 
     def _mark_session_lap(self, name, model, track, ms, mark):
         if self.current and self.current["track"] == track:
-            for l in self.current["laps"]:
+            for i, l in enumerate(self.current["laps"]):
                 if l["name"] == name and l["model"] == model and abs(l["ms"] - ms) <= 1 and l["mark"] == "unknown":
                     l["mark"] = mark
+                    self._note({"mark": [i, mark]})
                     return
         now = time.monotonic()
         self.recent = [r for r in self.recent if now - r["since"] < WAIT][-8:]
@@ -393,12 +459,13 @@ class Laps:
             self._mark_session_lap(name, model, track, ms, "cut")
 
     def _save_session(self, cur, now, race_id=None):
-        sid = secrets.token_hex(4)
+        sid = cur["id"]
         doc = {"id": sid, "at": round(now), "track": cur["track"], "class": cur.get("cls") or "", "kind": cur["kind"], "race": race_id,
                "length": cur["length"], "map": cur["map"], "laps": cur["laps"]}
         size = self._write_gz(self._session_path(sid), doc)
-        slist = self._load_sessions()
-        slist.append(self._session_brief(sid, doc, size))
+        self.under_way.unlink(missing_ok=True)
+        slist = self._load_sessions()  # it may have found the new one already
+        slist[:] = [s for s in slist if s["id"] != sid] + [self._session_brief(sid, doc, size)]
         self._save_slist()
         self.recent = [r for r in self.recent if time.monotonic() - r["since"] < WAIT][-7:] + [
             {"id": sid, "since": time.monotonic(), "track": cur["track"],
@@ -408,9 +475,9 @@ class Laps:
     def end_session(self, now=None):
         """Called when the live session switches or the server stops."""
         with self.lock:
-            cur, self.current = self.current, None
-            if cur and cur["laps"]:
-                return self._save_session(cur, now or time.time())
+            cur, self.current, brought, self.brought = self.current, None, self.brought, False
+            if cur and cur["laps"]:  # nobody drove since the start: it ended when Pitwall was away
+                return self._save_session(cur, now or (cur["laps"][-1]["at"] if brought else time.time()))
         return None
 
     @staticmethod

@@ -148,6 +148,7 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 | The settings and the downloads of the friends' page | `friends.json`, in the state folder |
 | What each driver did on each day | the folder `diary`, in the one you give as `/archive` or else in the state folder, and `diary.json` in the state folder for the day that goes on |
 | The best and the last lap of each driver, point by point | the folder `laps`, in the one you give as `/archive` or else in the state folder, and `laps.json` in the state folder for those of today |
+| The laps of the session that goes on, until it is over | `session.jsonl.gz`, in the state folder |
 | Your password | `auth.json`, in the state folder |
 
 **To start the statistics or the leaderboard again:** rename `players.json` or `results.json`. For the numbers by day, stop Pitwall and rename `diary.json` and the folder `diary`. With AssettoServer-AI-Race, stop the server before and start it after, since it writes its statistics once more when it stops. To take out a single race, use **Friends → Last races**.

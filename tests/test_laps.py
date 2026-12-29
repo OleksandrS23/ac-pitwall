@@ -423,6 +423,123 @@ class Sessions(Days):
             self.assertEqual(store.sessions_of("Ana Duarte", {}, {})[1]["fastestId"], f"{first}-2")
             self.assertEqual(len(opened), times)
 
+    def restart(self):
+        """Pitwall starts again: only what is on the disk is left."""
+        self.app.laps = laps.Laps(self.app, self.app.laps.file.parent)
+        return self.app.laps
+
+    def only(self):
+        """The laps of the one session that is kept, as (n, name, ms, mark)."""
+        kept = self.app.laps.sessions_list()
+        self.assertEqual(len(kept), 1)
+        return [(l["n"], l["name"], l["ms"], l["mark"]) for l in self.app.laps.session_meta(kept[0]["id"], {}, {})["laps"]]
+
+    def test_a_restart_in_the_middle_of_a_session_loses_no_lap(self):
+        self.drove_lap(ms=90_000, n=1)
+        self.drove_lap(ms=91_000, n=2)
+        self.app.laps._mark_session_lap("Ana Duarte", "vento_gt3", "costa-norte", 90_000, "clean")
+        self.restart()
+        self.assertEqual(self.app.laps.sessions_list(), [])  # it still goes on
+        self.app.laps._mark_session_lap("Ana Duarte", "vento_gt3", "costa-norte", 91_000, "cut")
+        self.restart()
+        self.drove_lap(ms=92_000, n=3)
+        sid = self.app.laps.end_session()
+        self.assertEqual(self.only(), [(1, "Ana Duarte", 90_000, "clean"), (2, "Ana Duarte", 91_000, "cut"), (3, "Ana Duarte", 92_000, "unknown")])
+        self.assertIsNotNone(self.app.laps.two("salt", f"{sid}-0", f"{sid}-2"))
+        self.assertIsNone(self.restart().current)  # written down: not a second time
+
+    def test_a_best_lap_is_confirmed_after_a_restart(self):
+        self.drove_lap(ms=90_000, n=1)
+        self.drove_lap(ms=80_000, n=2, pit=True)
+        self.restart()
+        for ms in (80_000, 90_000):
+            self.app.laps.counted("111", "Ana Duarte", "costa-norte|vento_gt3", ms, self.NOON)
+        self.assertEqual([x["ms"] for x in self.app.laps.list("salt", {}, {})[0]["laps"]], [90_000])
+
+    def test_another_session_after_the_restart_is_kept_apart(self):
+        for n, kind, ago in ((1, "Practice", 0), (3, "Qualifying", 0), (3, "Practice", 7 * 3600)):
+            with self.subTest(n=n, kind=kind, ago=ago):
+                self.app.laps.tidy_sessions(time.time() + 9e9, 1, set(), None)
+                self.drove_lap(ms=90_000, n=1)
+                self.drove_lap(ms=91_000, n=2)
+                before = self.restart().current["laps"][-1]
+                before["at"] -= ago
+                self.drove_lap(ms=92_000, n=n, kind=kind)
+                self.app.laps.end_session()
+                kept = self.app.laps.sessions_list()
+                self.assertEqual(sorted(s["count"] for s in kept), [1, 2])
+                self.assertEqual(max(kept, key=lambda s: s["count"])["at"], before["at"])  # when it was driven
+
+    def test_a_file_cut_short_keeps_the_laps_before(self):
+        self.drove_lap(ms=90_000, n=1)
+        self.drove_lap(ms=91_000, n=2)
+        p = self.app.laps.under_way
+        whole = p.read_bytes()
+        self.assertEqual((p.stat().st_mode & 0o777, len(self.restart().current["laps"])), (0o600, 2))
+        p.write_bytes(whole[:-40])
+        self.restart()
+        self.drove_lap(ms=92_000, n=3)  # goes after what could be read
+        self.assertEqual([l["ms"] for l in self.restart().current["laps"]], [90_000, 92_000])
+        p.write_bytes(b"nothing of ours")
+        self.assertIsNone(self.restart().current)
+        self.drove_lap(ms=93_000, n=1)
+        self.assertEqual(len(self.restart().current["laps"]), 1)
+
+    def test_a_session_that_was_written_down_does_not_come_back(self):
+        self.drove_lap()
+        left = self.app.laps.under_way.read_bytes()
+        self.app.laps.end_session()
+        self.app.laps.under_way.write_bytes(left)  # it stopped right between the two
+        self.assertIsNone(self.restart().current)
+        self.assertFalse(self.app.laps.under_way.exists())
+
+    def test_a_full_disk_does_not_stop_the_laps(self):
+        self.app.laps.under_way = Path(self.tmp.name) / "not/there"
+        self.drove_lap(n=1)
+        self.drove_lap(n=2)
+        self.app.laps.end_session()
+        self.assertEqual(len(self.only()), 2)
+
+    def ride(self, book, fake, steps, change=lambda f: f):
+        real = time.time
+        try:
+            for i in steps:
+                time.time = lambda i=i: i * .2
+                f = drivers.tidy(fake.timing())
+                f["length"] = 1500
+                book.add(change(f))
+        finally:
+            time.time = real
+
+    def test_the_live_timing_goes_on_with_the_same_session(self):
+        """What the servers tell right after a restart: the same session, nothing yet (the normal server), another one, or that it stopped."""
+        fake = Fake(Path("."), lap=20)
+        fake.t0 = 0
+
+        def start():
+            book = drivers.Book(self.app.laps.drove, self.app.laps.end_session, self.app.laps.seen)
+            book.marks(fake.track())
+            return book
+        self.ride(start(), fake, range(250))
+        had = len(self.app.laps.current["laps"])
+        self.assertGreater(had, 0)
+        self.restart()
+        self.ride(start(), fake, range(260, 270), lambda f: {**f, "key": "costa_norte||–", "kind": ""})
+        self.assertEqual(self.app.laps.sessions_list(), [])
+        self.ride(start(), fake, range(270, 500))
+        self.assertGreater(len(self.app.laps.current["laps"]), had)
+        self.assertEqual(self.app.laps.sessions_list(), [])
+        had = len(self.app.laps.current["laps"])
+
+        file = self.app.laps.under_way.read_bytes()
+        for end in (lambda book: self.ride(book, fake, range(510, 512), lambda f: {**f, "key": "costa_norte|Practice|P"}), lambda book: book.clear()):
+            self.app.laps.under_way.write_bytes(file)
+            self.restart()
+            end(start())
+            self.assertEqual(len(self.only()), had)
+            self.assertFalse(self.app.laps.under_way.exists())
+            self.app.laps.tidy_sessions(time.time() + 9e9, 1, set(), None)
+
     def test_tidy_and_disk_migration_for_sessions(self):
         state, disk = Path(self.tmp.name) / "st", Path(self.tmp.name) / "dk"
         state.mkdir()
