@@ -1,0 +1,2 @@
+
+[31mThis does not look like AssettoServer. If it is new, start it once and try again.[0m

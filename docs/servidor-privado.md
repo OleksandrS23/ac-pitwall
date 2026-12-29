@@ -4,7 +4,7 @@
 
 No fim tens um servidor privado de Assetto Corsa com bots, e a Pitwall para o gerir, num computador pequeno em casa. Não é preciso programar. Conta com cerca de uma hora, quase toda a copiar ficheiros.
 
-Já tens o [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race) ou o [AssettoServer normal](assettoserver-pt.md) a correr em Docker? Então segue antes o [Install](../README.md#install).
+Já tens o [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race), o [AssettoServer normal](assettoserver-pt.md) ou o [servidor original do jogo](acserver-pt.md) a correr em Docker? Então segue antes o [Install](../README.md#install).
 
 ## Precisas de
 

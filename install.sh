@@ -74,17 +74,26 @@ make_folder() {  # a folder that is there already keeps its owner
   $SUDO mkdir -p "$1" && $SUDO chown "$OWNER" "$1" || die "Could not make the folder $1" "Não consegui criar a pasta $1"
 }
 
-kind_of() {  # kind_of container folder: race (AssettoServer-AI-Race), plain (the normal AssettoServer) or nothing. Like is_plain in plain_files.py
+# kind_of container folder: race (AssettoServer-AI-Race), plain (the normal AssettoServer), original (acServer, of the game) or nothing.
+# Like is_plain in plain_files.py and is_original in original.py, and what the container runs counts too.
+kind_of() {
   local f
   case "$($DOCKER container inspect -f '{{.Config.Image}}' "$1" 2>/dev/null)" in *compujuckel/assettoserver*) echo plain; return ;; esac
+  case "$($DOCKER container inspect -f '{{.Path}} {{join .Args " "}}' "$1" 2>/dev/null)" in *acServer*) echo original; return ;; esac
+  if ! $SUDO test -f "$2/cfg/extra_cfg.yml"; then  # AssettoServer makes this file, the original server of the game does not
+    for f in acServer acServer.exe; do if $SUDO test -f "$2/$f"; then echo original; return; fi; done
+  fi
   if $SUDO test -f "$2/cfg/pitwall_base.ini"; then echo plain; return; fi
   for f in rotation.yml presets/tracks presets/classes cfg/plugin_bot_driver_cfg.yml cfg/plugin_server_tools_cfg.yml cfg/plugin_web_portal_cfg.yml; do
     if $SUDO test -e "$2/$f"; then echo race; return; fi
   done
-  if $SUDO test -f "$2/cfg/extra_cfg.yml"; then echo plain; fi  # AssettoServer makes this file, the original server of the game does not
+  if $SUDO test -f "$2/cfg/extra_cfg.yml"; then echo plain; fi
+}
+name_of() {  # name_of kind
+  case "$1" in race) echo AssettoServer-AI-Race ;; plain) echo AssettoServer ;; original) t "original server of the game (acServer)" "servidor original do jogo (acServer)" ;; esac
 }
 
-find_server() {  # the first container with the files of AssettoServer-AI-Race, or else of the normal AssettoServer
+find_server() {  # the first container with the files of AssettoServer-AI-Race, or else of one of the others
   local c m kind
   for c in $($DOCKER ps -a --format '{{.Names}}'); do
     case "$c" in pitwall*) continue ;; esac
@@ -93,12 +102,12 @@ find_server() {  # the first container with the files of AssettoServer-AI-Race, 
       $SUDO test -f "$m/cfg/server_cfg.ini" || continue
       kind="$(kind_of "$c" "$m")"
       if [ "$kind" = race ]; then FOUND_NAME="$c" FOUND_DATA="$m" FOUND_KIND=race; return; fi
-      if [ "$kind" = plain ] && [ -z "$FOUND_NAME" ]; then FOUND_NAME="$c" FOUND_DATA="$m" FOUND_KIND=plain; fi
+      if [ -n "$kind" ] && [ -z "$FOUND_NAME" ]; then FOUND_NAME="$c" FOUND_DATA="$m" FOUND_KIND="$kind"; fi
     done
   done
 }
 
-# The normal AssettoServer sends the positions of the cars straight to the container of Pitwall, so the two need a network in common:
+# The normal AssettoServer and the original server send the positions of the cars straight to the container of Pitwall, so the two need a network in common:
 # the one that the server has, or else a new one. JOIN says what is left to do: connect the server, or nothing for a server on the network of the machine.
 find_network() {
   local n
@@ -171,7 +180,7 @@ E
       AC_URL: $URL
       GUARD_URL: http://pitwall-guard:8096
 E
-  [ -z "$PLAIN" ] || echo "      AC_SERVER: assettoserver"
+  [ -z "$PLAIN" ] || echo "      AC_SERVER: $PLAIN"
   [ -z "$FRIENDS" ] || echo '      FEED_PORT: "8098"'
   cat <<E
     ports:
@@ -298,10 +307,10 @@ main() {
   FOUND_NAME="" FOUND_DATA="" FOUND_KIND="" PLAIN="" JOIN=""
   find_server
   if [ -n "$FOUND_NAME" ]; then
-    line="$(if [ "$FOUND_KIND" = race ]; then echo AssettoServer-AI-Race; else echo AssettoServer; fi)"
-    say "Found an $line here: $FOUND_NAME" "Encontrei aqui um $line: $FOUND_NAME"
+    line="$(name_of "$FOUND_KIND")"
+    say "Found the $line here: $FOUND_NAME" "Encontrei aqui o $line: $FOUND_NAME"
   fi
-  yes_no EXISTING "Do you already have AssettoServer, the normal one or AI-Race, in Docker on this machine?" "Já tens o AssettoServer, o normal ou o AI-Race, em Docker nesta máquina?" "$(if [ -n "$FOUND_NAME" ]; then echo y; else echo n; fi)"
+  yes_no EXISTING "Do you already have an Assetto Corsa server in Docker on this machine?" "Já tens um servidor de Assetto Corsa em Docker nesta máquina?" "$(if [ -n "$FOUND_NAME" ]; then echo y; else echo n; fi)"
   if [ -n "$EXISTING" ]; then NEW=""; else NEW=1; fi
 
   if [ -n "$NEW" ]; then
@@ -315,12 +324,17 @@ main() {
     ask DATA "Its data folder, the one with cfg and content" "A pasta de dados dele, a que tem cfg e content" "$FOUND_DATA" is_server_folder
     OWNER="$($SUDO stat -c %u:%g "$DATA/cfg/server_cfg.ini")"
     WEB="$($SUDO sed -n 's/^HTTP_PORT *= *\([0-9]*\).*/\1/p' "$DATA/cfg/server_cfg.ini" | head -1)"; WEB="${WEB:-8081}"
-    case "$(kind_of "$CONTAINER" "$DATA")" in
+    KIND="$(kind_of "$CONTAINER" "$DATA")"
+    if [ -z "$KIND" ]; then
+      yes_no ACSERVER "Is it the original server of the game, acServer?" "É o servidor original do jogo, o acServer?" n
+      [ -z "$ACSERVER" ] || KIND=original
+    fi
+    case "$KIND" in
       race)
         ask URL "Address of the server, with its HTTP port" "Endereço do servidor, com a porta HTTP dele" "http://${home_ip:-127.0.0.1}:$WEB" is_url
         if ! curl -fsS -m 5 -o /dev/null "$URL/INFO" 2>/dev/null; then warn "Nothing answers there now. That is fine if the server is off." "Agora ninguém responde aí. Não faz mal se o servidor estiver desligado."; fi ;;
-      plain)
-        PLAIN=1
+      plain|original)
+        if [ "$KIND" = original ]; then PLAIN=acserver; else PLAIN=assettoserver; fi
         OWNER="$($SUDO stat -c %u:%g "$DATA/cfg")"  # it puts new files in the place of the old ones, so the folder is what counts
         find_network
         if [ "$JOIN" = host ]; then URL="http://$(t "address-of-$NET" "endereço-da-$NET"):$WEB"; else URL="http://$CONTAINER:$WEB"; fi ;;
@@ -424,7 +438,11 @@ main() {
   a=$((a + 1))
   if [ -n "$NEW" ]; then say "  $a. Press Start there, once the cars and tracks are in place." "  $a. Carrega lá em Ligar, quando os carros e as pistas estiverem no sítio."; a=$((a + 1)); fi
   if [ -n "$PLAIN" ]; then
-    if ! $SUDO grep -qE '^ADMIN_PASSWORD *= *[^[:space:]]{8}' "$DATA/cfg/server_cfg.ini"; then
+    if [ "$PLAIN" = acserver ]; then
+      if ! $SUDO grep -qE '^ADMIN_PASSWORD *= *[^[:space:]]' "$DATA/cfg/server_cfg.ini"; then
+        say "  $a. Set an admin password there, under Settings. Your server has none." "  $a. Cria lá uma password de administrador, em Definições. O teu servidor não tem nenhuma."; a=$((a + 1))
+      fi
+    elif ! $SUDO grep -qE '^ADMIN_PASSWORD *= *[^[:space:]]{8}' "$DATA/cfg/server_cfg.ini"; then
       say "  $a. Set an admin password there, under Settings, with 8 characters or more. Your server has none that works." "  $a. Cria lá uma password de administrador, em Definições, com 8 caracteres ou mais. O teu servidor não tem nenhuma que sirva."; a=$((a + 1))
     fi
     say "  $a. Press Restart there. Only then Pitwall sees the cars." "  $a. Carrega lá em Reiniciar. Só a partir daí a Pitwall vê os carros."; a=$((a + 1))

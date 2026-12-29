@@ -196,7 +196,7 @@ A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` 
 
 Por baixo da corrida há uma lista de quem já correu no servidor, que também funciona com ele desligado. Podes desligar estas estatísticas em **Amigos**. As contas Steam nunca aparecem.
 
-*Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. Os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
+*Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. Com o AssettoServer-AI-Race, os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
 
 ## Como funcionam os downloads
 
@@ -228,7 +228,7 @@ Por baixo da corrida há uma lista de quem já correu no servidor, que também f
 | A página diz que não consegue chegar ao server | `pitwall` e `pitwall-friends` precisam da mesma rede (`friends`), e o `FEED_URL` da mesma porta que o `FEED_PORT`. |
 | **Entrar na corrida** abre o Content Manager, mas não encontra o servidor | As portas do jogo não estão encaminhadas para o servidor, ou o endereço precisa de outra porta. Experimenta de fora de casa: há routers que não deixam usar o próprio endereço por dentro. |
 | O painel fica à espera dos dados do carro | O servidor não voltou a ligar desde que ativaste isto, o piloto não tem o Custom Shaders Patch, ou o endereço da página está errado. |
-| O painel de um piloto fica vazio | O `LiveView` está desligado em `cfg/plugin_web_portal_cfg.yml`. Liga-o e reinicia o servidor. |
+| O painel de um piloto fica vazio | Com o AssettoServer-AI-Race: o `LiveView` está desligado em `cfg/plugin_web_portal_cfg.yml`. Liga-o e reinicia o servidor. |
 | A Pitwall não consegue escrever na pasta | O dono é outro. Corre outra vez o `chown` do passo 1. |
 | "Demasiados códigos errados" | Depois de 8 códigos errados, esse endereço espera 15 minutos. |
 | O proxy diz 502 | O endereço ou a porta do passo 2 não é o que está no proxy. |
