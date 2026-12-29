@@ -351,6 +351,7 @@ main#page:has(> .deck) { padding-bottom: 24px; } .deck > .view > :last-child, .f
 .sessioncard { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .sessioncard summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; list-style: none; }
 .sessioncard summary::-webkit-details-marker { display: none; }
+.sessioncard summary > span { flex: 1; }
 .sessioncard summary small { color: var(--soft); }
 .sessioncard .table { padding: 0 12px 12px; }
 @media (max-width: 960px) { .lapgrid { grid-template-columns: minmax(0, 1fr); } .lappicks { grid-template-columns: minmax(0, 1fr) auto; } .lappicks label:not(:first-child) { grid-column: 1 / -1; } .lappicks .btn { grid-row: 1; grid-column: 2; } .lapmap { height: min(48vh, 420px); } .parts { max-height: none; } }

@@ -200,15 +200,16 @@ class Laps:
 
     @staticmethod
     def _session_brief(sid, doc, size=0):
-        people = {}
-        for i, l in enumerate(doc.get("laps") or []):
+        people, laps = {}, doc.get("laps") or []
+        fastest = min(range(len(laps)), key=lambda i: (laps[i].get("mark") != "clean", laps[i]["ms"]), default=None)
+        for i, l in enumerate(laps):
             p = people.setdefault(l["name"], {"name": l["name"], "laps": 0, "best": None, "bestId": None, "clean": False})
             p["laps"] += 1
             is_clean = l.get("mark") == "clean"
             if p["best"] is None or (is_clean and not p["clean"]) or (is_clean == p["clean"] and l["ms"] < p["best"]):
                 p["best"], p["bestId"], p["clean"] = l["ms"], f"{sid}-{i}", is_clean
         return {"id": sid, "at": doc["at"], "track": doc["track"], "class": doc.get("class") or "", "kind": doc["kind"], "race": doc.get("race"),
-                "count": len(doc.get("laps") or []), "size": size,
+                "count": len(laps), "size": size, "fastest": None if fastest is None else f"{sid}-{fastest}",
                 "people": [{k: p[k] for k in ("name", "laps", "best", "bestId")} for p in people.values()]}
 
     def _open_session(self, sid):
@@ -236,11 +237,14 @@ class Laps:
             known = {r["id"]: r for r in json.loads((self.sessions_dir / "list.json").read_text("utf-8"))}
         except (OSError, ValueError, TypeError, KeyError):
             known = {}
-        if files.keys() != known.keys():
-            for sid in files.keys() - known.keys():
+        new = {sid for sid in files if "fastest" not in known.get(sid, {})}  # also those in a list from an older version
+        if new or files.keys() != known.keys():
+            for sid in new:
                 d = self._open_session(sid)
                 if d:
                     known[sid] = self._session_brief(sid, d, files[sid])
+                else:
+                    known.pop(sid, None)
             known = {k: r for k, r in known.items() if k in files}
             if self._sessions_writable and self.sessions_dir.is_dir():
                 save_private(self.sessions_dir / "list.json", list(known.values()))
@@ -596,26 +600,14 @@ class Laps:
                           "at": l.get("at") or d["at"], "pit": bool(l.get("pit")), "mark": l.get("mark") or "unknown"}
                          for i, l in enumerate(d.get("laps") or [])]}
 
-    def sessions_of(self, name, tracks, classes, cars):
-        """Unlinked sessions where this driver completed at least one lap, newest first."""
+    def sessions_of(self, name, tracks, classes):
+        """Unlinked sessions where this driver completed at least one lap, newest first. Only from the list: the laps are in session_meta()."""
         out = []
-        with self.lock:
-            wanted = [s for s in self._load_sessions() if s.get("race") is None and any(p["name"] == name for p in s.get("people") or [])]
-            for s in sorted(wanted, key=lambda x: -x["at"]):
-                d = self._open_session(s["id"])
-                if not d:
-                    continue
-                all_laps = d.get("laps") or []
-                mine = [{"id": f"{s['id']}-{i}", "n": l["n"], "ms": l["ms"], "mark": l.get("mark") or "unknown", "pit": bool(l.get("pit")), "car": cars.get(l["model"], l["model"])}
-                        for i, l in enumerate(all_laps) if l["name"] == name]
-                if not mine:
-                    continue
-                best = min(mine, key=lambda l: (l["mark"] != "clean", l["ms"]))
-                fast_idx = min(range(len(all_laps)), key=lambda i: (all_laps[i].get("mark") != "clean", all_laps[i]["ms"]))
-                cls_key = d.get("class") or ""
-                out.append({"id": s["id"], "at": d["at"], "kind": d["kind"], "track": tracks.get(d["track"], d["track"]), "trackKey": d["track"],
-                            "class": classes.get(cls_key, cls_key), "laps": len(mine), "best": best["ms"], "bestId": best["id"],
-                            "fastestId": f"{s['id']}-{fast_idx}", "allLaps": mine})
+        for s in self.sessions_list():
+            me = next((p for p in s["people"] if p["name"] == name), None) if s.get("race") is None else None
+            if me:
+                out.append({"id": s["id"], "at": s["at"], "kind": s["kind"], "track": tracks.get(s["track"], s["track"]), "trackKey": s["track"],
+                            "class": classes.get(s["class"], s["class"]), "laps": me["laps"], "best": me["best"], "bestId": me["bestId"], "fastestId": s["fastest"]})
         return out
 
     def _resolve(self, secret, ident):

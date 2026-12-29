@@ -6,7 +6,7 @@ import { h, lap, clock, fold, plural, popover } from "/ui.js";
 import { RaceView, unpack } from "/races.js";
 import { comparable, hashOf, lapsView } from "/laps.js";
 import { accentPicker, paint } from "/accent.js";
-import { about as periodHint, driverList, driverPage, periods, podium, raceRows, records, shareButton, SPANS, spanName, status as statusOf, trackBoard, versus } from "/people.js";
+import { about as periodHint, driverList, driverPage, periods, podium, raceRows, records, sessionsPage, shareButton, SPANS, spanName, status as statusOf, trackBoard, versus } from "/people.js";
 
 const LANGS = { en: "English", pt: "Português" };
 const recall = (key, other) => { try { return localStorage.getItem(key) ?? other; } catch { return other; } };
@@ -233,7 +233,10 @@ function driversView() {
   return { el, update, ready: players ? null : loadPlayers() };
 }
 
-function driverView(id) {
+const lapsOf = id => get("session/" + id).then(d => d.laps);
+
+/** #drivers/<id>, and with sessions #drivers/<id>/sessions: every practice and other session of theirs. */
+function driverView(id, onlySessions = false) {
   const el = h("div", {}, h("p", { class: "muted" }, T("Loading…")));
   let races = null, sessions = null, all = false, key = "";
   const update = () => {
@@ -241,9 +244,9 @@ function driverView(id) {
     if (!players) return;
     if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
     if (el.querySelector(".compare .popover:not([hidden])")) return;  // they are typing a name: draw it again after that
-    const k = JSON.stringify([kept, p, players.track, me, races, sessions, all, about.live(id)?.id, span, spanned[span]]);
-    if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } }, sessions)); }
-    el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
+    const k = JSON.stringify(onlySessions ? [p.name, me, sessions, span, !!spanned[span]] : [kept, p, players.track, me, races, sessions, all, about.live(id)?.id, span, spanned[span]]);  // an open session stays open for as long as nothing new came
+    if (k !== key) { key = k; el.replaceChildren(onlySessions ? sessionsPage(about, p, sessions, lapsOf) : driverPage(about, p, races, { all, show: () => { all = true; update(); } }, sessions, lapsOf)); }
+    el.querySelector("[data-seen]")?.replaceChildren(statusOf(about, p));
   };
   const refresh = () => get("person/" + id).then(d => { races = d.races; sessions = d.sessions || []; }, () => { races ||= []; sessions ||= []; }).then(update);
   return { el, update, refresh, ready: Promise.all([players || loadPlayers(), refresh()]) };
@@ -561,7 +564,7 @@ function arrange() {
   if (!stage) return;
   const two = beside(), place = at.tab === "live" ? card.map : two ? sideMap : home;
   side.hidden = !two; deck.classList.toggle("two", two);
-  map.selected = at.tab === "live" ? at.id : at.tab === "drivers" && at.id ? about.live(at.id)?.id ?? null : null;
+  map.selected = at.tab === "live" ? at.id : at.tab === "drivers" && at.id ? about.live(at.id.replace("/sessions", ""))?.id ?? null : null;
   if (stage.parentNode !== place) { place.append(stage); map.redraw(); }
 }
 
@@ -572,7 +575,7 @@ $("#page").append(deck, card.el);
 const ORDER = ["race", "drivers", "league", "races", "vote", "mods"];
 const VIEWS = {
   race: () => ({ el: front }), shut: () => ({ el: rest }), mods: () => ({ el: rest }),
-  drivers: id => !id ? driversView() : id.includes("/") ? versusView(id) : driverView(id), laps: compareView, races: id => id ? raceView(id) : racesView(),
+  drivers: id => !id ? driversView() : id.endsWith("/sessions") ? driverView(id.split("/")[0], true) : id.includes("/") ? versusView(id) : driverView(id), laps: compareView, races: id => id ? raceView(id) : racesView(),
   league: id => id === "records" ? recordsView() : ((rise = true), (boardKey = ""), { el: h("div", {}, pointsOr(false), board), ready: loadBoard() }),
   vote: () => { state = ""; voting.replaceChildren(); return { el: voting, ready: loadVote() }; },
 };
@@ -651,7 +654,7 @@ function tabs() {
   if (!at || !site) return;
   const own = site.on && !site.shut && me && site.stats ? known(me) : null, fresh = site.on && !site.shut && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
   const names = { race: T("Live"), drivers: T("Drivers"), league: T("Leaderboard"), races: T("Past races"), vote: T("Vote"), mods: T("Mods to download") };
-  const pages = at.tab === "shut" ? [] : ORDER.filter(has), now = own && at.tab === "drivers" && at.id === own.id ? "me" : at.tab === "live" ? "race" : at.tab === "laps" ? "drivers" : at.tab, key = JSON.stringify([pages, fresh, own?.id, own?.name]);
+  const pages = at.tab === "shut" ? [] : ORDER.filter(has), now = own && at.tab === "drivers" && at.id.replace("/sessions", "") === own.id ? "me" : at.tab === "live" ? "race" : at.tab === "laps" ? "drivers" : at.tab, key = JSON.stringify([pages, fresh, own?.id, own?.name]);
   nav.hidden = pages.length < 2;
   if (nav.dataset.key !== key) {
     nav.dataset.key = key;
