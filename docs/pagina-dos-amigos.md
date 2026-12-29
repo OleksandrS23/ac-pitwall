@@ -193,9 +193,9 @@ A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. 
 ![Uma corrida acabada, com o replay no mapa](replay.png)
 
 - **O replay:** onde estava cada carro, duas vezes por segundo, no mesmo mapa do direto. Não é o replay do jogo: esse é gravado no PC de cada jogador, e o servidor nunca o tem. Corridas com mais de 4 horas guardam todas as voltas, mas o replay acaba aí.
-- **O resto:** o resultado final, a melhor volta, o ritmo habitual (a volta do meio, sem contar a primeira), os lugares ganhos, e as posições e os tempos volta a volta. Carrega num nome para seguir esse piloto.
+- **O resto:** o resultado final, a melhor volta, o ritmo habitual (a volta do meio, sem contar a primeira), os lugares ganhos, e as posições e os tempos volta a volta. Carrega num nome para seguir esse piloto. As sessões de treino e qualificação antes da corrida aparecem em separadores com todas as voltas das pessoas, marcadas como limpa, corte, box ou não confirmada.
 - **Toques:** quem tocou em quem e quando, com um botão para ver o momento. Só com o AssettoServer normal e o servidor original. O AssettoServer-AI-Race não diz à Pitwall quando acontecem.
-- **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas ocupam no máximo 500 MB, e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB.
+- **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas (com as sessões) ocupam no máximo 10 GB se não mudares (1 GB a 50 GB, ou sem limite), e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB para o replay, e cerca de 7 KB por volta traçada.
 - **O que falta:** uma corrida parada antes do fim, uma só com bots, e uma que estava a decorrer quando a Pitwall reiniciou. Uma pista sem mapa não tem replay.
 - Cada corrida tem um link próprio, que podes mandar aos teus amigos. Aparecem nomes, nunca contas.
 
@@ -221,7 +221,7 @@ As corridas que já tinhas passam para lá sozinhas.
 
 Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
 
-- **Totais, forma recente, melhor volta em cada pista** e todas as corridas. Carrega numa corrida para a veres toda.
+- **Totais, forma recente, melhor volta em cada pista,** todas as corridas e as sessões de treino ou qualificação que não acabaram numa corrida (aparecem só para quem fez pelo menos uma volta, nunca em **Corridas feitas**). Carrega numa corrida para a veres toda.
 - **O período:** hoje, 7 dias, 30 dias, 6 meses, um ano, ou sempre. Vê abaixo.
 - **Comparar com:** escreve um nome, ou escolhe-o. Põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
 - **Partilhar** copia um link. Pilotos, comparações e corridas têm todos um.
@@ -230,7 +230,7 @@ As corridas vêm da classificação e das corridas feitas, quando estão ligadas
 
 ### Onde se perde tempo
 
-Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última volta e a melhor. Abre-se em **Pilotos**, na página de um piloto, numa comparação, ou nas melhores voltas ao lado do mapa.
+Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última volta e a melhor. Abre-se com o botão **Comparar** numa corrida feita (em qualquer volta de uma pessoa), na página de um piloto, numa comparação, ou nas melhores voltas ao lado do mapa. Ao comparar uma volta de uma sessão, podes saltar logo para a mais rápida dessa sessão, a tua melhor ou o recorde da pista.
 
 ![Duas voltas da mesma pista, com os sítios onde se perde tempo](laps.png)
 
@@ -238,10 +238,10 @@ Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última 
 - **Curva a curva:** quanto, e porquê: travar mais cedo ou mais tarde, mais lento a meio, mais tarde no acelerador. Carrega numa curva para veres as duas linhas de perto.
 - **Ao longo da volta:** a diferença, a velocidade e os pedais. Passa por cima das linhas e o mapa mostra o sítio.
 - **Também ao vivo:** no painel de um piloto, a volta em curso pinta-se no mapa enquanto conduz, contra a sua melhor volta ou a mais rápida dos outros. O resto da pista fica com as cores da volta anterior, mais escuras. No fim de cada volta uma linha diz como correu e onde se perdeu mais. Escolhe **nada** para teres o mapa simples.
-- **Que voltas:** de cada piloto com cada carro, a melhor e a última, das que não têm cortes. Guardam-se desde o primeiro arranque desta versão, enquanto a página dos amigos e as estatísticas estão ligadas. As voltas de antes não se podem ver assim: delas só ficou o tempo.
+- **Que voltas:** de cada piloto com cada carro, a melhor e a última sem cortes, mais todas as voltas de pessoas em Treino, Qualificação e Corrida (marcadas como limpa, corte, box ou não confirmada). Os bots não têm traçado. Guardam-se desde o primeiro arranque desta versão, enquanto a página dos amigos e as estatísticas estão ligadas. No AssettoServer-AI-Race, as voltas com corte em treino e qualificação não chegam do server; na corrida, quando há voltas limpas e com corte misturadas, a marca fica não confirmada. As voltas de antes não se podem ver assim: delas só ficou o tempo.
 - **O que o server diz:** o AssettoServer-AI-Race diz quanto se carrega no acelerador, e do travão só se está carregado. O AssettoServer normal e o server original não dizem os pedais, por isso a travagem calcula-se pela velocidade. Ninguém instala nada.
 - **Que rigor tem:** o tempo da volta é o do jogo. Pelo meio, as posições chegam algumas vezes por segundo, por isso pode haver uns metros ou centésimos de erro.
-- **Onde está:** um ficheiro pequeno por pista, na pasta `laps` do [outro disco](#noutro-disco), ou então na pasta de estado. Nesse disco só se escreve uma vez por dia; as voltas de hoje ficam em `laps.json`, na pasta de estado.
+- **Onde está:** as melhores e últimas voltas vão para a pasta `laps` do [outro disco](#noutro-disco) (ou a pasta de estado), escritas uma vez por dia a partir de `laps.json`. As voltas por sessão vão para a pasta `sessions` (um ficheiro pequeno por sessão, escrito quando a sessão acaba ou o server para), e partilham o limite de retenção das corridas feitas.
 
 ### A melhorar ou a piorar
 

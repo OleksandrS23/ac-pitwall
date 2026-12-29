@@ -25,7 +25,8 @@ from .web import SAFE, WEB, Replies
 
 PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/races.js": "races.js", "/people.js": "people.js", "/laps.js": "laps.js", "/accent.js": "accent.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "laps": 10, "archive": 10, "cars": 0.1, "map": 5, "drivers": 10, "person": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "laps": 10, "sessions": 10, "session": 10, "archive": 10, "cars": 0.1, "map": 5, "drivers": 10, "person": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+LAP_ID = r"(?:[0-9a-f]{12}|[0-9a-f]{8}-\d{1,4})"
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 # what a car may report, everything else is dropped
 OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
@@ -263,8 +264,21 @@ def make_handler(site):
             if path == "/api/laps":
                 value = site.ask("/laps")
                 return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
-            if re.fullmatch(r"/api/laps/[0-9a-f]{12}/[0-9a-f]{12}", path):  # not kept here: there are many pairs
-                if not {x["id"] for t in site.ask("/laps") or () for x in t["laps"]}.issuperset(path.split("/")[3:]):
+            if re.fullmatch(r"/api/session/[0-9a-f]{8}", path):
+                sid = path[13:]
+                value = site.ask(path[4:]) if any(s["id"] == sid for s in site.ask("/sessions") or ()) else None
+                return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
+            if re.fullmatch(rf"/api/laps/{LAP_ID}/{LAP_ID}", path):  # not kept here: there are many pairs
+                ids = path.split("/")[3:]
+                kept = {x["id"] for t in site.ask("/laps") or () for x in t["laps"]}
+                sessions = {s["id"]: s for s in site.ask("/sessions") or ()} if any("-" in i for i in ids) else {}
+                def valid(i):
+                    if "-" not in i:
+                        return i in kept
+                    sid, idx = i.split("-", 1)
+                    s = sessions.get(sid)
+                    return bool(s and int(idx) < s["count"] and (s.get("race") is None or conf.get("archive")))
+                if not all(valid(i) for i in ids):
                     return self.reply(404, {"error": "Not found."})
                 if not site.races.acquire(timeout=10):
                     return self.reply(503, {"error": "Not available."})

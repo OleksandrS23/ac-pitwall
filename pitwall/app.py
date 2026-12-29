@@ -485,7 +485,7 @@ class App:
     # ------------------------------------------------------------ the races so far
 
     def get_archive(self, q):
-        return {**self.archive.settings(), "page": self.friends.active, "apart": self.archive.apart, "writable": self.archive.writable, "races": self.archive.list()}
+        return {**self.archive.settings(), "page": self.friends.active, "apart": self.archive.apart, "writable": self.archive.writable, "races": self.archive.list(), "sessionsSize": sum(s["size"] for s in self.laps.sessions_list())}
 
     def post_archive(self, d):
         self.archive.save_settings(d)

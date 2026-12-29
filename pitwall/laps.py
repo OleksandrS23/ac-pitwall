@@ -11,7 +11,9 @@ import gzip
 import hashlib
 import json
 import math
+import os
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -28,6 +30,9 @@ FEWEST, MOST = 100, 1500
 CORNER = 15             # km/h that a car has to lose and win again until it is a corner
 FLAT = 3                # km/h below the top speed: from there on it is slowing down
 NAME = re.compile(r"[0-9a-f]{16}")
+SID = re.compile(r"[0-9a-f]{8}")
+LAP_ID = re.compile(r"^([0-9a-f]{8})-(\d{1,4})$")
+KIND_ORDER = {"Practice": 0, "Qualifying": 1, "Race": 2}
 
 
 def ways(length):
@@ -161,12 +166,110 @@ class Laps:
         self.app, self.file, self.lock = app, state / "laps.json", threading.RLock()
         self.own, self.apart = state / "laps", bool(folder and folder.is_dir())
         self.folder = folder / "laps" if self.apart else self.own
+        self.sessions_own = state / "sessions"
+        self.sessions_dir = folder / "sessions" if self.apart else self.sessions_own
         self.marked = {}            # for marks()
         self.waiting = []           # whole laps that nobody confirmed yet
         self.new = self.index = None  # the tracks of today, and [ms, when] of every lap that is kept
+        self.current = None         # the active session in memory
+        self.recent = []            # recently saved sessions for late clean/cut marks
+        self.slist = None           # cached list of session briefs
 
     def _path(self, track):
         return self.folder / f"{hashlib.sha256(track.encode()).hexdigest()[:16]}.json.gz"
+
+    def _session_path(self, sid):
+        return self.sessions_dir / f"{sid}.json.gz" if SID.fullmatch(sid) else None
+
+    @staticmethod
+    def _write_gz(path, doc):
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(gzip.compress(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"), 6))
+        tmp.chmod(0o600)
+        tmp.replace(path)
+        return path.stat().st_size
+
+    @property
+    def _sessions_writable(self):
+        return not self.apart or os.access(self.sessions_dir if self.sessions_dir.exists() else self.sessions_dir.parent, os.W_OK)
+
+    @staticmethod
+    def _kind(raw):
+        return "Qualifying" if raw == "Qualify" else raw or "Practice"
+
+    @staticmethod
+    def _session_brief(sid, doc, size=0):
+        people = {}
+        for i, l in enumerate(doc.get("laps") or []):
+            p = people.setdefault(l["name"], {"name": l["name"], "laps": 0, "best": None, "bestId": None, "clean": False})
+            p["laps"] += 1
+            is_clean = l.get("mark") == "clean"
+            if p["best"] is None or (is_clean and not p["clean"]) or (is_clean == p["clean"] and l["ms"] < p["best"]):
+                p["best"], p["bestId"], p["clean"] = l["ms"], f"{sid}-{i}", is_clean
+        return {"id": sid, "at": doc["at"], "track": doc["track"], "class": doc.get("class") or "", "kind": doc["kind"], "race": doc.get("race"),
+                "count": len(doc.get("laps") or []), "size": size,
+                "people": [{k: p[k] for k in ("name", "laps", "best", "bestId")} for p in people.values()]}
+
+    def _open_session(self, sid):
+        path = self._session_path(sid)
+        if not path:
+            return None
+        try:
+            d = json.loads(gzip.decompress(path.read_bytes()))
+            if isinstance(d.get("laps"), list) and isinstance(d.get("track"), str):
+                return d
+        except FileNotFoundError:
+            return None
+        except (EOFError, ValueError, LookupError, TypeError, AttributeError, gzip.BadGzipFile, zlib.error):
+            if self._sessions_writable:
+                path.replace(path.with_suffix(".broken"))
+        except OSError as e:
+            print("laps:", e, flush=True)
+        return None
+
+    def _load_sessions(self):
+        if self.slist is not None:
+            return self.slist
+        files = {p.name[:8]: p.stat().st_size for p in self.sessions_dir.glob("*.json.gz") if SID.fullmatch(p.name[:-8])} if self.sessions_dir.is_dir() else {}
+        try:
+            known = {r["id"]: r for r in json.loads((self.sessions_dir / "list.json").read_text("utf-8"))}
+        except (OSError, ValueError, TypeError, KeyError):
+            known = {}
+        if files.keys() != known.keys():
+            for sid in files.keys() - known.keys():
+                d = self._open_session(sid)
+                if d:
+                    known[sid] = self._session_brief(sid, d, files[sid])
+            known = {k: r for k, r in known.items() if k in files}
+            if self._sessions_writable and self.sessions_dir.is_dir():
+                save_private(self.sessions_dir / "list.json", list(known.values()))
+        self.slist = [{**r, "size": files[k]} for k, r in known.items() if k in files]
+        return self.slist
+
+    def _save_slist(self):
+        if self.slist is not None and self._sessions_writable and self.sessions_dir.is_dir():
+            save_private(self.sessions_dir / "list.json", self.slist)
+
+    def sessions_list(self):
+        with self.lock:
+            return sorted(self._load_sessions(), key=lambda s: -s["at"])
+
+    def bring_sessions(self):
+        """Move session files created before /archive was mounted."""
+        with self.lock:
+            if not self.apart or not self.sessions_own.is_dir() or not self._sessions_writable:
+                return
+            self.sessions_dir.mkdir(mode=0o700, exist_ok=True)
+            moved = False
+            for p in self.sessions_own.glob("*.json.gz"):
+                dest = self.sessions_dir / p.name
+                if not dest.exists():
+                    shutil.move(p, dest)
+                    moved = True
+            shutil.rmtree(self.sessions_own, ignore_errors=True)
+            if moved:
+                self.slist = None
 
     def _open(self, path):
         try:
@@ -221,22 +324,173 @@ class Laps:
 
     # ------------------------------------------------------------ writing down
 
-    def drove(self, who, lap, samples, length, outline):
+    def drove(self, who, lap, samples, length, outline, session=None):
         """A whole lap of a person, from drivers.py."""
         outline = shape(outline)
-        t = None if lap["pit"] or not outline else trace(samples, lap["ms"], length)
-        if t:
-            with self.lock:
-                self.waiting = [w for w in self.waiting if time.monotonic() - w["since"] < WAIT][-60:] + [{"since": time.monotonic(), "name": who[0], "model": who[1], "ms": lap["ms"], "lap": t, "length": length, "map": outline}]
+        t = None if not outline else trace(samples, lap["ms"], length)
+        if not t:
+            return
+        now = time.monotonic()
+        with self.lock:
+            if not lap["pit"]:
+                self.waiting = [w for w in self.waiting if now - w["since"] < WAIT][-60:] + [{"since": now, "name": who[0], "model": who[1], "ms": lap["ms"], "lap": t, "length": length, "map": outline}]
+            if session and self.app.friends.load()["stats"]:
+                wall = time.time()
+                track = session.get("track") or self.app.game.current()[0]
+                kind = self._kind(session.get("kind"))
+                if self.current and (self.current["track"], self.current["kind"]) != (track, kind):
+                    if self.current["laps"]:
+                        self._save_session(self.current, wall)
+                    self.current = None
+                if self.current is None:
+                    self.current = {"track": track, "cls": self.app.game.current()[1], "kind": kind, "began": round(wall), "length": length, "map": outline, "laps": []}
+                self.current["length"], self.current["map"] = length, outline
+                n = lap.get("n") or (sum(1 for x in self.current["laps"] if x["name"] == who[0]) + 1)
+                self.current["laps"].append({"n": n, "name": who[0], "model": who[1], "ms": lap["ms"], "at": round(wall), "pit": bool(lap["pit"]), "mark": "pit" if lap["pit"] else "unknown", "trace": t})
+
+    def _mark_session_lap(self, name, model, track, ms, mark):
+        if self.current and self.current["track"] == track:
+            for l in self.current["laps"]:
+                if l["name"] == name and l["model"] == model and abs(l["ms"] - ms) <= 1 and l["mark"] == "unknown":
+                    l["mark"] = mark
+                    return
+        now = time.monotonic()
+        self.recent = [r for r in self.recent if now - r["since"] < WAIT][-8:]
+        for r in reversed(self.recent):
+            if r["track"] != track:
+                continue
+            for item in r["laps"]:
+                idx, l_name, l_model, l_ms, l_mark = item
+                if l_name == name and l_model == model and abs(l_ms - ms) <= 1 and l_mark == "unknown":
+                    doc = self._open_session(r["id"])
+                    if doc and idx < len(doc["laps"]) and doc["laps"][idx].get("mark") == "unknown":
+                        doc["laps"][idx]["mark"] = mark
+                        size = self._write_gz(self._session_path(r["id"]), doc)
+                        item[4] = mark
+                        slist = self._load_sessions()
+                        slist[:] = [s for s in slist if s["id"] != r["id"]] + [self._session_brief(r["id"], doc, size)]
+                        self._save_slist()
+                    return
 
     def counted(self, account, name, key, ms, now):
         """The statistics say that this lap had no cuts. key: track|car, like there."""
         track, _, model = key.partition("|")
         with self.lock:
+            self._mark_session_lap(name, model, track, ms, "clean")
             w = next((w for w in self.waiting if w["name"] == name and w["model"] == model and abs(w["ms"] - ms) <= 1), None)
             if w:
                 self.waiting.remove(w)
                 self.keep(track, account, model, name, w["ms"], w["lap"], w["length"], w["map"], now)
+
+    def marked_cut(self, name, key, ms):
+        """The statistics say that this lap had a cut."""
+        track, _, model = key.partition("|")
+        with self.lock:
+            self._mark_session_lap(name, model, track, ms, "cut")
+
+    def _save_session(self, cur, now, race_id=None):
+        sid = secrets.token_hex(4)
+        doc = {"id": sid, "at": round(now), "track": cur["track"], "class": cur.get("cls") or "", "kind": cur["kind"], "race": race_id,
+               "length": cur["length"], "map": cur["map"], "laps": cur["laps"]}
+        size = self._write_gz(self._session_path(sid), doc)
+        slist = self._load_sessions()
+        slist.append(self._session_brief(sid, doc, size))
+        self._save_slist()
+        self.recent = [r for r in self.recent if time.monotonic() - r["since"] < WAIT][-7:] + [
+            {"id": sid, "since": time.monotonic(), "track": cur["track"],
+             "laps": [[i, l["name"], l["model"], l["ms"], l["mark"]] for i, l in enumerate(cur["laps"])]}]
+        return sid
+
+    def end_session(self, now=None):
+        """Called when the live session switches or the server stops."""
+        with self.lock:
+            cur, self.current = self.current, None
+            if cur and cur["laps"]:
+                return self._save_session(cur, now or time.time())
+        return None
+
+    @staticmethod
+    def _race_session_summary(sid, doc, cars):
+        return {"id": sid, "kind": doc["kind"], "at": doc["at"],
+                "laps": [{"id": f"{sid}-{i}", "n": l["n"], "name": l["name"], "model": l["model"],
+                          "car": cars.get(l["model"], l["model"]), "ms": l["ms"], "pit": bool(l.get("pit")), "mark": l.get("mark") or "unknown"}
+                         for i, l in enumerate(doc.get("laps") or [])]}
+
+    def link_race(self, race_id, track, cls, now, cars=None):
+        """Attach the Practice, Qualifying and Race sessions of this race. Returns lightweight summaries without traces."""
+        cars = cars or {}
+        with self.lock:
+            chosen = {}
+            if self.current and self.current["laps"] and self.current["track"] == track and self.current["kind"] == "Race":
+                sid = self._save_session(self.current, now, race_id=race_id)
+                self.current = None
+                chosen["Race"] = (sid, self._open_session(sid))
+            slist = self._load_sessions()
+            for s in sorted(slist, key=lambda x: -x["at"]):
+                if s["track"] != track:
+                    continue
+                if s.get("race") is not None:
+                    if s["race"] != race_id:
+                        break  # belongs to an older race
+                    continue
+                if not 0 <= now - s["at"] <= 6 * 3600 or cls and s.get("class") and s["class"] != cls:
+                    continue
+                kind = s["kind"]
+                if kind in chosen:
+                    continue
+                doc = self._open_session(s["id"])
+                if not doc:
+                    continue
+                doc["race"] = race_id
+                size = self._write_gz(self._session_path(s["id"]), doc)
+                s["race"], s["size"] = race_id, size
+                chosen[kind] = (s["id"], doc)
+            if chosen:
+                self._save_slist()
+            ordered = sorted(((sid, doc) for sid, doc in chosen.values() if doc), key=lambda x: (KIND_ORDER.get(x[1]["kind"], 9), x[1]["at"]))
+            return [self._race_session_summary(sid, doc, cars) for sid, doc in ordered]
+
+    def drop_race(self, race_id):
+        """Delete sessions linked to a removed race."""
+        with self.lock:
+            slist = self._load_sessions()
+            drop = [s for s in slist if s.get("race") == race_id]
+            if not drop:
+                return
+            for s in drop:
+                path = self._session_path(s["id"])
+                if path:
+                    path.unlink(missing_ok=True)
+            slist[:] = [s for s in slist if s.get("race") != race_id]
+            self._save_slist()
+
+    def tidy_sessions(self, now, days, live_races, room):
+        """Drop orphaned linked sessions, and old/over-quota unlinked sessions."""
+        with self.lock:
+            slist = self._load_sessions()
+            if not slist:
+                return
+            keep, changed = [], False
+            for s in sorted(slist, key=lambda x: -x["at"]):
+                linked = s.get("race") is not None
+                if linked and s["race"] not in live_races:
+                    path = self._session_path(s["id"])
+                    if path:
+                        path.unlink(missing_ok=True)
+                    changed = True
+                    continue
+                if room is not None:
+                    room -= s["size"]
+                if not linked and (days and s["at"] < now - days * 86400 or (room is not None and room < 0)):
+                    path = self._session_path(s["id"])
+                    if path:
+                        path.unlink(missing_ok=True)
+                    changed = True
+                    continue
+                keep.append(s)
+            if changed:
+                slist[:] = keep
+                self._save_slist()
 
     def check(self, data, now):
         """Best laps are in the statistics with their time, also when it is not clear which laps of a race had cuts."""
@@ -275,6 +529,7 @@ class Laps:
                 self.index = None
                 self.load()
             if not self.new:
+                self.bring_sessions()
                 return
             self.folder.mkdir(mode=0o700, exist_ok=True)
             for track, d in self.new.items():
@@ -286,6 +541,7 @@ class Laps:
             save_private(self.folder / "list.json", self.index)
             self.new = {}
             save_private(self.file, self.new)
+            self.bring_sessions()
 
     # ------------------------------------------------------------ for the friends' page
 
@@ -327,16 +583,68 @@ class Laps:
                 self.marked = dict(list(self.marked.items())[-100:])
             return tuple(w and self.marked[w] for w in want)
 
+    def session_meta(self, sid, tracks, cars, driver_ids=None):
+        """Metadata of one session, without the traces."""
+        with self.lock:
+            d = self._open_session(sid)
+        if not d:
+            return None
+        return {"id": sid, "at": d["at"], "track": d["track"], "trackTitle": tracks.get(d["track"], d["track"]), "class": d.get("class") or "",
+                "kind": d["kind"], "race": d.get("race"),
+                "laps": [{"id": f"{sid}-{i}", "n": l["n"], "name": l["name"], "who": (driver_ids or {}).get(l["name"]),
+                          "car": cars.get(l["model"], l["model"]), "model": l["model"], "ms": l["ms"],
+                          "at": l.get("at") or d["at"], "pit": bool(l.get("pit")), "mark": l.get("mark") or "unknown"}
+                         for i, l in enumerate(d.get("laps") or [])]}
+
+    def sessions_of(self, name, tracks, classes, cars):
+        """Unlinked sessions where this driver completed at least one lap, newest first."""
+        out = []
+        with self.lock:
+            wanted = [s for s in self._load_sessions() if s.get("race") is None and any(p["name"] == name for p in s.get("people") or [])]
+            for s in sorted(wanted, key=lambda x: -x["at"]):
+                d = self._open_session(s["id"])
+                if not d:
+                    continue
+                all_laps = d.get("laps") or []
+                mine = [{"id": f"{s['id']}-{i}", "n": l["n"], "ms": l["ms"], "mark": l.get("mark") or "unknown", "pit": bool(l.get("pit")), "car": cars.get(l["model"], l["model"])}
+                        for i, l in enumerate(all_laps) if l["name"] == name]
+                if not mine:
+                    continue
+                best = min(mine, key=lambda l: (l["mark"] != "clean", l["ms"]))
+                fast_idx = min(range(len(all_laps)), key=lambda i: (all_laps[i].get("mark") != "clean", all_laps[i]["ms"]))
+                cls_key = d.get("class") or ""
+                out.append({"id": s["id"], "at": d["at"], "kind": d["kind"], "track": tracks.get(d["track"], d["track"]), "trackKey": d["track"],
+                            "class": classes.get(cls_key, cls_key), "laps": len(mine), "best": best["ms"], "bestId": best["id"],
+                            "fastestId": f"{s['id']}-{fast_idx}", "allLaps": mine})
+        return out
+
+    def _resolve(self, secret, ident):
+        m = LAP_ID.fullmatch(ident)
+        if m:
+            d = self._open_session(m[1])
+            idx = int(m[2])
+            if not d or idx >= len(d.get("laps") or []):
+                return None
+            l = d["laps"][idx]
+            return d["track"], d["length"], d["map"], {"ms": l["ms"], "at": l.get("at") or d["at"], **l["trace"]}
+        found = next((x for x in self._each(secret) if x[0] == ident), None)
+        if not found:
+            return None
+        d = self._whole(found[1])
+        lap = (d["laps"].get(found[2]) or {}).get(found[3])
+        return (found[1], d["length"], d["map"], lap) if lap else None
+
     def two(self, secret, one, other):
         """Two laps of the same track next to each other, or None."""
+        if one == other:
+            return None
         with self.lock:
             self.load()
-            found = {x[0]: x for x in self._each(secret) if x[0] in (one, other)}
-            if one == other or len(found) < 2 or found[one][1] != found[other][1]:
-                return None
-            d = self._whole(found[one][1])
-        a, b = ((d["laps"].get(found[i][2]) or {}).get(found[i][3]) for i in (one, other))
-        if not a or not b:
+            ra, rb = self._resolve(secret, one), self._resolve(secret, other)
+        if not ra or not rb or ra[0] != rb[0]:
             return None
+        _, len_a, map_a, a = ra
+        _, len_b, map_b, b = rb
+        length, outline = len_a or len_b, map_a or map_b
         b = fit(b, a["n"])
-        return {"length": d["length"], "map": d["map"], "laps": [a, b], **compare(a, b, d["length"], (d["map"] or {}).get("marks"))}
+        return {"length": length, "map": outline, "laps": [a, b], **compare(a, b, length, (outline or {}).get("marks"))}

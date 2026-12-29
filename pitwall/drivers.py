@@ -28,7 +28,7 @@ def tidy(frame):
              "sector": "sec", "inPit": "pit", "stops": "stops", "tyres": "tyre", "compound": "tc", "best": "best", "last": "last", "finished": "fin", "licence": "lic"}
     cars = [{**{k: c.get(v) for k, v in names.items()}, "bot": c.get("k") != "player", "gap": gap(c.get("gap")), "int": gap(c.get("int"))} for c in frame.get("cars", [])]
     s = frame.get("session") or {}
-    return {"key": f"{frame.get('track')}|{s.get('type')}|{s.get('name')}", "race": s.get("type") == "Race", "started": bool(s.get("started")), "left": s.get("timeLeft"), "length": frame.get("length") or 0, "cars": cars}
+    return {"key": f"{frame.get('track')}|{s.get('type')}|{s.get('name')}", "track": frame.get("track") or "", "kind": s.get("type") or "", "race": s.get("type") == "Race", "started": bool(s.get("started")), "left": s.get("timeLeft"), "length": frame.get("length") or 0, "cars": cars}
 
 
 class Car:
@@ -57,8 +57,8 @@ def between(a, b, t, at):
 
 
 class Book:
-    def __init__(self, drove=None):
-        self.drove, self.outline = drove, None  # told about every whole lap of a person
+    def __init__(self, drove=None, ended=None):
+        self.drove, self.ended, self.outline = drove, ended, None  # told about every whole lap of a person, and session end
         self.cars, self.frame, self.key, self.left, self.started = {}, None, None, None, False
         self.points, self.line = [], None       # where the sectors end, and the start line
         self.lock = threading.Lock()
@@ -69,13 +69,19 @@ class Book:
         self.line = next(((m["x"], m["z"]) for m in marks if m.get("kind") == "start"), None)
 
     def clear(self):
+        end = False
         with self.lock:
+            end = bool(self.key and self.ended)
             self.cars, self.frame, self.key = {}, None, None
+        if end:
+            self.ended()
 
     def add(self, f):
+        end = False
         with self.lock:
             again = f["key"] != self.key or (f["left"] is not None and self.left is not None and f["left"] > self.left + 5) or (f["started"] and not self.started)
             if again:
+                end = bool(self.key is not None and self.ended)
                 self.cars = {}
             self.key, self.left, self.started, self.frame = f["key"], f["left"], f["started"], f
             for c in f["cars"]:
@@ -86,6 +92,8 @@ class Book:
                 self._follow(car, c)
             here = {c["id"] for c in f["cars"]}
             self.cars = {k: v for k, v in self.cars.items() if k in here}
+        if end:
+            self.ended()
 
     def _follow(self, car, c):
         a = car.before
@@ -148,7 +156,8 @@ class Book:
         if whole and (car.best is None or lap["ms"] < car.best):
             car.best, car.best_trace = lap["ms"], done["trace"]
         if whole and self.drove and not car.who[2]:
-            self.drove(car.who, lap, done["way"], self.frame["length"], self.outline)
+            self.drove(car.who, lap, done["way"], self.frame["length"], self.outline,
+                       {"track": self.frame.get("track") or "", "kind": self.frame.get("kind") or ""})
 
     @staticmethod
     def _delta(car, c, t):
@@ -246,18 +255,24 @@ class Follower(threading.Thread):
 
     def __init__(self, app, running):
         super().__init__(daemon=True)
-        self.app, self.running, self.book = app, running, Book(app.laps.drove)
-        self.asked, self.known, self.outline, self.accounts = -99, None, 0, {}
+        self.app, self.running, self.book = app, running, Book(app.laps.drove, app.laps.end_session)
+        self.asked, self.known, self.outline, self.accounts, self.silent = -99, None, 0, {}, 0
 
     def look(self):
         """Seconds until the next look."""
         if not self.app.friends.load()["on"] or not self.running():
             self.book.clear()
-            self.known = None
+            self.known, self.silent = None, 0
             return 5
         frame = self.app.try_ask("/api/live/state")
         if not frame:
+            if self.book.key:
+                self.silent = self.silent or time.monotonic()
+                if time.monotonic() - self.silent > 30:
+                    self.book.clear()
+                    self.known, self.silent = None, 0
             return 3
+        self.silent = 0
         f = tidy(frame)
         track = f["key"].split("|")[0]
         if (track != self.known or not self.book.line) and time.monotonic() > self.outline:

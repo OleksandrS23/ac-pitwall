@@ -241,6 +241,9 @@ class Diary(threading.Thread):
                     for when, ms in mine:
                         self._best(day_of(when), account, key, ms)
                         self._traced(lambda ms=ms: self.app.laps.counted(account, p.get("Name"), key, ms, now))
+                elif mine and clean - b == 0:
+                    for _, ms in mine:
+                        self._traced(lambda ms=ms: self.app.laps.marked_cut(p.get("Name"), key, ms))
         return some
 
     @staticmethod

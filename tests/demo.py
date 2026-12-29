@@ -269,12 +269,45 @@ if __name__ == "__main__":
                 app.archive.look(state, when + t)
             app.league.look(state, when + t)
         for n in range(0 if os.environ.get("NEW") else 3):  # races to look at again
-            app.game.current = lambda c=("gt3", "gt3-casual", "gt3")[n]: ("costa-norte", c)
+            cls, when = ("gt3", "gt3-casual", "gt3")[n], time.time() - (3 - n) * 2 * 86400
+            app.game.current = lambda c=cls: ("costa-norte", c)
             grid = names[n % 2:4] + [(b, None) for b in bots + ["AI-Luca Moretti", "AI-Kenji Mori", "AI-Sven Olsen"]]
             grid = grid[n:] + grid[:n]
+            if n == 2:  # full weekend: Practice, Qualifying and Race laps with clean, pit and cut marks
+                line, outline, car_of = [fake.pos(i / 1200) for i in range(1200)], shape(fake.track()), {"Ana Duarte": "vento_gt3", "Rui Prata": "vento_gt3", "Marta Reis": "lince_gt3", "Tiago Lemos": "aro_r8c"}
+                for kind, ago, laps_n in (("Practice", 2400, 3), ("Qualifying", 900, 3), ("Race", 0, 5)):
+                    for name, account in names[n % 2:4]:
+                        model = car_of.get(name, "vento_gt3")
+                        for ln in range(1, laps_n + 1):
+                            ms = 100400 + (ln % 3) * 650 + (len(name) % 4) * 180
+                            pit = ln == 1 and kind != "Race"
+                            slow = [(.26, .05, .86)] if ln == 2 else [(.57, .05, .84)] if ln == 3 else ()
+                            pts, length = driven(line, slow, ms=ms)
+                            app.laps.drove((name, model, False), {"n": ln, "ms": ms, "pit": pit}, pts, length, outline, {"track": "costa-norte", "kind": kind})
+                            if not pit:
+                                if kind == "Race" and ln == 3 and name == "Ana Duarte":
+                                    app.laps.marked_cut(name, f"costa-norte|{model}", ms)
+                                elif kind == "Race" and ln == 4 and name == "Ana Duarte":
+                                    pass  # stays unconfirmed
+                                else:
+                                    app.laps.counted(account, name, f"costa-norte|{model}", ms, when - ago + ln * 100)
+                    app.laps.end_session(when - ago + laps_n * 105)
             for t, state in race(fake, grid, 8 + n, 100, at=str(n), touches=[(140, "Ana Duarte", "Rui Prata"), (371, "Marta Reis", None)] if n == 2 else None):
-                app.archive.look(state, time.time() - (3 - n) * 2 * 86400 + t)
-            app.league.look(state, time.time() - (3 - n) * 2 * 86400 + t)
+                app.archive.look(state, when + t)
+            app.league.look(state, when + t)
+        if not os.environ.get("NEW"):  # unlinked Practice session: visible only on Ana's and Rui's driver pages
+            line, outline = [fake.pos(i / 1200) for i in range(1200)], shape(fake.track())
+            app.game.current = lambda: ("costa-norte", "gt3")
+            for name, account, model, base in (("Ana Duarte", "76561190000000001", "vento_gt3", 100750), ("Rui Prata", "76561190000000002", "vento_gt3", 101420)):
+                for ln in range(1, 4):
+                    ms = base + (ln - 1) * 480
+                    pts, length = driven(line, [(.45, .05, .86)] if ln > 1 else (), ms=ms)
+                    app.laps.drove((name, model, False), {"n": ln, "ms": ms, "pit": ln == 1}, pts, length, outline, {"track": "costa-norte", "kind": "Practice"})
+                    if ln == 2:
+                        app.laps.counted(account, name, f"costa-norte|{model}", ms, time.time() - 3600)
+                    elif ln == 3:
+                        app.laps.marked_cut(name, f"costa-norte|{model}", ms)
+            app.laps.end_session(time.time() - 3500)
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
         if not os.environ.get("NEW"):
             diary(app)

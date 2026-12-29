@@ -988,5 +988,20 @@ export default {
  "Unblocked. They can join again.": "Desbloqueado. Já pode voltar a entrar.",
  "Unblocked. They can join again from the next start of the server.": "Desbloqueado. Pode voltar a entrar a partir do próximo arranque do server.",
  "That is not a Steam ID. It has 17 digits and starts with 7656119.": "Isso não é um Steam ID. Tem 17 algarismos e começa por 7656119.",
- "That player is no longer blocked.": "Esse jogador já não está bloqueado."
+ "That player is no longer blocked.": "Esse jogador já não está bloqueado.",
+ "Compare": "Comparar",
+ "Clean": "Limpa",
+ "Cut": "Corte",
+ "Pits": "Box",
+ "Unconfirmed": "Não confirmada",
+ "Status": "Estado",
+ "Car": "Carro",
+ "No laps in this session.": "Sem voltas nesta sessão.",
+ "Pick how much space the races may take from the list.": "Escolhe na lista quanto espaço as corridas podem ocupar.",
+ "{0} GB": "{0} GB",
+ "No limit": "Sem limite",
+ "Maximum space": "Espaço máximo",
+ "Older ones are deleted, as soon as you save too.": "As mais antigas são apagadas, também logo ao guardar.",
+ "Oldest ones go first when this is reached.": "As mais antigas saem primeiro quando chega a este limite.",
+ "Oldest ones go first when this is reached. Now: {0}.": "As mais antigas saem primeiro quando chega a este limite. Agora: {0}."
 };

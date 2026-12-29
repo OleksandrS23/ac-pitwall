@@ -9,9 +9,9 @@ import unittest
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from fake_server import Fake, driven  # noqa: E402
+from fake_server import Fake, driven, race  # noqa: E402
 from pitwall import drivers, laps  # noqa: E402
-from pitwall.archive import shape  # noqa: E402
+from pitwall.archive import Archive, shape  # noqa: E402
 from test_pitwall import Days, Drivers, FriendsPage  # noqa: E402
 
 follow = Drivers.follow
@@ -242,8 +242,189 @@ class Kept(Days):
         self.assertEqual((self.visit("/api/laps")[0], self.visit(f"/api/laps/{one}/{other}")[0]), (403, 403))
 
 
+class Sessions(Days):
+    def drove_lap(self, name="Ana Duarte", model="vento_gt3", ms=90_000, n=1, pit=False, slow=(), track="costa-norte", kind="Practice", bot=False):
+        s, length = driven(LINE, slow)
+        if not bot:
+            self.app.laps.drove((name, model, False), {"n": n, "ms": ms, "pit": pit}, s, length, MAP, {"track": track, "kind": kind})
+
+    def test_marks_clean_cut_pit_and_unknown_including_late_mark(self):
+        self.app.friends.save({"on": True, "stats": True})
+        self.look(self.NOON)
+        self.drove_lap(ms=90_000, n=1, pit=True, track="alg", model="a", kind="Race")
+        self.drove_lap(ms=91_000, n=2, track="alg", model="a", kind="Race")
+        self.drove_lap(ms=92_000, n=3, track="alg", model="a", kind="Race")
+        self.drove_lap(ms=93_000, n=4, track="alg", model="a", kind="Race")
+        self.drove_lap(ms=94_000, n=5, track="alg", model="a", kind="Race")
+        # lap 2 clean, lap 3 cut, laps 4 & 5 mixed (stay unknown)
+        self.app.laps.counted("111", "Ana Duarte", "alg|a", 91_000, self.NOON)
+        self.app.laps.marked_cut("Ana Duarte", "alg|a", 92_000)
+        # end session BEFORE late clean mark for lap 4 arrives
+        sid = self.app.laps.end_session(self.NOON + 10)
+        self.assertIsNotNone(sid)
+        self.app.laps.counted("111", "Ana Duarte", "alg|a", 93_000, self.NOON + 20)
+        meta = self.app.laps.session_meta(sid, {"alg": "Algarve"}, {"a": "Car A"})
+        self.assertEqual([l["mark"] for l in meta["laps"]], ["pit", "clean", "cut", "clean", "unknown"])
+        raw = self.app.laps._session_path(sid).read_bytes()
+        self.assertNotIn(b"76561190", gzip.decompress(raw))
+        self.assertNotIn(b'"111"', gzip.decompress(raw))
+
+    def test_session_flushes_on_switch_and_on_book_clear(self):
+        self.app.friends.save({"on": True, "stats": True})
+        fake = Fake(Path("."), lap=20)
+        book = drivers.Book(self.app.laps.drove, self.app.laps.end_session)
+        book.marks(fake.track())
+        fake.t0, real = 0, time.time
+        try:
+            for i in range(250):
+                time.time = lambda i=i: i * .2
+                f = drivers.tidy(fake.timing())
+                f["length"] = 1500
+                book.add(f)
+        finally:
+            time.time = real
+        self.assertIsNotNone(self.app.laps.current)
+        # only humans recorded
+        self.assertTrue(all(l["name"] == "Ana Duarte" for l in self.app.laps.current["laps"]))
+        self.assertEqual(self.app.laps.sessions_list(), [])
+        book.clear()  # server crashed / stopped
+        self.assertIsNone(self.app.laps.current)
+        slist = self.app.laps.sessions_list()
+        self.assertEqual(len(slist), 1)
+        self.assertEqual(slist[0]["people"][0]["name"], "Ana Duarte")
+
+    def test_link_race_and_unlinked_sessions_and_compare_api(self):
+        self.app.friends.save({"on": True, "stats": True})
+        self.app.archive.save_settings({"on": True, "days": 30, "friends": True})
+        self.app.game.current = lambda: ("algarve", "gt3")
+        now = time.time()
+        # Practice and Qualifying before race (Ana & Rui in Practice, only Ana in Quali)
+        self.drove_lap("Ana Duarte", "vento_gt3", 92_000, n=1, track="algarve", kind="Practice")
+        self.drove_lap("Rui Prata", "vento_gt3", 93_000, n=1, track="algarve", kind="Practice")
+        self.app.laps.counted("76561190000000001", "Ana Duarte", "algarve|vento_gt3", 92_000, now - 300)
+        # switching to Qualifying automatically saves Practice
+        self.drove_lap("Ana Duarte", "vento_gt3", 91_000, n=1, track="algarve", kind="Qualifying")
+        self.app.laps.counted("76561190000000001", "Ana Duarte", "algarve|vento_gt3", 91_000, now - 150)
+        # switching to Race automatically saves Qualifying
+        self.drove_lap("Ana Duarte", "vento_gt3", 90_500, n=1, slow=[(.4, .05, .85)], track="algarve", kind="Race")
+        self.app.laps.counted("76561190000000001", "Ana Duarte", "algarve|vento_gt3", 90_500, now - 20)
+        self.drove_lap("Ana Duarte", "vento_gt3", 91_500, n=2, pit=True, track="algarve", kind="Race")
+
+        # Write finished race via Archive.look
+        grid = [("Ana Duarte", "76561190000000001"), ("Rui Prata", "76561190000000002"), ("AI-Bot", None)]
+        race_id = None
+        for t, state in race(self.fake, grid, 3, 100, at="linked1"):
+            race_id = self.app.archive.look(state, now + t) or race_id
+        self.assertIsNotNone(race_id)
+
+        # Verify race JSON has trackKey and linked sessions WITHOUT trace arrays
+        doc = json.loads(gzip.decompress(self.app.archive.read(race_id)))
+        self.assertEqual(doc["trackKey"], "algarve")
+        self.assertEqual([s["kind"] for s in doc["sessions"]], ["Practice", "Qualifying", "Race"])
+        for s in doc["sessions"]:
+            for l in s["laps"]:
+                self.assertNotIn("trace", l)
+        # Verify linked Race session lap can be compared against kept best lap AND against another session lap
+        self.site.kept.clear()
+        ana_race_lap = doc["sessions"][2]["laps"][0]["id"]
+        ana_quali_lap = doc["sessions"][1]["laps"][0]["id"]
+        kept_list = json.loads(self.visit("/api/laps")[1])
+        ana_best_id = next(x["id"] for t in kept_list if t["key"] == "algarve" for x in t["laps"] if x["kind"] == "best")
+        code, raw = self.visit(f"/api/laps/{ana_race_lap}/{ana_quali_lap}")
+        self.assertEqual(code, 200)
+        self.assertIn(b"gap", raw)
+        self.assertNotIn(b"76561190", raw)
+        code, raw = self.visit(f"/api/laps/{ana_race_lap}/{ana_best_id}")
+        self.assertEqual(code, 200)
+        self.assertEqual(self.visit(f"/api/laps/{ana_race_lap}/{ana_race_lap}")[0], 404)
+        self.assertEqual(self.visit("/api/session/deadbeef")[0], 404)
+        code, raw = self.visit(f"/api/session/{doc['sessions'][0]['id']}")
+        self.assertEqual(code, 200)
+        self.assertNotIn(b"trace", raw)
+
+        # Now add an UNLINKED Practice session with only Ana (no finished race)
+        self.drove_lap("Ana Duarte", "vento_gt3", 89_500, n=1, track="algarve", kind="Practice")
+        self.app.laps.counted("76561190000000001", "Ana Duarte", "algarve|vento_gt3", 89_500, now + 400)
+        unlinked_sid = self.app.laps.end_session(now + 410)
+        self.site.kept.clear()
+
+        # Unlinked session must NOT appear in /api/archive
+        archive_list = json.loads(self.visit("/api/archive")[1])
+        self.assertEqual([r["id"] for r in archive_list], [race_id])
+
+        # Unlinked session appears ONLY in Ana's driver page, NOT Rui's
+        self.app.store.root.joinpath("stats").mkdir(exist_ok=True)
+        self.app.store.root.joinpath("stats/players.json").write_text(json.dumps({
+            "76561190000000001": {"Name": "Ana Duarte", "Laps": 5, "CleanLaps": 4, "Tracks": {}},
+            "76561190000000002": {"Name": "Rui Prata", "Laps": 3, "CleanLaps": 2, "Tracks": {}},
+        }), "utf-8")
+        self.site.kept.clear()
+        self.app.feed.kept.clear() if hasattr(self.app, "feed") else None
+        drvs = json.loads(self.visit("/api/drivers")[1])["drivers"]
+        ana_id = next(p["id"] for p in drvs if p["name"] == "Ana Duarte")
+        rui_id = next(p["id"] for p in drvs if p["name"] == "Rui Prata")
+        ana_person = json.loads(self.visit(f"/api/person/{ana_id}")[1])
+        rui_person = json.loads(self.visit(f"/api/person/{rui_id}")[1])
+        self.assertEqual([s["id"] for s in ana_person["sessions"]], [unlinked_sid])
+        self.assertEqual(rui_person["sessions"], [])
+
+        # Linked session hidden when archive.friends is off; unlinked stays visible
+        self.app.archive.save_settings({"on": True, "days": 30, "friends": False})
+        self.site.kept.clear()
+        self.assertEqual(self.visit(f"/api/session/{doc['sessions'][0]['id']}")[0], 404)
+        self.assertEqual(self.visit(f"/api/session/{unlinked_sid}")[0], 200)
+        self.assertEqual(self.visit(f"/api/laps/{ana_race_lap}/{ana_best_id}")[0], 404)
+
+        # Stats off hides sessions and session laps
+        self.app.friends.save({"on": True, "stats": False})
+        self.site.kept.clear()
+        self.assertEqual(self.visit(f"/api/session/{unlinked_sid}")[0], 404)
+        self.assertEqual(self.visit(f"/api/laps/{ana_race_lap}/{ana_quali_lap}")[0], 404)
+
+        # Code required returns 403
+        self.app.friends.save({"on": True, "stats": True, "all": True, "code": "corrida7"})
+        self.site.kept.clear()
+        self.assertEqual(self.visit(f"/api/session/{unlinked_sid}")[0], 403)
+        self.assertEqual(self.visit(f"/api/laps/{ana_race_lap}/{ana_quali_lap}")[0], 403)
+
+        # Removing the race deletes its linked sessions, keeping unlinked session
+        self.app.archive.remove(race_id)
+        remaining = {s["id"] for s in self.app.laps.sessions_list()}
+        self.assertEqual(remaining, {unlinked_sid})
+
+    def test_tidy_and_disk_migration_for_sessions(self):
+        state, disk = Path(self.tmp.name) / "st", Path(self.tmp.name) / "dk"
+        state.mkdir()
+        disk.mkdir()
+        self.app.friends.save({"on": True, "stats": True})
+        old_store = laps.Laps(self.app, state)
+        self.app.laps = old_store
+        old_store.drove(("Ana Duarte", "a", False), {"n": 1, "ms": 90_000, "pit": False}, driven(LINE)[0], 4000, MAP, {"track": "alg", "kind": "Practice"})
+        old_sid = old_store.end_session(time.time() - 40 * 86400)
+        old_store.drove(("Ana Duarte", "a", False), {"n": 1, "ms": 89_000, "pit": False}, driven(LINE)[0], 4000, MAP, {"track": "alg", "kind": "Practice"})
+        fresh_sid = old_store.end_session(time.time())
+        new_store = laps.Laps(self.app, state, disk)
+        new_store.bring_sessions()
+        self.assertFalse((state / "sessions").exists())
+        self.assertEqual({s["id"] for s in new_store.sessions_list()}, {old_sid, fresh_sid})
+        new_store.tidy_sessions(time.time(), 30, set(), 500_000_000)
+        self.assertEqual({s["id"] for s in new_store.sessions_list()}, {fresh_sid})
+        new_store.tidy_sessions(time.time(), 30, set(), None)
+        self.assertEqual({s["id"] for s in new_store.sessions_list()}, {fresh_sid})
+        new_store.tidy_sessions(time.time(), 30, set(), 0)
+        self.assertEqual(new_store.sessions_list(), [])
+        self.assertEqual(self.get("archive")["space"], 10)
+        self.assertEqual(self.post("archive", on=True, days=30, space=3)[0], 400)
+        self.assertEqual(self.post("archive", on=True, days=30, space=0)[0], 200)
+        self.assertEqual(self.get("archive")["space"], 0)
+        self.assertEqual(self.post("archive", on=True, days=30, space=1)[0], 200)
+        self.assertEqual(self.get("archive")["space"], 1)
+
+
 for _name in [n for n in dir(Days) if n.startswith("test_") and n not in vars(Kept)]:
     setattr(Kept, _name, None)
+for _name in [n for n in dir(Days) if n.startswith("test_") and n not in vars(Sessions)]:
+    setattr(Sessions, _name, None)
 del Days, Drivers, FriendsPage  # only their helpers, not their tests once more
 
 if __name__ == "__main__":

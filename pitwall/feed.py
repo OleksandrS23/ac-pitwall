@@ -28,6 +28,7 @@ SCRIPT = "SCRIPT_90-PITWALL"
 ON_MAP = ("id", "bot", "pos", "x", "z", "vx", "vz", "ts", "inPit")
 IN_LIST = ("id", "name", "bot", "pos", "laps", "best", "last", "inPit")
 SESSION = ("type", "name", "timeLeft", "laps", "leaderLap")
+LAP_ID = r"(?:[0-9a-f]{12}|[0-9a-f]{8}-\d{1,4})"
 WEATHER = ("type", "ambient", "road", "grip", "time")
 
 
@@ -284,6 +285,26 @@ class Feed:
             return self.app.laps.two(d["salt"], *ids) if on else None
         return self.app.laps.list(d["salt"], titles, {k: c["name"] for k, c in cars.items()}) if on else []
 
+    def sessions(self):
+        """Compact index of saved sessions for request validation."""
+        d = self.app.friends.load()
+        if not (d["stats"] and d["salt"]):
+            return []
+        archive = self.app.archive.settings()["friends"]
+        return [{"id": s["id"], "count": s["count"], "race": s["race"]} for s in self.app.laps.sessions_list() if s.get("race") is None or archive]
+
+    def session(self, sid):
+        """Metadata of one saved session, without traces."""
+        d = self.app.friends.load()
+        if not (d["stats"] and d["salt"]):
+            return None
+        _, _, cars, titles = self._names()
+        driver_ids = {p["name"]: p["id"] for p in self.drivers()["drivers"]}
+        meta = self.app.laps.session_meta(sid, titles, {k: c["name"] for k, c in cars.items()}, driver_ids)
+        if not meta or (meta["race"] is not None and not self.app.archive.settings()["friends"]):
+            return None
+        return meta
+
     def person(self, who):
         """The races of one driver, the newest first: from the points, and from the past races when the friends may see those.
         id leads to the past race, for as long as that one is kept."""
@@ -300,7 +321,9 @@ class Feed:
                 same["id"] = past["id"]
             elif place:
                 out.append({"at": past["at"], "track": past["track"], "class": past["class"], "of": past["of"], "place": place, "points": None, "best": None, "id": past["id"]})
-        return {"races": sorted(out, key=lambda r: -r["at"])}
+        _, classes, cars, titles = self._names()
+        sessions = self.app.laps.sessions_of(name, titles, classes, {k: c["name"] for k, c in cars.items()}) if d["stats"] else []
+        return {"races": sorted(out, key=lambda r: -r["at"]), "sessions": sessions}
 
     def picture(self, ident):
         """The livery of a slot. The game gives every slot a fixed one."""
@@ -327,7 +350,7 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": lambda: {**app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "archive": app.archive.settings()["friends"]}, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/laps": feed.laps, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
+            work = {"/config": lambda: {**app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "archive": app.archive.settings()["friends"]}, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/laps": feed.laps, "/sessions": feed.sessions, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
@@ -337,7 +360,10 @@ def make_feed(app):
             person = re.fullmatch(r"/person/([0-9a-f]{12})", self.path)
             if person:
                 work = lambda: feed.person(person[1])  # noqa: E731
-            laps = re.fullmatch(r"/laps/([0-9a-f]{12})/([0-9a-f]{12})", self.path)
+            sess = re.fullmatch(r"/session/([0-9a-f]{8})", self.path)
+            if sess:
+                work = lambda: feed.session(sess[1])  # noqa: E731
+            laps = re.fullmatch(rf"/laps/({LAP_ID})/({LAP_ID})", self.path)
             if laps:
                 work = lambda: feed.laps(laps.groups())  # noqa: E731
             track = re.fullmatch(r"/track/(photo|shape)/([\w.-]{1,100})", self.path)
