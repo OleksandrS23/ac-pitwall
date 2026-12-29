@@ -1,6 +1,6 @@
 # Pitwall
 
-[![Tests](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml/badge.svg)](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/OleksandrS23/ac-pitwall?label=release)](https://github.com/OleksandrS23/ac-pitwall/releases/latest) [![Licence](https://img.shields.io/github/license/OleksandrS23/ac-pitwall?label=licence)](LICENSE)
+[![Tests](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml/badge.svg)](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/OleksandrS23/ac-pitwall?label=release)](https://github.com/OleksandrS23/ac-pitwall/releases/latest) [![Licence: free, not for sale](https://img.shields.io/badge/licence-free%2C%20not%20for%20sale-blue)](LICENSE)
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
@@ -173,6 +173,14 @@ python3 -m unittest discover -s tests    # the tests
 
 ## Licence and credits
 
-MIT. The Barlow typeface in `web/fonts` has its own licence (`OFL.txt`).
+Pitwall is free to use, and not for sale. The [licence](LICENSE) is its own, and in short it says:
+
+- **Use it freely** for yourself, your friends or your club, and change it as you like.
+- **Never sell it**, with or without changes. That includes charging for access to it, and putting it in a paid product or in paid server hosting.
+- **Changes stay public.** If anyone else gets or uses your changed version, its source has to be in a public repository, under the same licence. Using it unchanged, or changing it only for yourself, obliges you to nothing. Settings, passwords and data never have to be published.
+
+The text of the licence is what counts, not this summary. Versions up to 1.23.0 were published under the MIT License and stay under it.
+
+These parts have their own licences: the Barlow typeface in `web/fonts` (`OFL.txt`), and the files that make the server's image in [`server`](server) (MIT). The server inside that image is under the AGPL.
 
 Pitwall is an independent project. It is not part of [AssettoServer](https://github.com/compujuckel/AssettoServer), AssettoServer-AI-Race or Kunos Simulazioni, and brings no cars, tracks, `acServer` or other game files.

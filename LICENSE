@@ -1,21 +1,138 @@
-MIT License
+Pitwall Licence 1.0
 
-Copyright (c) 2026 OleksandrS23
+Required Notice: Copyright (c) 2026 OleksandrS23 (https://github.com/OleksandrS23/ac-pitwall)
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+In short, and not a replacement for the terms below: use Pitwall freely for
+yourself, your friends and your club. Never sell it. If anyone else gets or
+uses a version you changed, its source has to be in a public repository,
+under this same licence.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+1. Acceptance
+
+In order to get any licence under these terms, you must agree to them as both
+strict obligations and conditions to all your licences.
+
+2. Copyright licence
+
+The licensor grants you a copyright licence for the software to do everything
+you might do with the software that would otherwise infringe the licensor's
+copyright in it, for any permitted purpose. This includes using it, copying
+it, changing it, making new works based on it and distributing it. However,
+you may only distribute it, or change it, as sections 5 and 6 allow.
+
+3. Permitted purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+Personal use for research, experiment, study, private entertainment, hobby
+projects or amateur pursuits, without any anticipated commercial application,
+is use for a permitted purpose. So is running the software for a private game
+server with your friends or your club.
+
+Use by any charitable organization, educational institution, public research
+organization, public safety or health organization, environmental protection
+organization or government institution is use for a permitted purpose,
+regardless of the source of its funding, as long as it does not sell the
+software.
+
+4. No selling
+
+Selling the software is never a permitted purpose, for anyone, with or without
+changes. Selling the software includes:
+
+  a) asking for money, or anything else of value, for a copy of it or for
+     access to it;
+  b) offering it as part of a paid product, subscription or service, such as
+     paid hosting of game servers;
+  c) charging for installing it, running it or supporting it for others.
+
+5. Notices
+
+You must ensure that anyone who gets a copy of any part of the software from
+you, with or without changes, also gets a copy of these terms and of the line
+above that begins with "Required Notice:".
+
+6. Changes stay public
+
+If you change the software, or make a new work based on it, and anyone else
+gets a copy of it or uses it, also over a network, you must:
+
+  a) publish its complete source code, in the form preferred for making
+     changes, in a public repository that anyone can read and copy without
+     paying and without asking;
+  b) license all of it under these same terms, and no others, except for parts
+     by other people that came with a licence of their own;
+  c) say clearly that it is a changed version, and link to the original
+     repository given in the Required Notice;
+  d) do this within 30 days of the first time anyone else gets it or uses it,
+     and keep the repository public and up to date for as long as anyone else
+     gets it or uses it from you.
+
+Using the software without changes does not oblige you to publish anything.
+Neither do changes that only you use. Your settings, passwords, addresses and
+the data of your server and its players are not source code, and do not have
+to be published.
+
+7. Patent licence
+
+The licensor grants you a patent licence for the software that covers patent
+claims the licensor can license, or becomes able to license, that you would
+infringe by using the software. If you make any written claim that the
+software infringes or contributes to infringement of any patent, your patent
+licence ends immediately. If your company makes such a claim, your patent
+licence ends immediately for work on behalf of your company.
+
+8. Fair use and no other rights
+
+You may have "fair use" or similar rights for the software under the law.
+These terms do not limit them.
+
+These terms do not allow you to sublicense or transfer any of your licences to
+anyone else. Everyone who gets the software from you gets their licence from
+the licensor, under these terms. These terms do not prevent the licensor from
+granting other licences to anyone, and do not imply any other licences.
+
+9. Violations
+
+The first time you are notified in writing that you have violated any of these
+terms, or done anything with the software not covered by your licences, your
+licences can nonetheless continue if you come into full compliance with these
+terms, and take practical steps to correct past violations, within 32 days of
+receiving notice. Otherwise, all your licences end immediately.
+
+10. No liability
+
+As far as the law allows, the software comes as is, without any warranty or
+condition, and the licensor will not be liable to you for any damages arising
+out of these terms or the use or nature of the software, under any kind of
+legal claim.
+
+11. What these terms do not cover
+
+Files that carry, or whose folder carries, a licence of their own are under
+that licence and not under these terms. In the original repository these are
+web/fonts (SIL Open Font License 1.1) and server (MIT License).
+
+Versions that the licensor published before under the MIT License stay
+available under it. These terms apply to every version that comes with them.
+
+12. Definitions
+
+The licensor is the individual or entity offering these terms, and the
+software is the software the licensor makes available under these terms,
+including any part of it.
+
+You refers to the individual or entity agreeing to these terms. Anyone else
+means any person or entity other than you.
+
+Your company is any legal entity, sole proprietorship, or other kind of
+organization that you work for, plus all organizations that have control over,
+are under the control of, or are under common control with that organization.
+Control means ownership of substantially all the assets of an entity, or the
+power to direct its management and policies by vote, contract, or otherwise.
+Control can be direct or indirect.
+
+Your licences are all the licences granted to you for the software under these
+terms. Use means anything you do with the software requiring one of your
+licences.
