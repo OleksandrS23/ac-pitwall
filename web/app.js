@@ -1040,10 +1040,12 @@ async function pastPage(page) {
 
   const on = h("input", { type: "checkbox", class: "switch", role: "switch", id: "a-on", checked: d.on }), show = h("input", { type: "checkbox", class: "switch", role: "switch", id: "a-friends", checked: d.friends });
   const days = h("select", { id: "a-days" }, [7, 14, 30, 90, 180, 365, 0].map(n => h("option", { value: n, selected: n === d.days }, n ? T("{0} days", n) : T("For ever"))));
-  const values = () => ({ on: on.checked, days: Number(days.value), friends: show.checked }), base = JSON.stringify(values());
+  const space = h("select", { id: "a-space" }, [1, 2, 5, 10, 20, 50, 0].map(n => h("option", { value: n, selected: n === d.space }, n ? T("{0} GB", n) : T("No limit"))));
+  const values = () => ({ on: on.checked, days: Number(days.value), space: Number(space.value), friends: show.checked }), base = JSON.stringify(values());
   const field = (input, label, help) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), h("small", {}, help)), h("div", { class: "input" }, input));
   const again = () => { dirty = () => false; close(); pastPage(page); };
-  const megabytes = n => `${(n / 1e6).toFixed(1).replace(".", lang === "pt" ? "," : ".")} MB`;
+  const used = n => `${(n >= 1e9 ? n / 1e9 : n / 1e6).toFixed(1).replace(".", lang === "pt" ? "," : ".")} ${n >= 1e9 ? "GB" : "MB"}`;
+  const total = d.races.reduce((n, r) => n + r.size, 0) + (d.sessionsSize || 0);
 
   const home = () => {
     close();
@@ -1060,7 +1062,8 @@ async function pastPage(page) {
       d.writable ? "" : h("p", { class: "error" }, T("Pitwall cannot write in the folder of the races, so new ones are lost. Check who owns it.")),
       h("section", { class: "panel gap" }, h("h2", {}, T("What is kept")),
         field(on, T("Keep the races"), T("Written down while the race goes on, so Pitwall has to be on from the start to the end.")),
-        field(days, T("Keep them for"), d.races.length ? T("Older ones are deleted, as soon as you save too. Now: {0}, at most 500 MB.", megabytes(d.races.reduce((n, r) => n + r.size, 0))) : T("Older ones are deleted, as soon as you save too. All together at most 500 MB.")),
+        field(days, T("Keep them for"), T("Older ones are deleted, as soon as you save too.")),
+        field(space, T("Maximum space"), total ? T("Oldest ones go first when this is reached. Now: {0}.", used(total)) : T("Oldest ones go first when this is reached.")),
         h("p", { class: "hint gap" }, d.apart ? T("They are in a folder of their own, the one you gave as /archive.") : T("They are on the same disk as Pitwall. To use another one, give Pitwall a folder there as /archive in docker-compose.yml.")),
         d.page && field(show, T("Your friends can see them"), T("Their page gets a tab with these races.")),
         h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("archive", values()))) again(); }, "main"))));

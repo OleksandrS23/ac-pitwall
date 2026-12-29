@@ -479,8 +479,9 @@ class Laps:
                         path.unlink(missing_ok=True)
                     changed = True
                     continue
-                room -= s["size"]
-                if not linked and (days and s["at"] < now - days * 86400 or room < 0):
+                if room is not None:
+                    room -= s["size"]
+                if not linked and (days and s["at"] < now - days * 86400 or (room is not None and room < 0)):
                     path = self._session_path(s["id"])
                     if path:
                         path.unlink(missing_ok=True)

@@ -409,8 +409,16 @@ class Sessions(Days):
         self.assertEqual({s["id"] for s in new_store.sessions_list()}, {old_sid, fresh_sid})
         new_store.tidy_sessions(time.time(), 30, set(), 500_000_000)
         self.assertEqual({s["id"] for s in new_store.sessions_list()}, {fresh_sid})
+        new_store.tidy_sessions(time.time(), 30, set(), None)
+        self.assertEqual({s["id"] for s in new_store.sessions_list()}, {fresh_sid})
         new_store.tidy_sessions(time.time(), 30, set(), 0)
         self.assertEqual(new_store.sessions_list(), [])
+        self.assertEqual(self.get("archive")["space"], 10)
+        self.assertEqual(self.post("archive", on=True, days=30, space=3)[0], 400)
+        self.assertEqual(self.post("archive", on=True, days=30, space=0)[0], 200)
+        self.assertEqual(self.get("archive")["space"], 0)
+        self.assertEqual(self.post("archive", on=True, days=30, space=1)[0], 200)
+        self.assertEqual(self.get("archive")["space"], 1)
 
 
 for _name in [n for n in dir(Days) if n.startswith("test_") and n not in vars(Kept)]:

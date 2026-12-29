@@ -195,7 +195,7 @@ A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. 
 - **O replay:** onde estava cada carro, duas vezes por segundo, no mesmo mapa do direto. Não é o replay do jogo: esse é gravado no PC de cada jogador, e o servidor nunca o tem. Corridas com mais de 4 horas guardam todas as voltas, mas o replay acaba aí.
 - **O resto:** o resultado final, a melhor volta, o ritmo habitual (a volta do meio, sem contar a primeira), os lugares ganhos, e as posições e os tempos volta a volta. Carrega num nome para seguir esse piloto. As sessões de treino e qualificação antes da corrida aparecem em separadores com todas as voltas das pessoas, marcadas como limpa, corte, box ou não confirmada.
 - **Toques:** quem tocou em quem e quando, com um botão para ver o momento. Só com o AssettoServer normal e o servidor original. O AssettoServer-AI-Race não diz à Pitwall quando acontecem.
-- **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas (com as sessões) ocupam no máximo 500 MB, e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB para o replay, e cerca de 7 KB por volta traçada.
+- **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas (com as sessões) ocupam no máximo 10 GB se não mudares (1 GB a 50 GB, ou sem limite), e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB para o replay, e cerca de 7 KB por volta traçada.
 - **O que falta:** uma corrida parada antes do fim, uma só com bots, e uma que estava a decorrer quando a Pitwall reiniciou. Uma pista sem mapa não tem replay.
 - Cada corrida tem um link próprio, que podes mandar aos teus amigos. Aparecem nomes, nunca contas.
 

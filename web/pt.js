@@ -996,5 +996,12 @@ export default {
  "Unconfirmed": "Não confirmada",
  "Status": "Estado",
  "Car": "Carro",
- "No laps in this session.": "Sem voltas nesta sessão."
+ "No laps in this session.": "Sem voltas nesta sessão.",
+ "Pick how much space the races may take from the list.": "Escolhe na lista quanto espaço as corridas podem ocupar.",
+ "{0} GB": "{0} GB",
+ "No limit": "Sem limite",
+ "Maximum space": "Espaço máximo",
+ "Older ones are deleted, as soon as you save too.": "As mais antigas são apagadas, também logo ao guardar.",
+ "Oldest ones go first when this is reached.": "As mais antigas saem primeiro quando chega a este limite.",
+ "Oldest ones go first when this is reached. Now: {0}.": "As mais antigas saem primeiro quando chega a este limite. Agora: {0}."
 };
