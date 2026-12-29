@@ -12,28 +12,22 @@ Already have [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServ
 - A PC with Assetto Corsa installed. The server needs some files of the cars and tracks, and those come from your own game.
 - [Tailscale](https://tailscale.com) on the server and on your phone or PC. Pitwall opens only there.
 
-The commands of steps 1 and 2 run on the server: over SSH, or in its terminal. `/DATA/AppData` is where ZimaOS and CasaOS keep their apps. On any other Linux it works as it is, or use a folder of yours: then change it everywhere, in the commands and in the file of step 4.
+## 1. Run the installer
 
-## 1. Create the folders
-
-```
-sudo mkdir -p /DATA/AppData/assetto-corsa/server /DATA/AppData/assetto-corsa/data/content /DATA/AppData/assetto-corsa/data/system/data /DATA/AppData/pitwall/state
-sudo curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/examples/private-server/start.sh -o /DATA/AppData/assetto-corsa/server/start.sh
-sudo chown -R $(id -u):$(id -g) /DATA/AppData/assetto-corsa /DATA/AppData/pitwall
-```
-
-[`start.sh`](../examples/private-server/start.sh) gets the source of the server, builds it, and writes the first configuration.
-
-## 2. Write down two things
+On the server, over SSH or in its terminal:
 
 ```
-id -u && id -g     # the numbers of your user, for example 1000 and 1000
-tailscale ip -4    # the Tailscale address of the server, 100.x.y.z
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/install.sh)"
 ```
 
-No `tailscale` command, because it runs as an app? The address is also in the Tailscale app and at login.tailscale.com.
+It asks where to put things, on which address Pitwall opens, whether you want a [page for your friends](friends.md) and where their mods go, and the time zone. It finds most answers by itself: press Enter to take them. At the end it shows what it is going to do, and **changes nothing before you say yes**.
 
-## 3. Copy the cars and tracks
+- **ZimaOS or CasaOS:** it makes the folders and writes the file. Then press **+ → Install a customized app** and paste it, so that it shows up with your other apps.
+- **Any other Linux:** it starts everything.
+
+Want to look first? Add ` _ --dry-run` to the end of the line to only see the file. You can also [read the installer](../install.sh), or [do it by hand](#by-hand).
+
+## 2. Copy the cars and tracks
 
 On the PC with the game, open the Command Prompt and run this. If the game is in another folder, change the first line.
 
@@ -47,29 +41,20 @@ robocopy "%AC%\system\data" "%OUT%\system\data" surfaces.ini
 
 That leaves an `ac-data` folder on the desktop, without the textures and sounds, which the server does not use. The tracks are the big part: delete the ones you do not want.
 
-Copy the **content** and **system** folders in it to `/DATA/AppData/assetto-corsa/data` on the server. In ZimaOS and CasaOS that is the Files app. The server starts on the Nordschleife with GT3 cars, so leave `ks_nordschleife` and the GT3 cars in.
+Copy the **content** and **system** folders in it to the `assetto-corsa/data` folder that the installer showed, for example `/DATA/AppData/assetto-corsa/data`. In ZimaOS and CasaOS that is the Files app. The server starts on the Nordschleife with GT3 cars, so leave `ks_nordschleife` and the GT3 cars in.
 
-## 4. Start it
+## 3. Open Pitwall
 
-Take [`docker-compose.yml`](../examples/private-server/docker-compose.yml) and change the lines marked with `<--`: the user, in two places, the time zone, and the Tailscale address, in two places.
+Open `http://<Tailscale address>:8095` within the first hour and create the password of the page. It should say Nordschleife · GT3. Press **Start**.
 
-- **ZimaOS or CasaOS:** **+ → Install a customized app**, and paste it as YAML / Docker Compose.
-- **Anywhere else:** `docker compose up -d` in the folder where the file is.
-
-The first start builds the server and takes a few minutes. The log of the `assetto-corsa` container says what is going on.
-
-## 5. Open Pitwall
-
-Open `http://<Tailscale address>:8095` within the first hour and create the password of the page. The server should say Nordschleife · GT3. If it is off, press **Start**.
-
-`start.sh` made up two passwords:
+The server made up two passwords:
 
 - The one your friends need to join. See or change it in **Settings**.
 - The admin one, long on purpose. Leave it, or use another long one: it also opens the server's own admin page.
 
 New tracks show up under **Tracks**, to add with one button. Build your groups of cars under **Classes**.
 
-## 6. Let your friends in
+## 4. Let your friends in
 
 Everybody needs [Content Manager](https://assettocorsa.club/content-manager.html), [Custom Shaders Patch](https://acstuff.club/patch/) and the same cars and tracks. There are two ways to reach the server:
 
@@ -83,15 +68,28 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 | What you see | What to do |
 |---|---|
 | "The cars and tracks are missing" in the log | The folders are not where they should be. There must be a `data/content/cars`, a `data/content/tracks` and a `data/system/data/surfaces.ini`. |
-| "Permission denied" in the log | The numbers after `user:` are not the owner of the folders. Check with `ls -ln /DATA/AppData/assetto-corsa` and run the `chown` of step 1 again. |
+| "Permission denied" in the log | The numbers after `user:` are not the owner of the folders. Check with `ls -ln` in the `assetto-corsa` folder, and give it to them with `sudo chown -R <numbers> <folder>`. |
 | Pitwall does not open | Tailscale must be on in the device you are using, and the address in the file must be the server's. |
-| A class says cars are missing | Copy those cars from the game, as in step 3. |
+| A class says cars are missing | Copy those cars from the game, as in step 2. |
 | The bots do not move on a track | It has no AI line, or an old one. The **Tracks** page says which. |
-| A race by time goes on for minutes after the winner finished, and the winner is not first in the result | A mistake of the game server, corrected by the newest `start.sh`. Get it again with the `curl` line of step 1 and restart the server: it builds itself once more. |
 | A friend is thrown out on joining | Their car or track is another version. Everybody needs the same files. |
 
 **Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.
 
 **A page for your friends**, to watch the race and download the mods from any browser: [how to set it up](friends.md).
 
-**Update:** Pitwall gets the newest image every time the app is updated or saved again. The game server stays on the version Pitwall was tested with.
+**Update:** Pitwall and the game server get the newest image every time the app is updated or saved again, or with `docker compose up -d` in the folder with the file.
+
+## By hand
+
+Without the installer, on ZimaOS, CasaOS or any Linux:
+
+1. Create the folders. `/DATA/AppData` is where ZimaOS and CasaOS keep their apps: with another folder, change it here and in the file.
+   ```
+   sudo mkdir -p /DATA/AppData/assetto-corsa/data/content /DATA/AppData/assetto-corsa/data/system/data /DATA/AppData/pitwall/state
+   sudo chown -R $(id -u):$(id -g) /DATA/AppData/assetto-corsa /DATA/AppData/pitwall
+   ```
+2. Take [`docker-compose.yml`](../examples/private-server/docker-compose.yml) and change the lines marked with `<--`: the user, in two places (`id -u && id -g` shows the numbers), the time zone, and the Tailscale address, in two places (`tailscale ip -4`, or in the Tailscale app).
+3. Start it: **+ → Install a customized app** in ZimaOS and CasaOS, `docker compose up -d` anywhere else. Go on with step 2 above.
+
+**What is in the server's image:** [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race), under the AGPL, with two corrections that were also sent to its author: the end of the races by time, and a crash on very narrow roads. The source is [here](https://github.com/OleksandrS23/AssettoServer-AI-Race/tree/pitwall), and [this](../server) is how the image is made. **Did you install before 1.17.0?** Your server still builds itself with `start.sh` and works as before. To change to the image, do step 2 of this list with the same folders: your settings, cars and tracks stay.

@@ -4,7 +4,7 @@
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
-> **It needs [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The normal AssettoServer and the original server of the game do not work yet. No server? [This guide](docs/private-server.md) sets up everything.
+> **It needs [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The normal AssettoServer and the original server of the game do not work yet. No server? The [installer](#install) sets up both.
 
 ![The live page: track map with every car, times and quick controls](docs/live.png)
 
@@ -74,9 +74,16 @@ The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the
 
 ## Install
 
-**No server yet?** [A private server from zero](docs/private-server.md) sets up the game server with bots and Pitwall together ([em português](docs/servidor-privado.md)).
+On the machine of the server, with Linux and Docker:
 
-With AssettoServer-AI-Race already running in Docker:
+```
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/install.sh)"
+```
+
+It asks a few questions, in English or Portuguese, and suggests the answers. It sets up Pitwall next to the server you have, or **a new server with bots and Pitwall together**. Nothing changes before you say yes. For a new server, [this guide](docs/private-server.md) has the rest: the cars and tracks of your game ([em português](docs/servidor-privado.md)).
+
+<details>
+<summary><b>By hand, with AssettoServer-AI-Race already running in Docker</b></summary>
 
 1. In the server's files, set `DashboardRemoteAccess: true` in `cfg/plugin_web_portal_cfg.yml` and an `ADMIN_PASSWORD` in `cfg/server_cfg.ini`. Restart the server.
 2. Create the folder `/DATA/AppData/pitwall/state`, owned by the user that owns the server's files:
@@ -90,6 +97,8 @@ With AssettoServer-AI-Race already running in Docker:
    - **ZimaOS or CasaOS:** **+ → Install a customized app**, and paste it as YAML / Docker Compose.
    - **Anywhere else:** `docker compose up -d`
 5. Open `http://<Tailscale address>:8095` within the first hour and create the password.
+
+</details>
 
 **Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image. The installed version is under the name, at the top of the page.
 

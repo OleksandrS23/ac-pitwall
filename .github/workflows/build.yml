@@ -32,6 +32,33 @@ jobs:
           docker run -d --name friends --user 999:1000 --read-only --tmpfs /tmp --cap-drop ALL -p 8097:8097 pitwall python -m pitwall.friends
           for i in $(seq 10); do curl -fsS http://127.0.0.1:8097/api/site -o site.json && break; sleep 1; done
           grep '"on": false' site.json
+          docker rm -f page friends
+      - name: The installer sets up a new server, on a clean machine
+        env: {PITWALL_IMAGE: pitwall, PITWALL_SERVER_IMAGE: pitwall-server, PITWALL_PULL: never, PITWALL_FRIENDS: "y", PITWALL_ROOT: /opt/try}
+        run: |
+          docker compose -f examples/private-server/docker-compose.yml config -q
+          docker build -t pitwall-server server
+          bash install.sh --yes --dry-run > dry.txt && ! test -e /opt/try
+          bash install.sh --yes
+          for i in $(seq 20); do docker logs assetto-corsa 2>&1 | grep -q 'cars and tracks are missing' && break; sleep 1; done
+          docker logs assetto-corsa 2>&1 | grep 'cars and tracks are missing'
+          docker logs assetto-corsa 2>&1 | grep -i 'denied' && exit 1
+          test "$(stat -c %u:%g /opt/try/assetto-corsa/data/cfg/server_cfg.ini)" = "$(id -u):$(id -g)"
+          curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
+          docker exec pitwall sh -c 'touch /state/x /data/x /share/x && rm /state/x /data/x /share/x'
+          bash install.sh --yes && exit 1  # it does not touch what is there
+          docker compose -f /opt/try/pitwall/docker-compose.yml down
+      - name: The installer finds the server that is there
+        env: {PITWALL_IMAGE: pitwall, PITWALL_PULL: never, PITWALL_ROOT: /opt/other}
+        run: |
+          echo "LiveView: true" > /opt/try/assetto-corsa/data/cfg/plugin_web_portal_cfg.yml
+          docker run -d --name my-server -v /opt/try/assetto-corsa/data:/data alpine sleep 600
+          bash install.sh --yes | tee out.txt
+          grep -q 'my-server' out.txt
+          grep -q 'AC_CONTAINER: my-server' /opt/other/pitwall/docker-compose.yml
+          printf 'LiveView: true\nDashboardRemoteAccess: true\n' | diff - /opt/try/assetto-corsa/data/cfg/plugin_web_portal_cfg.yml
+          test -f /opt/try/assetto-corsa/data/cfg/plugin_web_portal_cfg.yml.before-pitwall
+          curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
 
   image:
     needs: test
@@ -65,6 +92,21 @@ jobs:
           build-args: VERSION=${{ steps.meta.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # the game server, with the same versions
+      - uses: docker/metadata-action@v6
+        id: server
+        with:
+          images: ghcr.io/${{ github.repository }}-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=edge,branch=main
+      - uses: docker/build-push-action@v7
+        with:
+          context: server
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.server.outputs.tags }}
 
   release:
     needs: image
