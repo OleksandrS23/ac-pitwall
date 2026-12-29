@@ -17,6 +17,7 @@ from pathlib import Path
 from . import schema
 from .archive import Archive
 from .diary import Diary
+from .botlaps import BotLaps
 from .laps import Laps
 from .blocked import Blocked
 from .feed import Friends, make_feed, new_code
@@ -144,6 +145,7 @@ class App:
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
         self.archive = Archive(self, Path(state), Path(archive) if archive else None)
         self.laps = Laps(self, Path(state), Path(archive) if archive else None)
+        self.botlaps = BotLaps(self, Path(state), Path(archive) if archive else None)
         self.diary = Diary(self, Path(state), Path(archive) if archive else None)
         self.blocked = Blocked(self, Path(state))
 
@@ -502,6 +504,10 @@ class App:
 
     def get_archive(self, q):
         return {**self.archive.settings(), "page": self.friends.active, "apart": self.archive.apart, "writable": self.archive.writable, "races": self.archive.list(), "sessionsSize": sum(s["size"] for s in self.laps.sessions_list())}
+
+    def get_botlaps(self, q):
+        """How the bots drive next to people, to tune them."""
+        return self.botlaps.read()
 
     def post_archive(self, d):
         self.archive.save_settings(d)

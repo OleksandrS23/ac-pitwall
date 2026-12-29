@@ -186,6 +186,8 @@ class Archive(threading.Thread):
             self.known = None
         if getattr(self.app, "laps", None):
             self.app.laps.bring_sessions()
+        if getattr(self.app, "botlaps", None):
+            self.app.botlaps.bring()
 
     def list(self):
         """What each race was, the newest first. Kept apart from the races, and made again from them when it is lost."""
