@@ -199,10 +199,13 @@ class Diary(threading.Thread):
                 if first or new or seen != self.seen:
                     self.seen = seen
                     self.save()
+                if on:
+                    self._traced(lambda: self.app.laps.check(data, now))
                 self.looked = now
             self.laps = {k: left for k, v in self.laps.items() if (left := [x for x in v if now - x[0] < WAIT])}
             if self.flushed != today:
                 self.flush(today)
+                self._traced(self.app.laps.flush)
                 self.flushed = today
 
     def _add(self, data, now):
@@ -237,7 +240,16 @@ class Diary(threading.Thread):
                 if mine and clean - b in (laps - a, len(mine)):
                     for when, ms in mine:
                         self._best(day_of(when), account, key, ms)
+                        self._traced(lambda ms=ms: self.app.laps.counted(account, p.get("Name"), key, ms, now))
         return some
+
+    @staticmethod
+    def _traced(work):
+        """The laps point by point (laps.py) are an extra: what goes wrong there must not stop the counting."""
+        try:
+            work()
+        except Exception as e:
+            print("laps:", type(e).__name__, e, flush=True)
 
     # ------------------------------------------------------------ for the friends' page
 

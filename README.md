@@ -70,6 +70,12 @@ Races, recent form and best laps of everybody who ever raced on the server, with
 
 ![The page of a driver, with the race at the side](docs/driver.png)
 
+### Where the time goes
+
+Your best lap against the one of a friend, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out. While somebody drives, the map on their dashboard shows it live, lap after lap.
+
+![Two laps of the same track, with the places where time is lost](docs/laps.png)
+
 ### See who is getting better
 
 Any page with numbers can show only today, the last 7 or 30 days, 6 months or a year, next to the same time before. [How it works](docs/friends.md#getting-better-or-worse).
@@ -141,6 +147,7 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 | The past races, with their replays | the folder you give as `/archive`, or `races` in the state folder. How long they stay is in `archive.json` |
 | The settings and the downloads of the friends' page | `friends.json`, in the state folder |
 | What each driver did on each day | the folder `diary`, in the one you give as `/archive` or else in the state folder, and `diary.json` in the state folder for the day that goes on |
+| The best and the last lap of each driver, point by point | the folder `laps`, in the one you give as `/archive` or else in the state folder, and `laps.json` in the state folder for those of today |
 | Your password | `auth.json`, in the state folder |
 
 **To start the statistics or the leaderboard again:** rename `players.json` or `results.json`. For the numbers by day, stop Pitwall and rename `diary.json` and the folder `diary`. With AssettoServer-AI-Race, stop the server before and start it after, since it writes its statistics once more when it stops. To take out a single race, use **Friends → Last races**.

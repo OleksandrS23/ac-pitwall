@@ -35,9 +35,57 @@ export const bestOf = (p, key) => Math.min(...p.times.filter(t => t.key === key 
 /** Their place among everybody on that track, by the best lap. */
 export const rankOf = (all, p, key) => all.drivers.filter(x => bestOf(x, key) < bestOf(p, key)).length + 1;
 
+/**
+ * The lap under way in colours on the map: where it loses and wins time against another lap. The rest of the track keeps the colours of
+ * the lap before, paler, until the car comes by again. map() is the live map, choice what it is measured against: own, best or off.
+ */
+class Trail {
+  constructor(T, map, choice, choose) {
+    Object.assign(this, { T, map, choice, choose });
+    this.pick = h("select", { "aria-label": T("Against"), onchange: e => { this.choice = e.target.value; choose(this.choice); this.clear(); e.target.blur(); if (this.last) this.draw(this.last); } });
+    this.text = h("p", { class: "num", role: "status" });
+    this.el = h("div", { class: "trail", hidden: true }, h("label", {}, T("Against"), this.pick), h("span", { class: "key lost" }, h("i"), T("loses")), h("span", { class: "key won" }, h("i"), T("wins")), this.text);
+    this.clear();
+  }
+
+  clear() { this.parts = []; this.lap = this.last = this.ms = null; this.text.textContent = ""; const m = this.map(); if (m) m.trail = null; }
+
+  /** What the lap is measured against now. Without the picked one there may still be the other. */
+  used(a) { return this.choice === "off" ? null : a?.[this.choice] ? this.choice : ["own", "best"].find(k => a?.[k]) || null; }
+
+  draw(d) {
+    const { T } = this, a = d.against || {}, k = this.used(a), x = a[k], map = this.map();
+    this.el.hidden = !a.own && !a.best;
+    const names = [a.own && ["own", T("their best lap, {0}", lap(a.own.ms / 1000))], a.best && ["best", T("the fastest of the others, {0} ({1})", lap(a.best.ms / 1000), a.best.name)], ["off", T("nothing")]].filter(Boolean), key = JSON.stringify([names, k]);
+    if (key !== this.pick.dataset.key && document.activeElement !== this.pick) { this.pick.dataset.key = key; this.pick.replaceChildren(...names.map(([v, text]) => h("option", { value: v, selected: v === (k || "off") }, text))); }
+    if (!x) { if (map) map.trail = null; this.last = d; return; }
+    const was = this.ms, from = k + (k === "best" ? x.name : "");
+    if (from !== this.from || map?.track !== this.road) { this.clear(); this.from = from; this.road = map?.track; }
+    if (a.lap !== this.lap) {
+      if (this.lap && a.lap && a.before && was) this.sum(map, a.before - was);
+      this.lap = a.lap;
+      this.parts.forEach(p => p && (p[1] = true));
+    }
+    const near = i => { const v = [i - 1, i, i + 1].map(j => x.lost[j]).filter(v => v != null); return v.reduce((p, q) => p + q, 0) / v.length; };  // a bit smoothed: one uneven position must not paint a place
+    for (let i = 0; i < x.lost.length; i++) if (x.lost[i] != null) this.parts[i] = [near(i), false, x.lost[i]]; else this.parts[i] ||= null;
+    this.last = d; this.ms = x.ms;
+    if (map) map.trail = this.parts;
+  }
+
+  /** One line about the lap that just ended, with the corners where most of the time went. */
+  sum(map, total) {
+    const { T } = this, n = this.parts.length, line = map?.track?.line, names = {}, whole = this.parts.filter(p => p && !p[1]);
+    if (whole.length < n * .97 || !line) return void (this.text.textContent = "");
+    const marks = (map.track.marks || []).filter(m => m.kind === "section" && m.name).map(m => { let best = 0, far = Infinity; line.forEach((p, i) => { const q = Math.hypot(p[0] - m.x, p[1] - m.z); if (q < far) { far = q; best = i; } }); return [best / line.length * n, m.name]; });
+    this.parts.forEach((p, i) => { if (!p || p[1] || !marks.length) return; const away = m => { const q = Math.abs(m[0] - i - .5); return Math.min(q, n - q); }, m = marks.reduce((x, y) => away(y) < away(x) ? y : x); names[m[1]] = (names[m[1]] || 0) + p[2]; });
+    const worst = Object.entries(names).filter(x => x[1] >= 50).sort((x, y) => y[1] - x[1]).slice(0, 2);
+    this.text.replaceChildren(h("strong", {}, T("Lap before: {0} s", signed(total / 1000))), worst.length ? ` · ${T("most lost at {0}", worst.map(([k, v]) => `${k} (${signed(v / 1000)})`).join(", "))}` : "");
+  }
+}
+
 /** onclose, onpick(id) and onme(name) tell the page what was pressed. players() is the list of everybody who raced here. */
 export class DriverCard {
-  constructor({ T, get, players, onclose, onpick, onme }) {
+  constructor({ T, get, players, onclose, onpick, onme, map, against, onagainst }) {
     Object.assign(this, { T, get, players, onclose, onpick, onme });
     this.id = this.who = null; this.data = null; this.turn = 0; this.discs = 0; this.cars = [];
     this.pic = h("img", { alt: "", class: "carpic", hidden: true });
@@ -47,7 +95,8 @@ export class DriverCard {
     this.me = h("button", { type: "button", class: "btn", onclick: () => this.onme(this.name) });
     this.about = h("a", { class: "btn", hidden: true }, T("Page of the driver"));
     const full = document.fullscreenEnabled && h("button", { type: "button", class: "btn dfull", onclick: () => document.fullscreenElement ? document.exitFullscreen() : this.el.requestFullscreen() }, T("Full screen"));
-    this.map = h("div", { class: "box dmap" }); this.list = h("ol", { class: "box dlist" }); this.now = h("div", { class: "box dnow" }); this.own = h("div", { class: "box down" });
+    this.trail = new Trail(T, map, against, onagainst);
+    this.map = h("div", { class: "box dmap" }, this.trail.el); this.list = h("ol", { class: "box dlist" }); this.now = h("div", { class: "box dnow" }); this.own = h("div", { class: "box down" });
     this.rivals = h("div", { class: "rivals" }); this.sectors = h("div", { class: "box dsectors" }); this.laps = h("div", { class: "box dlaps" }); this.past = h("div", { class: "box dpast" });
     this.live = h("div", { class: "dgrid" }, h("div", { class: "dcol" }, this.map, this.list), h("div", { class: "dcol" }, this.now, this.own), h("div", { class: "dcol" }, this.rivals, this.sectors, this.laps));
     this.el = h("section", { class: "driver dash", hidden: true, "aria-label": T("Driver") },
@@ -64,6 +113,7 @@ export class DriverCard {
     document.body.classList.add("dashing");
     this.awake();
     if (same) return;
+    this.trail.clear(); this.trail.el.hidden = true;
     this.data = null; this.discs = 0; this.lapKey = this.pastKey = this.picKey = "";
     this.title.textContent = name; this.sub.textContent = "";
     if (was !== name) { this.pic.hidden = true; for (const x of [this.now, this.own, this.rivals, this.sectors, this.laps, this.past, this.place]) x.replaceChildren(); }
@@ -72,7 +122,7 @@ export class DriverCard {
   }
 
   close() {
-    this.turn++; this.el.hidden = true; this.id = this.who = null; this.pic.removeAttribute("src"); document.body.classList.remove("dashing"); this.sleep();
+    this.turn++; this.trail.clear(); this.el.hidden = true; this.id = this.who = null; this.pic.removeAttribute("src"); document.body.classList.remove("dashing"); this.sleep();
     if (document.fullscreenElement) document.exitFullscreen();
   }
 
@@ -133,7 +183,8 @@ export class DriverCard {
     if (this.picKey !== d.id + d.model) { this.picKey = d.id + d.model; this.pic.src = `/api/picture/${d.id}?${encodeURIComponent(d.model)}`; }
 
     // ------------------------------------------------ at this moment
-    const gear = d.gear == null ? "–" : d.gear < 0 ? "R" : d.gear === 0 ? "N" : d.gear, delta = d.lap.delta;
+    const gear = d.gear == null ? "–" : d.gear < 0 ? "R" : d.gear === 0 ? "N" : d.gear, ref = this.trail.used(d.against), delta = ref ? d.against[ref].delta : d.lap.delta;
+    this.trail.draw(d);
     const rpm = own?.rpm ?? d.rpm ?? 0, top = own?.rpmLimiter > 1000 ? own.rpmLimiter : Math.max(d.revs || 1, 1), revs = between(rpm / top, 0, 1);
     const pedal = (label, value, kind) => h("div", { class: "pedal " + kind }, h("i", {}, h("b", { style: `height:${Math.round(between(Number(value) || 0, 0, 1) * 100)}%` })), h("small", {}, label));
     this.now.replaceChildren(
@@ -143,7 +194,7 @@ export class DriverCard {
         h("div", { class: "big gear" }, h("strong", {}, gear), h("small", {}, T("gear"))),
         h("div", { class: "pedals" }, own && pedal(T("Clutch"), own.clutch, "clutch"), pedal(T("Brake"), own ? own.brake : d.brake ? 1 : 0, "stop"), pedal(T("Throttle"), own?.gas ?? d.throttle, "gas")),
         h("div", { class: "running" }, h("small", {}, d.inPit ? T("In the pits") : T("Lap {0}", d.laps + 1), own?.isLapValid === false && !d.inPit ? h("span", { class: "flag" }, T("does not count")) : ""), h("strong", { class: "num" }, d.lap.ms == null || d.inPit ? "–" : lap(d.lap.ms / 1000).slice(0, -2)),
-          h("span", { class: "delta num " + (delta == null ? "" : delta <= 0 ? "good" : "bad") }, delta == null ? "–" : signed(delta)), h("small", {}, delta == null ? T("no best lap to compare yet") : T("against their best lap")))));
+          h("span", { class: "delta num " + (delta == null ? "" : delta <= 0 ? "good" : "bad") }, delta == null ? "–" : signed(delta)), h("small", {}, ref == null && delta == null ? T("no best lap to compare yet") : ref === "best" ? T("against {0}", d.against.best.name) : T("against their best lap")))));
     this.car(d, own);
 
     // ------------------------------------------------ against the others

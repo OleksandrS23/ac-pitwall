@@ -4,6 +4,7 @@ import pt from "/friends-pt.js";
 import { DriverCard } from "/driver.js";
 import { h, lap, clock, fold, plural, popover } from "/ui.js";
 import { RaceView, unpack } from "/races.js";
+import { comparable, hashOf, lapsView } from "/laps.js";
 import { accentPicker, paint } from "/accent.js";
 import { about as periodHint, driverList, driverPage, periods, podium, raceRows, records, shareButton, SPANS, spanName, status as statusOf, trackBoard, versus } from "/people.js";
 
@@ -130,19 +131,21 @@ function setSpan(k) {
 
 /** Who the visitor is, by name, and what is known of everybody who drove here. */
 let me = recall("pitwall-friends-me", ""), players = null, onTrack = [], shut = false, last = null;
+let kept = null;  // the laps that can be compared (laps.js)
 let map = null, stage = null, home = null, running = false, mapFor = null;  // the map, and where it stands on the front page
 const card = new DriverCard({
   T, get, players: () => players,
   onclose: () => leaveLive(),
   onpick: id => pickCar(id),
   onme: name => setMe(me === name ? "" : name),
+  map: () => map, against: recall("pitwall-friends-against", "own"), onagainst: k => remember("pitwall-friends-against", k),
 });
 let voted = recall("pitwall-friends-vote", "");
 const toVote = h("a", { class: "btn main", hidden: true, href: "#vote" }, T("Vote for the next race"));
 card.me.before(toVote);
 
 /** What the pages about people need (people.js). */
-const about = { T, lang, get me() { return me; }, get players() { return players; }, get span() { return span; }, get now() { return spanned[span]; }, setSpan, live: who => onTrack.find(c => c.who === who), setMe: name => setMe(name) };
+const about = { T, lang, get me() { return me; }, get players() { return players; }, get span() { return span; }, get now() { return spanned[span]; }, setSpan, get laps() { return kept; }, loadLaps: () => loadLaps(), live: who => onTrack.find(c => c.who === who), setMe: name => setMe(name) };
 const known = name => players?.drivers.find(p => p.name === name);
 
 function setMe(name) {
@@ -158,10 +161,11 @@ function pickCar(id) {
   location.hash = at.tab === "drivers" && players?.drivers.some(p => p.id === c.who) ? "#drivers/" + c.who : "#live/" + id;
 }
 
+async function loadLaps() { try { kept = await get("laps"); } catch { /* later */ } }
 async function loadPlayers() {
   if (site?.on && !site.shut && site.stats) {
-    await Promise.all([get("drivers").then(d => (players = d), () => { /* later */ }), ...new Set([span, hereSpan])].map(x => typeof x === "string" ? loadSpan(x) : x));
-  } else players = null;
+    await Promise.all([get("drivers").then(d => (players = d), () => { /* later */ }), loadLaps(), ...new Set([span, hereSpan])].map(x => typeof x === "string" ? loadSpan(x) : x));
+  } else players = kept = null;
   tabs(); card.history(); drawHere(); view?.update?.();
 }
 setInterval(() => { if (!document.hidden) loadPlayers().then(() => view?.refresh?.()); }, 30000);
@@ -213,10 +217,12 @@ async function loadBoard(fresh) {
 const nothing = (text, href, label) => h("div", {}, h("p", { class: "lead" }, text), h("a", { class: "btn", href }, label));
 
 function driversView() {
+  const laps = h("a", { class: "btn", href: "#laps" }, T("Where the time goes"));
   const list = h("div"), bar = h("div"), find = h("input", { type: "search", "aria-label": T("Search drivers"), placeholder: T("Search drivers"), autocomplete: "off", spellcheck: false, oninput: () => update() });
-  const el = h("div", {}, h("div", { class: "row spread finder" }, h("h1", {}, T("Drivers")), find), bar, list);
+  const el = h("div", {}, h("div", { class: "row spread finder" }, h("h1", {}, T("Drivers")), h("div", { class: "row" }, laps, find)), bar, list);
   let key = "";
   const update = () => {
+    laps.hidden = !comparable(kept).length;
     find.hidden = !(players?.drivers.length > 5);
     const k = JSON.stringify([players, me, onTrack.map(c => c.who), find.value, span, spanned[span]]);
     if (bar.dataset.span !== span) { bar.dataset.span = span; bar.replaceChildren(periods(about)); }
@@ -235,7 +241,7 @@ function driverView(id) {
     if (!players) return;
     if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
     if (el.querySelector(".compare .popover:not([hidden])")) return;  // they are typing a name: draw it again after that
-    const k = JSON.stringify([p, players.track, me, races, all, about.live(id)?.id, span, spanned[span]]);
+    const k = JSON.stringify([kept, p, players.track, me, races, all, about.live(id)?.id, span, spanned[span]]);
     if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } })); }
     el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
   };
@@ -251,12 +257,15 @@ function versusView(ids) {
     if (!players) return;
     const [a, b] = [one, other].map(id => players.drivers.find(p => p.id === id));
     if (!a || !b || a === b) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
-    const k = JSON.stringify([a, b, me, races, players.track, span, spanned[span]]);
+    const k = JSON.stringify([kept, a, b, me, races, players.track, span, spanned[span]]);
     if (k !== key) { key = k; el.replaceChildren(versus(about, a, b, races)); }
   };
   const refresh = () => Promise.all([one, other].map(id => get("person/" + id).then(d => d.races))).then(x => (races = x), () => (races ||= [[], []])).then(update);
   return { el, update, refresh, ready: Promise.all([players || loadPlayers(), refresh()]) };
 }
+
+/** #laps/<track>/<lap or driver>/<lap or driver>. What was picked there goes to the address, without another page. */
+const compareView = id => lapsView(about, id, { get, moved: id => { if (at?.tab !== "laps" || view?.key === id) return; history.replaceState(history.state, "", "#" + id); at.id = id.slice(5); view.key = id; } });
 
 function racesView() {
   const el = h("div"), head = h("h1", {}, T("Past races"));
@@ -425,13 +434,15 @@ const head = h("div", { class: "session" }), list = h("ol", { class: "timing" })
 
 /** The best laps on this very track, in the period picked there. */
 const hereBox = h("div", { class: "herelaps" }), herePick = h("select", { "aria-label": T("Period"), onchange: e => { hereSpan = e.target.value; remember("pitwall-friends-here", hereSpan); drawHere(); loadSpan(hereSpan).then(drawHere); } }, SPANS.map(k => h("option", { value: k, selected: k === hereSpan }, spanName(T, k)))),
-  here = h("section", { class: "here", hidden: true }, h("div", { class: "row spread" }, h("h2", {}, T("Best laps here")), herePick), hereBox);
+  hereLink = h("a", { class: "herelink", hidden: true }, T("Where the time goes")), here = h("section", { class: "here", hidden: true }, h("div", { class: "row spread" }, h("h2", {}, T("Best laps here")), herePick), hereLink, hereBox);
 function drawHere() {
-  const data = hereSpan === "all" ? players : spanned[hereSpan], key = JSON.stringify([data, me, hereSpan]);
+  const data = hereSpan === "all" ? players : spanned[hereSpan], both = comparable(kept).find(t => t.key === players?.track), key = JSON.stringify([data, me, hereSpan, !!both]);
   here.hidden = !players?.track || !site?.stats;
   if (hereBox.dataset.key === key) return;
   hereBox.dataset.key = key;
   hereBox.replaceChildren(data ? trackBoard(about, data, data.track) : h("p", { class: "muted" }, T("Loading…")));
+  hereLink.hidden = !both;
+  if (both) hereLink.href = hashOf(both.key);
 }
 const sideHead = h("div", { class: "session" }), sideMap = h("div", { class: "sidemap" }), sideList = h("ol", { class: "timing" }), side = h("aside", { class: "beside", hidden: true, "aria-label": T("The race now") }, sideHead, sideMap, sideList);
 
@@ -560,7 +571,7 @@ $("#page").append(deck, card.el);
 const ORDER = ["race", "drivers", "league", "races", "vote", "mods"];
 const VIEWS = {
   race: () => ({ el: front }), shut: () => ({ el: rest }), mods: () => ({ el: rest }),
-  drivers: id => !id ? driversView() : id.includes("/") ? versusView(id) : driverView(id), races: id => id ? raceView(id) : racesView(),
+  drivers: id => !id ? driversView() : id.includes("/") ? versusView(id) : driverView(id), laps: compareView, races: id => id ? raceView(id) : racesView(),
   league: id => id === "records" ? recordsView() : ((rise = true), (boardKey = ""), { el: h("div", {}, pointsOr(false), board), ready: loadBoard() }),
   vote: () => { state = ""; voting.replaceChildren(); return { el: voting, ready: loadVote() }; },
 };
@@ -568,13 +579,13 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 let at = null, view = null, turn = 0, visits = 0, entered = false, moving = null, named = [];
 const scrolls = {};  // how far down each visited page was, to come back to the same place
 
-const has = tab => ({ race: true, drivers: site.stats, league: site.league || site.stats, races: site.archive, vote: site.vote, mods: site.downloads })[tab];
+const has = tab => ({ race: true, drivers: site.stats, laps: site.stats, league: site.league || site.stats, races: site.archive, vote: site.vote, mods: site.downloads })[tab];
 function where() {
   const [tab, ...more] = location.hash.slice(1).split("/"), id = more.join("/");
   if (!site.on || site.shut) return { tab: "shut", id: "" };
   if (tab === "live" && /^\d+$/.test(id)) return { tab, id: Number(id) };
   if (tab === "league" && has(tab)) return { tab, id: site.stats && (!site.league || id === "records") ? "records" : "" };
-  return has(tab) ? { tab, id: tab === "drivers" || tab === "races" ? id : "" } : { tab: "race", id: "" };
+  return has(tab) ? { tab, id: ["drivers", "races", "laps"].includes(tab) ? id : "" } : { tab: "race", id: "" };
 }
 const replace = hash => { history.replaceState(history.state, "", hash); route(); };
 const leaveLive = () => entered ? history.back() : replace("#race");
@@ -639,7 +650,7 @@ function tabs() {
   if (!at || !site) return;
   const own = site.on && !site.shut && me && site.stats ? known(me) : null, fresh = site.on && !site.shut && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
   const names = { race: T("Live"), drivers: T("Drivers"), league: T("Leaderboard"), races: T("Past races"), vote: T("Vote"), mods: T("Mods to download") };
-  const pages = at.tab === "shut" ? [] : ORDER.filter(has), now = own && at.tab === "drivers" && at.id === own.id ? "me" : at.tab === "live" ? "race" : at.tab, key = JSON.stringify([pages, fresh, own?.id, own?.name]);
+  const pages = at.tab === "shut" ? [] : ORDER.filter(has), now = own && at.tab === "drivers" && at.id === own.id ? "me" : at.tab === "live" ? "race" : at.tab === "laps" ? "drivers" : at.tab, key = JSON.stringify([pages, fresh, own?.id, own?.name]);
   nav.hidden = pages.length < 2;
   if (nav.dataset.key !== key) {
     nav.dataset.key = key;

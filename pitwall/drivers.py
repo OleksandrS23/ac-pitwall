@@ -13,6 +13,7 @@ import time
 
 MARKS = 100            # points around the track where the time is noted, to compare a lap with the best one
 SETTLE = 6000          # ms between crossing the line and the lap being counted
+WAY = ("x", "z", "speed", "gear", "throttle", "brake")  # what is kept of a car all along a lap
 NOW = ("speed", "gear", "rpm", "throttle", "brake", "inPit", "stops", "tyres", "compound", "licence", "finished")
 
 
@@ -35,10 +36,12 @@ class Car:
         self.who, self.laps, self.before = who, None, None
         self.start = None                       # when the lap now under way began, on the server's clock
         self.splits, self.trace = {}, [None] * (MARKS + 1)
+        self.passed = None                      # ms of the lap before, from line to line
         self.done = self.waiting = None         # the lap that crossed the line, and the one that was counted, until both are here
         self.history, self.best, self.best_trace, self.best_splits = [], None, None, {}
         self.top = self.lap_top = self.revs = 0
         self.pitted = False
+        self.way = []                           # the lap now under way, point by point, for laps.py
 
 
 def crossed(a, b, x, z):
@@ -47,14 +50,21 @@ def crossed(a, b, x, z):
     return a["ts"] + (b["ts"] - a["ts"]) * (d / (d + e) if d + e else 1)
 
 
+def between(a, b, t, at):
+    """A point of the way that lies between two others, at the time t."""
+    u = (t - a["ts"]) / (b["ts"] - a["ts"])
+    return (at, t, *(a[k] + (b[k] - a[k]) * u if k in ("x", "z") else (a if u < .5 else b)[k] for k in WAY))
+
+
 class Book:
-    def __init__(self):
+    def __init__(self, drove=None):
+        self.drove, self.outline = drove, None  # told about every whole lap of a person
         self.cars, self.frame, self.key, self.left, self.started = {}, None, None, None, False
         self.points, self.line = [], None       # where the sectors end, and the start line
         self.lock = threading.Lock()
 
     def marks(self, outline):
-        marks = (outline or {}).get("marks") or []
+        marks, self.outline = (outline or {}).get("marks") or [], outline
         self.points = [(m["x"], m["z"]) for m in marks if m.get("kind") == "sector"]
         self.line = next(((m["x"], m["z"]) for m in marks if m.get("kind") == "start"), None)
 
@@ -83,22 +93,26 @@ class Book:
         car.pitted = car.pitted or bool(c["inPit"])
         if a and c["ts"] > a["ts"]:
             if c["ts"] - a["ts"] > 3000 or math.hypot(c["x"] - a["x"], c["z"] - a["z"]) > 400:  # no data for a while, or put back to the pits
-                car.start, car.splits, car.trace = None, {}, [None] * (MARKS + 1)
+                car.start, car.passed, car.splits, car.trace, car.way = None, None, {}, [None] * (MARKS + 1), []
             elif a["at"] > 0.8 and c["at"] < 0.2:
                 t = crossed(a, c, *self.line) if self.line else c["ts"]
                 if car.start is not None:
                     car.trace[MARKS] = t - car.start
-                    car.done = {"at": t, "splits": car.splits, "trace": car.trace}
+                    car.done = {"at": t, "splits": car.splits, "trace": car.trace, "way": [*car.way, between(a, c, t, 1)]}
+                car.passed = None if car.start is None else round(t - car.start)
                 car.start, car.splits, car.trace = t, {}, [None] * (MARKS + 1)
                 car.trace[0] = 0
+                car.way = [between(a, c, t, 0), (c["at"], c["ts"], *(c[k] for k in WAY))]
                 self._marks(car, {"at": 0, "ts": t}, c)
             elif a["at"] < 0.2 and c["at"] > 0.8:  # backwards over the line
-                car.start = None
+                car.start, car.way = None, []
             else:
                 if c["sector"] != a["sector"] and c["at"] > a["at"] and self.points and car.start is not None:
                     n = min(range(len(self.points)), key=lambda i: math.hypot(self.points[i][0] - c["x"], self.points[i][1] - c["z"]))
                     car.splits.setdefault(n, crossed(a, c, *self.points[n]) - car.start)
                 self._marks(car, a, c)
+                if car.start is not None and not c["bot"]:
+                    car.way.append((c["at"], c["ts"], *(c[k] for k in WAY)))
         if car.laps is not None and (c["laps"] or 0) == car.laps + 1 and c["last"]:
             lap = {"n": c["laps"], "ms": c["last"], "pos": c["pos"], "gap": c["int"], "top": car.lap_top, "pit": car.pitted}
             car.history = car.history[-199:] + [lap]
@@ -114,7 +128,7 @@ class Book:
             else:
                 car.waiting = None
         if not a or c["ts"] > a["ts"]:
-            car.before = {k: c[k] for k in ("x", "z", "ts", "at", "sector")}
+            car.before = {k: c[k] for k in ("ts", "at", "sector", *WAY)}
 
     @staticmethod
     def _marks(car, a, c):
@@ -133,11 +147,13 @@ class Book:
                 car.best_splits[i] = min(ms, car.best_splits.get(i, ms))
         if whole and (car.best is None or lap["ms"] < car.best):
             car.best, car.best_trace = lap["ms"], done["trace"]
+        if whole and self.drove and not car.who[2]:
+            self.drove(car.who, lap, done["way"], self.frame["length"], self.outline)
 
     @staticmethod
-    def _delta(car, c):
-        """Seconds ahead (-) or behind (+) the driver's own best lap, at this point of the track."""
-        t, k = car.best_trace, c["at"] * MARKS
+    def _delta(car, c, t):
+        """Seconds ahead (-) or behind (+) another lap, at this point of the track. t: when that one was at each mark."""
+        k = c["at"] * MARKS
         if not t or car.start is None or c["inPit"]:
             return None
         i = int(k)
@@ -145,7 +161,20 @@ class Book:
             return None
         return round((c["ts"] - car.start - (t[i] + (t[i + 1] - t[i]) * (k - i))) / 1000, 2)
 
-    def driver(self, ident):
+    def _against(self, car, c, own, best):
+        """The lap under way next to the best one of this driver and the fastest one here: lost is ms lost (+) or won (-) from each mark to the next."""
+        if car.best_trace and not (own and own["ms"] <= car.best):
+            own = {"ms": car.best, "t": car.best_trace}
+        out = {"lap": None if car.start is None or c["inPit"] else round(car.start), "before": car.passed}
+        for k, lap in (("own", own), ("best", best)):
+            if lap:
+                t, now = lap["t"], car.trace
+                out[k] = {"name": lap.get("name"), "ms": lap["ms"], "delta": self._delta(car, c, t),
+                          "lost": [None if None in (now[i], now[i + 1], t[i], t[i + 1]) else round(now[i + 1] - now[i] - t[i + 1] + t[i]) for i in range(MARKS)]}
+        return out
+
+    def driver(self, ident, own=None, best=None):
+        """own, best: kept laps to measure this one against, from Laps.marks()."""
         with self.lock:
             f = self.frame
             c = next((x for x in f["cars"] if x["id"] == ident), None) if f else None
@@ -166,11 +195,13 @@ class Book:
             for x in self.cars.values():
                 for n, ms in x.best_splits.items():
                     fastest[n] = min(ms, fastest.get(n, ms))
+            against = self._against(car, c, own, best)
             mine = [car.best_splits.get(n) for n in range(len(self.points) + 1)] if self.points else []
             return {"id": ident, "name": c["name"], "model": c["model"], "bot": c["bot"], "pos": c["pos"], "of": len(order), "race": f["race"], "laps": c["laps"], "last": c["last"], "best": c["best"],
                     **{k: c[k] for k in NOW}, "at": c["at"], "top": car.top, "revs": car.revs, "gap": c["gap"],
                     "ahead": other(i - 1, c["int"]), "behind": other(i + 1, order[i + 1]["int"] if i + 1 < len(order) else None),
-                    "lap": {"ms": round(c["ts"] - car.start) if car.start is not None else None, "delta": self._delta(car, c), "sectors": live},
+                    "lap": {"ms": round(c["ts"] - car.start) if car.start is not None else None, "delta": (against.get("own") or {}).get("delta"), "sectors": live},
+                    "against": against,
                     "sectors": mine, "fastest": [fastest.get(n) for n in range(len(mine))], "ideal": sum(mine) if mine and None not in mine else None,
                     "history": car.history[-60:]}
 
@@ -215,7 +246,7 @@ class Follower(threading.Thread):
 
     def __init__(self, app, running):
         super().__init__(daemon=True)
-        self.app, self.running, self.book = app, running, Book()
+        self.app, self.running, self.book = app, running, Book(app.laps.drove)
         self.asked, self.known, self.outline, self.accounts = -99, None, 0, {}
 
     def look(self):
@@ -245,6 +276,6 @@ class Follower(threading.Thread):
                 wait = 30
             time.sleep(wait)
 
-    def driver(self, ident):
+    def driver(self, ident, own=None, best=None):
         self.asked = time.monotonic()
-        return self.book.driver(ident)
+        return self.book.driver(ident, own, best)

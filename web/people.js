@@ -3,6 +3,7 @@
 // their car on track. players is everything so far, now the same for the period that was picked (span), with was: the period before it.
 import { fold, h, lap, plural, popover } from "/ui.js";
 import { bestOf, rankOf } from "/driver.js";
+import { lapsLink } from "/laps.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const local = (c, options) => new Intl.DateTimeFormat(c.lang === "pt" ? "pt-PT" : "en-GB", options);
@@ -182,6 +183,7 @@ export function driverPage(c, person, every, more) {
   const best = key => Math.min(...all.drivers.map(x => bestOf(x, key))), times = [...p.times].sort((a, b) => (b.key === all.track) - (a.key === all.track) || b.laps - a.laps);
   const behind = t => !t.ms ? "–" : t.ms <= best(t.key) ? h("span", { class: "best" }, T("the best")) : "+" + ((t.ms - best(t.key)) / 1000).toFixed(3);
   const earlier = t => { const x = pairs(p).find(x => x[0] === t), d = x && x[0].ms - x[1].ms; return x ? h("span", { class: "diff " + (d < 0 ? "better" : d > 0 ? "worse" : "") }, (d < 0 ? "−" : "+") + Math.abs(d / 1000).toFixed(3)) : "–"; };
+  const link = t => t.ms && t.ms === bestOf(p, t.key) && lapsLink(c, t.key, p.id), traced = times.some(link);
   return h("article", { class: "person" + (mine ? " mine" : "") },
     h("a", { class: "up", href: "#drivers" }, T("All drivers")),
     h("header", {}, h("div", {}, h("h1", { tabIndex: -1 }, h("span", { "data-share": "who:" + p.id }, p.name), you(c, p.name)), h("p", { "data-seen": p.id }, status(c, person))),
@@ -194,8 +196,8 @@ export function driverPage(c, person, every, more) {
     h("section", {}, h("h2", {}, T("Races")), !races ? h("p", { class: "muted" }, T("Loading…")) : !races.length ? h("p", { class: "muted" }, ever ? T("No race of theirs is kept. The next one shows up here.") : T("No races in this period.")) :
       [h("ul", { class: "raced" }, races.slice(0, more.all ? 200 : 8).map(r => raceRow(c, r))), races.slice(0, more.all ? 200 : 8).some(r => !r.id) && h("p", { class: "hint" }, T("Press one with an arrow to see all of it. Of the others only the result is left.")), !more.all && races.length > 8 && h("button", { type: "button", class: "btn", onclick: more.show }, T("Show all {0}", races.length))]),
     h("section", {}, h("h2", {}, T("Driving")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
-    times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), !ever && T("Before"), T("To the best here"), T("Among everybody"), T("Laps")].filter(Boolean).map(x => h("th", {}, x)))),
-      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), !ever && h("td", { class: "num" }, earlier(t)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps || "–")))))))]);
+    times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), !ever && T("Before"), T("To the best here"), T("Among everybody"), T("Laps"), traced && h("span", { class: "hide" }, T("Where the time goes"))].filter(Boolean).map(x => h("th", {}, x)))),
+      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), !ever && h("td", { class: "num" }, earlier(t)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps || "–"), traced && h("td", {}, link(t) && h("a", { href: link(t) }, T("Where the time goes")))))))))]);
 }
 
 /** Two drivers side by side. races: those of each one, null while they are on their way. */
@@ -214,7 +216,7 @@ export function versus(c, one, other, every) {
     periods(c), about(c),
     h("header", {}, who(a), h("div", { class: "score" }, h("strong", { class: "num" }, met ? `${won} : ${met.length - won}` : "–"), h("small", {}, met && !met.length ? ever ? T("no race together yet") : T("no race together in this period") : T("times ahead of the other"))), who(b)),
     h("section", {}, lines.map(([what, of, unit = "", less]) => line(what, of(a), of(b), v => put(v) + unit, less))),
-    same.length > 0 && h("section", {}, h("h2", {}, T("Best laps")), same.map(k => line([title(k), h("small", {}, cars(k))], bestOf(a, k), bestOf(b, k), v => lap(v / 1000), true))),
+    same.length > 0 && h("section", {}, h("h2", {}, T("Best laps")), same.map(k => line([title(k), h("small", {}, cars(k)), lapsLink(c, k, a.id, b.id) && h("a", { href: lapsLink(c, k, a.id, b.id) }, T("Where the time goes"))], bestOf(a, k), bestOf(b, k), v => lap(v / 1000), true))),
     met?.length > 0 && h("section", {}, h("h2", {}, T("Races together")), met.slice(0, 20).map(([x, y]) => line([x.id ? h("a", { href: "#races/" + x.id }, `${x.track} · ${x.class}`) : `${x.track} · ${x.class}`, h("small", {}, when.format(x.at * 1000))], x.place, y.place, v => v + ".", true))));
 }
 

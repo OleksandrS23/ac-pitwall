@@ -450,7 +450,7 @@ class Web(Page):
     def test_the_friends_page_is_translated(self):
         web = Path(__file__).parent.parent / "web"
         pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
-        used = {t for f in ("friends.js", "driver.js", "races.js", "people.js", "accent.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
+        used = {t for f in ("friends.js", "driver.js", "races.js", "people.js", "laps.js", "accent.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
 
@@ -1439,6 +1439,14 @@ class FriendsPage(Page):
         self.assertEqual((person("0" * 12), person("../config"), person("111")), (404, 404, 404))
         self.turn_on(stats=False, league=True)
         self.assertEqual(person(ids["Ana"]), 404)
+
+    def test_the_first_seconds_after_the_computer_starts(self):
+        real, start = time.monotonic, time.monotonic()
+        time.monotonic = lambda: real() - start + 1  # the clock counts from the start of the computer
+        try:
+            self.assertEqual(len(Feed(self.app)._names()), 4)
+        finally:
+            time.monotonic = real
 
     def test_what_comes_next(self):
         feed, f = Feed(self.app), self.fake

@@ -127,6 +127,39 @@ class Fake:
         return srv, f"http://127.0.0.1:{srv.server_port}"
 
 
+def driven(line, slow=(), grip=15, ms=None, pedals=True, every=.2):
+    """A lap that somebody could have driven, the way drivers.py hands it over: [(part, server ms, x, z, km/h, gear, throttle, brake)], and
+    its length in metres. line: [(x, z)] all around. slow: [(part of the lap, how wide around it, share of the speed)], where they lose time."""
+    n = len(line)
+    step = [math.dist(line[i], line[(i + 1) % n]) for i in range(n)]
+    far = [0]
+    for d in step:
+        far.append(far[-1] + d)
+
+    def bend(i):  # one over the radius, from three points
+        a, b, c = line[i - 4], line[i], line[(i + 4) % n]
+        area = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        return 2 * area / (math.dist(a, b) * math.dist(b, c) * math.dist(a, c))
+    v = [min(75, math.sqrt(grip / max(bend(i), 1e-4))) * min([1, *(1 - (1 - k) * max(0, 1 - abs(far[i] / far[-1] - at) / wide) for at, wide, k in slow)]) for i in range(n)]
+    for i in range(2 * n - 1, -1, -1):  # brake in time
+        v[i % n] = min(v[i % n], math.sqrt(v[(i + 1) % n] ** 2 + 2 * 11 * step[i % n]))
+    for i in range(2 * n):  # and no more power than there is
+        v[(i + 1) % n] = min(v[(i + 1) % n], math.sqrt(v[i % n] ** 2 + 2 * (7 - v[i % n] / 14) * step[i % n]))
+    at = [0]
+    for i in range(n):
+        at.append(at[-1] + 2000 * step[i] / (v[i] + v[(i + 1) % n]))
+    scale, out, i = ms / at[-1] if ms else 1, [], 0
+    for k in range(int(at[-1] / every / 1000) + 2):
+        t = min(k * every * 1000, at[-1])
+        while i < n - 1 and at[i + 1] <= t:
+            i += 1
+        u, a, b = (t - at[i]) / (at[i + 1] - at[i]), line[i], line[(i + 1) % n]
+        push = (v[(i + 1) % n] ** 2 - v[i] ** 2) / 2 / step[i]
+        out.append(((far[i] + step[i] * u) / far[-1], 5_000_000 + t * scale, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, round((v[i] + (v[(i + 1) % n] - v[i]) * u) * 3.6), 2 + int(v[i] / 14),
+                    (0 if push < -1 else 1 if push > 1 else .5) if pedals else None, push < -4 if pedals else None))
+    return out[:-1] + [(1, *out[-1][1:])] if out[-1][0] > .9999 else out + [(1, out[-1][1] + 1, *line[0], *out[-1][4:])], far[-1]
+
+
 def race(fake, grid, laps=5, lap=60, every=.4, wait=2, touches=None, at="20:10", start=1_000_000):
     """A whole race, one answer of /api/admin/state after the other: [(seconds, state)], the last one with the result.
     grid: [(name, account or None for a bot)]. Every car has a pace of its own, so there is some passing."""

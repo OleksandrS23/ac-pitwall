@@ -1,5 +1,6 @@
 """The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
 The page for the friends runs on the next port."""
+import bisect
 import zlib
 import random
 import json
@@ -14,11 +15,13 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from fake_server import Fake, race  # noqa: E402
+from fake_server import Fake, driven, race  # noqa: E402
 from pitwall import friends  # noqa: E402
 from pitwall.app import App, make_handler  # noqa: E402
+from pitwall.archive import shape  # noqa: E402
 from pitwall.diary import brief, day_of  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
+from pitwall.laps import trace  # noqa: E402
 
 TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "Lakeside Park", "Canada", 30, True), ("old-harbour", "Old Harbour Street Circuit", "Malta", 18, True),
           ("karthalle", "Karthalle Süd", "Germany", 14, True), ("sierra-alta", "Sierra Alta", "Spain", 28, True), ("passo", "Passo del Vento", "Italy", 26, True), ("fjordring", "Fjordring", "Norway", 24, True), ("mosswood", "Mosswood Hill Climb", "Wales", 6, False)]
@@ -142,6 +145,76 @@ def diary(app):
     app.diary.start()
 
 
+def traced(app, fake):
+    """The same best laps as in past(), point by point: everybody is slow somewhere else."""
+    slow = {"Ana Duarte": [(.26, .05, .9), (.57, .05, .86)], "Rui Prata": [(.45, .05, .85), (.89, .04, .9)], "Marta Reis": [(.81, .04, .95)], "Tiago Lemos": [(.03, .04, .87), (.57, .05, .9), (.89, .03, .85)], "Inês Faria": [(.26, .04, .84), (.81, .06, .92)]}
+    line, r = [fake.pos(i / 1200) for i in range(1200)], random.Random(3)
+    for account, p in json.loads((app.store.root / "stats/players.json").read_text("utf-8")).items():
+        for key, t in p["Tracks"].items():
+            track, _, car = key.partition("|")
+            if p["Name"] not in slow or track != "costa-norte":
+                continue
+            for extra, ago in ((0, 9), (r.randint(240, 900), 1)):
+                way = side(line, r.uniform(-3, 3), r.uniform(0, 6))
+                points, length = driven(way, slow[p["Name"]] + ([(r.random(), .05, .85)] if extra else []), grip=15 + r.uniform(-.4, .4), ms=t["Best"]["Ms"] + extra)
+                app.laps.keep(track, account, car, p["Name"], t["Best"]["Ms"] + extra, trace(points, t["Best"]["Ms"] + extra, length), length, shape(fake.track()), time.time() - ago * 86400)
+
+
+def side(line, much, begin):
+    """The same road, a bit more to one side here and to the other there."""
+    out = []
+    for i, (x, z) in enumerate(line):
+        (a, b), (c, d) = line[i - 1], line[(i + 1) % len(line)]
+        far, off = math.dist((a, b), (c, d)), much * math.sin(i / len(line) * 2 * math.pi * 6 + begin)
+        out.append((x - (d - b) / far * off, z + (c - a) / far * off))
+    return out
+
+
+class Racing(Fake):
+    """The cars of Fake, but they brake for the corners, and lose time somewhere else on every lap."""
+    def __init__(self, *args):
+        super().__init__(*args)
+        raw = [Fake.pos(self, i / 4000) for i in range(4001)]
+        self.far = [0]
+        for a, b in zip(raw, raw[1:]):
+            self.far.append(self.far[-1] + math.dist(a, b))
+        line, r = [self.pos(i / 1200) for i in range(1200)], random.Random(5)
+        self.ways = [[(p[1], p[0]) for p in driven(line, [(r.random(), .05, r.uniform(.8, .93)) for _ in range(2)], ms=1)[0]] for _ in range(9)]
+        for w in self.ways:  # (part of the time, part of the track)
+            w[:] = [((t - w[0][0]) / (w[-1][0] - w[0][0]), at) for t, at in w]
+
+    def pos(self, s):
+        """In even steps, like the line of a real track."""
+        want = s % 1 * self.far[-1]
+        i = min(bisect.bisect_right(self.far, want), 4000)
+        return Fake.pos(self, (i - 1 + (want - self.far[i - 1]) / (self.far[i] - self.far[i - 1])) / 4000)
+
+    def gone(self, i, t):
+        laps = Fake.gone(self, i, t)
+        way, u = self.ways[(int(laps) + i) % 9], laps % 1
+        k = min(max(1, bisect.bisect_right(way, (u, 2))), len(way) - 1)
+        (a, x), (b, y) = way[k - 1], way[k]
+        return int(laps) + min(x + (y - x) * (u - a) / (b - a), .999999)
+
+    def when(self, i, laps):
+        lo, hi = -9 * self.lap, 999 * self.lap
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if Fake.gone(self, i, mid) < laps else (lo, mid)
+        return lo
+
+    def cars(self):
+        return [{**c, "speed": round(math.hypot(c["vx"], c["vz"]) * 3.6)} for c in super().cars()]
+
+    def timing(self):
+        out, now = super().timing(), time.time() - self.t0
+        for c in out["cars"]:
+            a, b, d = (self.gone(c["id"], now + k) for k in (-.15, 0, .15))
+            push = d - 2 * b + a
+            c |= {"thr": 0 if push < -1e-5 else 1, "brk": push < -3e-5}
+        return out
+
+
 def drive(site, fake):
     """What the game of Ana would send about her car."""
     while True:
@@ -166,7 +239,7 @@ if __name__ == "__main__":
         for name, size in (("Lakeside Park 1.2.zip", 640), ("Vento GT3 pack.rar", 85), ("Karthalle Sued.7z", 210)):
             with open(share / name, "wb") as f:
                 f.truncate(size * 1_000_000)
-        fake = Fake(data, "demo-admin", float(os.environ.get("LAP", 110)))
+        fake = Racing(data, "demo-admin", float(os.environ.get("LAP", 101.2)))
         url = fake.serve()[1]
         fake.done, fake.per, fake.running = 2, 4, not os.environ.get("OFF")
         app = App(data, tmp, url, url, share, True)
@@ -205,6 +278,7 @@ if __name__ == "__main__":
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
         if not os.environ.get("NEW"):
             diary(app)
+            traced(app, fake)
         app.game.__dict__.pop("current", None)
         for s in (feed, site):
             threading.Thread(target=s.serve_forever, daemon=True).start()
