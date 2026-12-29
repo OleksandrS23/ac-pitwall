@@ -421,6 +421,19 @@ class Server(unittest.TestCase):
             with self.assertRaises(BadRequest):
                 self.app.post_action(bad)
 
+    def test_block(self):
+        self.restart()
+        self.fake.join(1, "Rui", RUI)
+        self.assertTrue(until(lambda: self.app.server.race.cars))
+        self.assertEqual(self.app.post_block({"id": RUI})["message"], "Rui is blocked.")
+        self.assertTrue(until(lambda: not self.fake.people))
+        self.fake.join(0, "Rui", RUI)  # a server that did not read the list again
+        self.fake.join(1, "Ana", ANA)
+        self.assertTrue(until(lambda: list(self.fake.people) == [1]))
+        self.app.post_unblock({"id": RUI})
+        self.fake.join(0, "Rui", RUI)
+        self.assertFalse(until(lambda: 0 not in self.fake.people, 2.5))
+
     def test_a_new_admin_password(self):
         self.restart()
         self.app.post_action({"action": "time", "text": "10:00"})

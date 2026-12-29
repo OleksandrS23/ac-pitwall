@@ -338,7 +338,8 @@ async function livePage(page) {
       bot ? [h("div", { class: "quick two" }, h("label", { htmlFor: "b-l" }, T("Strength (%)")), level, h("label", { htmlFor: "b-a" }, T("Aggression (%)")), aggr, h("label", { htmlFor: "b-p" }, T("Personality")), kind),
         h("div", { class: "row" }, button(T("Apply"), b => act(b, () => api("bot", { id: c.id, strength: level.value, aggression: aggr.value, personality: kind.value })), "main"),
           button(T("Call to the pits"), b => act(b, () => api("bot", { id: c.id, pit: true }))))]
-        : h("div", { class: "row" }, button(T("Kick"), async b => { if (await ask(T("Kick {0}?", c.name), T("They can join again afterwards."), T("Kick"), true)) act(b, () => api("action", { action: "kick", id: c.id })); }, "danger"))));
+        : h("div", { class: "row" }, button(T("Kick"), async b => { if (await ask(T("Kick {0}?", c.name), T("They can join again afterwards."), T("Kick"), true)) act(b, () => api("action", { action: "kick", id: c.id })); }, "danger"),
+          c.guid && button(T("Block"), async b => { if (await ask(T("Block {0}?", c.name), T("They leave now and cannot join again, until you unblock them on the Advanced page."), T("Block"), true)) act(b, () => api("block", { id: c.guid })); }, "danger"))));
   }
 
   tick();
@@ -1145,8 +1146,28 @@ async function friendsPage(page) {
         h("label", { htmlFor: "l-n" }, T("Name")), ln, h("label", { htmlFor: "l-u" }, T("Link of the author")), lu, h("button", { class: "btn", type: "submit" }, T("Add link")))));
 }
 
+/** Who may not come in, with a way back and a way to add somebody who is not on the server now. */
+function blockedPanel(first) {
+  const box = h("section", { class: "panel" });
+  const fill = d => {
+    const again = async () => fill(await api("blocked"));
+    const block = async (b, id, name) => { if (await ask(T("Block {0}?", name), T("They cannot join, until you unblock them here. If they are on the server, they leave now."), T("Block"), true) && await act(b, () => api("block", { id }))) act(null, again); };
+    const who = h("select", { id: "bl-who" }, h("option", { value: "" }, T("Pick a driver")), d.drivers.map(p => h("option", { value: p.id }, p.name)));
+    const id = h("input", { type: "text", id: "bl-id", placeholder: "76561198000000000", autocomplete: "off", spellcheck: false, maxLength: 120 });
+    box.replaceChildren(h("h2", {}, T("Blocked players")),
+      h("ul", { class: "history" }, d.blocked.length ? d.blocked.map(p => h("li", {},
+        h("span", {}, h("strong", {}, p.name || T("Unknown name")), h("small", {}, h("a", { href: "https://steamcommunity.com/profiles/" + p.id, target: "_blank", rel: "noopener noreferrer" }, p.id))),
+        button(T("Unblock"), async b => { if (await act(b, () => api("unblock", { id: p.id }))) act(null, again); }))) : h("li", {}, T("Nobody is blocked."))),
+      h("div", { class: "quick gap" },
+        d.drivers.length ? [h("label", { htmlFor: "bl-who" }, T("Who drove here")), who, button(T("Block"), b => who.value ? block(b, who.value, who.selectedOptions[0].textContent) : who.focus())] : "",
+        h("label", { htmlFor: "bl-id" }, T("Steam ID or profile")), id, button(T("Block"), b => id.value.trim() ? block(b, id.value.trim(), id.value.trim()) : id.focus())));
+  };
+  fill(first);
+  return box;
+}
+
 async function advancedPage(page) {
-  const [history, files] = await Promise.all([api("history"), api("files")]);
+  const [history, files, blocked] = await Promise.all([api("history"), api("files"), api("blocked")]);
   const when = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   const past = h("ul", { class: "history" }, history.length ? history.map(x => h("li", {}, h("span", {}, h("strong", {}, said(x.label)), h("small", {}, `${when.format(x.at * 1000)} · ${x.files.join(", ")}`)),
     button(T("Undo"), async b => { if (await ask(T("Undo this change?"), T("The files go back to how they were before “{0}”. Anything you changed in them since is lost too.", said(x.label)), T("Undo")) && await act(b, () => api("undo", { id: x.id }))) { await loadGame(); poll(); advancedPage(page); } }))) : h("li", {}, T("Nothing changed yet.")));
@@ -1171,6 +1192,7 @@ async function advancedPage(page) {
   const old = h("input", { type: "password", id: "p-o", autocomplete: "current-password" }), neu = h("input", { type: "password", id: "p-n", autocomplete: "new-password" });
   page.replaceChildren(h("h1", {}, T("Advanced")),
     h("section", { class: "panel" }, h("h2", {}, T("History")), h("p", { class: "hint" }, T("A copy is kept before every change.")), past),
+    blockedPanel(blocked),
     h("section", { class: "panel" }, h("h2", {}, T("Commands")), h("form", { class: "row", onsubmit: run }, h("label", { htmlFor: "cmd", class: "hide" }, T("Command")), cmd, h("button", { class: "btn main", type: "submit" }, T("Run"))), out),
     h("section", { class: "panel" }, h("h2", {}, T("Logs")), h("div", { class: "row" }, button(T("Show game log"), b => readLog(b, "game")), button(T("Show Docker log"), b => readLog(b, "docker"))), log),
     h("section", { class: "panel" }, h("h2", {}, T("Files")), h("p", { class: "hint" }, T("Values are not checked here. A mistake can keep the server from starting, but you can undo it in the history.")), h("label", { htmlFor: "file", class: "hide" }, T("File")), pick, editor, save),

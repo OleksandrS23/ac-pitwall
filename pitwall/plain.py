@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 
+from .blocked import FILE, ids
 from .files import BadRequest
 from .remote import Offline, Server, _call
 from .stats import Stats
@@ -472,7 +473,10 @@ class Plain(Server):
         for ident in people:
             if ident not in here:
                 self.send(0xC9, bytes([ident]))
+        blocked = ids(self.game.store.read(FILE))
         for ident, c in here.items():
+            if c["guid"] in blocked:
+                self.send(0xCE, bytes([ident]))
             if ident not in people and now - c["since"] > 3:
                 self.race.leave(ident)
 

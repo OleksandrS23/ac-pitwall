@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import schema
 from .archive import Archive
+from .blocked import Blocked
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import ONCE, GROUP_ORDER, Game
@@ -140,6 +141,7 @@ class App:
         self.mods = Mods(self.game, self.changed, self.friends)
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
         self.archive = Archive(self, Path(state), Path(archive) if archive else None)
+        self.blocked = Blocked(self, Path(state))
 
     # ------------------------------------------------------------ helpers
 
@@ -405,6 +407,16 @@ class App:
                 raise BadRequest("Type a command.")
             return {"output": self.server.command(text) or "Done. The server gave no reply."}
         raise BadRequest("Unknown action.")
+
+    def get_blocked(self, q):
+        return self.blocked.state()
+
+    def post_block(self, d):
+        name = self.blocked.add(d.get("id", ""))
+        return {"message": f"{name} is blocked." if name else "Blocked."}
+
+    def post_unblock(self, d):
+        return {"message": "Unblocked. They can join again." if self.blocked.remove(d.get("id", "")) else "Unblocked. They can join again from the next start of the server."}
 
     def post_class(self, d):
         self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],

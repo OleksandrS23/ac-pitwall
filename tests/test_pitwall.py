@@ -432,7 +432,7 @@ class Web(Page):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "archive", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
+        for name in ("app", "archive", "blocked", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))
@@ -467,6 +467,34 @@ class Web(Page):
         self.assertIn("changed", self.post("file", path="rotation.yml", text="x", stamp=f["stamp"])[1]["error"])
         f = self.get("file?path=rotation.yml")
         self.assertEqual(self.post("file", path="rotation.yml", text=f["text"] + "# ola\n", stamp=f["stamp"])[0], 200)
+
+    def test_block_and_unblock(self):
+        ana, rui = "76561190000000001", "76561190000000002"
+        f = self.root / "blacklist.txt"
+        f.write_text("// not these\n76561190000000009")  # without a new line at the end
+        (self.root / "stats").mkdir(exist_ok=True)
+        (self.root / "stats/players.json").write_text(json.dumps({rui: {"Name": "Rui", "LastSeen": "2026-01-02"}, ana: {"Name": "Ana", "LastSeen": "2026-01-01"}}))
+        node = f.stat().st_ino
+        self.assertEqual(self.get("blocked"), {"blocked": [{"id": "76561190000000009", "name": ""}], "drivers": [{"id": rui, "name": "Rui"}, {"id": ana, "name": "Ana"}]})
+        self.assertEqual(self.post("block", id=ana)[1]["message"], "Ana Duarte is blocked.")
+        self.assertEqual(self.fake.calls[-1], ("/api/admin/server", {"action": "kick", "id": 0}))
+        calls = len(self.fake.calls)
+        self.assertEqual(self.post("block", id=f"https://steamcommunity.com/profiles/{rui}/")[1]["message"], "Rui is blocked.")
+        self.assertEqual(self.post("block", id=rui)[0], 200)
+        self.assertEqual(len(self.fake.calls), calls)  # not on the server: nobody to kick
+        self.assertEqual(f.read_text(), f"// not these\n76561190000000009\n{ana}\n{rui}\n")
+        self.assertEqual(f.stat().st_ino, node)  # AssettoServer does not notice a new file in its place
+        self.assertEqual([p["name"] for p in self.get("blocked")["blocked"]], ["Rui", "Ana Duarte", ""])
+        self.assertFalse(self.get("live")["pending"])
+        self.assertEqual(self.post("unblock", id=ana)[1]["message"], "Unblocked. They can join again.")
+        self.assertEqual(f.read_text(), f"// not these\n76561190000000009\n{rui}\n")
+        self.assertEqual(self.post("unblock", id=ana)[0], 400)
+        for bad in ("", "123", "Ana", "76561190000000001\n1", "https://steamcommunity.com/id/ana", "https://example.com/profiles/76561190000000001", None):
+            self.assertEqual(self.post("block", id=bad)[0], 400, bad)
+        self.assertEqual(self.get("history")[0]["label"], "Unblocked: Ana Duarte")
+        f.unlink()
+        self.assertEqual(self.post("block", id=ana)[0], 200)
+        self.assertEqual((f.read_text(), self.get("live")["pending"]), (ana + "\n", True))  # a running server does not see a new file
 
     def test_safety_car(self):
         self.assertEqual(self.get("live")["safetyCar"], 0)
