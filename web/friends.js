@@ -5,7 +5,7 @@ import { DriverCard } from "/driver.js";
 import { h, lap, clock, fold, plural, popover } from "/ui.js";
 import { RaceView, unpack } from "/races.js";
 import { accentPicker, paint } from "/accent.js";
-import { driverList, driverPage, podium, raceRows, records, shareButton, status as statusOf, versus } from "/people.js";
+import { about as periodHint, driverList, driverPage, periods, podium, raceRows, records, shareButton, SPANS, spanName, status as statusOf, trackBoard, versus } from "/people.js";
 
 const LANGS = { en: "English", pt: "Português" };
 const recall = (key, other) => { try { return localStorage.getItem(key) ?? other; } catch { return other; } };
@@ -27,6 +27,25 @@ async function get(path) {
   return r.json();
 }
 
+// ---------------------------------------------------------------- the message from whoever runs it
+
+/** It stands in a corner until somebody closes it: until the next visit, or for good. Another text is another message. */
+const noteText = h("p"), noteBox = h("section", { class: "notebox", hidden: true, "aria-label": T("Message") }, noteText,
+  h("div", { class: "row end" }, h("button", { type: "button", class: "btn", onclick: () => { remember("pitwall-friends-note", site.note); closeNote(); } }, T("Do not show again")), h("button", { type: "button", class: "btn main", onclick: () => closeNote() }, T("Close"))));
+const noteButton = h("button", { type: "button", class: "btn noteopen", hidden: true, title: T("Message"), "aria-label": T("Message"), "aria-expanded": "false", onclick: () => noteBox.hidden ? openNote() : closeNote() }, "i");
+let noted = "";
+const openNote = () => { noteBox.hidden = false; noteButton.setAttribute("aria-expanded", "true"); };
+function closeNote() { if (noteBox.contains(document.activeElement)) noteButton.focus(); noteBox.hidden = true; noteButton.setAttribute("aria-expanded", "false"); try { sessionStorage.setItem("pitwall-friends-note", noted); } catch { /* private window */ } }
+function showNote(text) {
+  noteButton.hidden = !text;
+  if (text === noted) return;
+  noted = text;
+  noteText.replaceChildren(...text.split(/(https?:\/\/[^\s]+)/).map((x, i) => i % 2 ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x));
+  let closed = "";
+  try { closed = sessionStorage.getItem("pitwall-friends-note"); } catch { /* private window */ }
+  if (text && recall("pitwall-friends-note", "") !== text && closed !== text) openNote(); else noteBox.hidden = true;
+}
+
 const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "#race" }, "Pitwall"), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
 const join = h("a", { class: "btn main join", target: "_blank", rel: "noopener noreferrer", hidden: true, title: T("Opens Content Manager. You need the password of the server.") }, T("Join the race"));
 const say = (kind, title, text) => status.replaceChildren(h("span", { class: "dot " + kind }), h("span", {}, h("strong", {}, title), text && h("small", {}, text)));
@@ -45,8 +64,8 @@ const starter = popover(h("button", { type: "button", class: "btn main" }, T("St
 } }, h("label", { htmlFor: "start-word" }, T("Password of the server, the same as in the game")), h("div", { class: "row" }, word, startGo), startError, startHint), () => word.focus());
 starter.hidden = true;
 
-$("#root").replaceChildren(h("header", { class: "top" }, brand, status, starter, join, h("div", { class: "row looks" }, accentPicker(T, name => remember("pitwall-friends-accent", name)),
-  h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => { remember("pitwall-friends-lang", e.target.value); location.reload(); } }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name))))), nav, h("main", { id: "page" }));
+$("#root").replaceChildren(h("header", { class: "top" }, brand, status, starter, join, noteButton, h("div", { class: "row looks" }, accentPicker(T, name => remember("pitwall-friends-accent", name)),
+  h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => { remember("pitwall-friends-lang", e.target.value); location.reload(); } }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name))))), nav, h("main", { id: "page" }), noteBox);
 
 // ---------------------------------------------------------------- the code
 
@@ -88,6 +107,25 @@ function downloads(site) {
     site.items.length > 0 && h("p", { class: "hint" }, T("Drag each file onto Content Manager to install it. The ticks stay in this browser only.")));
 }
 
+// ---------------------------------------------------------------- the period of the numbers
+
+/** The same one on every page with numbers, and another one for the best laps next to the map. This browser remembers both. */
+const spanOf = key => { const x = recall(key, "all"); return SPANS.includes(x) ? x : "all"; };
+let span = spanOf("pitwall-friends-span"), hereSpan = spanOf("pitwall-friends-here");
+const spanned = {};  // what the drivers did in each period that somebody picked
+async function loadSpan(k) {
+  if (k === "all" || !site?.on || site.shut || !site.stats) return;
+  try { spanned[k] = await get("drivers/" + k); } catch { /* later */ }
+}
+function setSpan(k) {
+  span = k; remember("pitwall-friends-span", k); period = k;
+  if (at?.tab === "league" && !at.id) return void loadBoard(true);
+  view?.update?.();
+  const again = shownPage.querySelector(".spans [aria-pressed=true]");
+  again?.focus({ preventScroll: true });
+  loadSpan(k).then(() => { if (k === span) view?.update?.(); });
+}
+
 // ---------------------------------------------------------------- the race
 
 /** Who the visitor is, by name, and what is known of everybody who drove here. */
@@ -104,12 +142,12 @@ const toVote = h("a", { class: "btn main", hidden: true, href: "#vote" }, T("Vot
 card.me.before(toVote);
 
 /** What the pages about people need (people.js). */
-const about = { T, lang, get me() { return me; }, get players() { return players; }, live: who => onTrack.find(c => c.who === who), setMe: name => setMe(name) };
+const about = { T, lang, get me() { return me; }, get players() { return players; }, get span() { return span; }, get now() { return spanned[span]; }, setSpan, live: who => onTrack.find(c => c.who === who), setMe: name => setMe(name) };
 const known = name => players?.drivers.find(p => p.name === name);
 
 function setMe(name) {
   me = name; remember("pitwall-friends-me", me);
-  swap("stay", () => { card.mine(!!me && me === card.name); if (last) show(last); view?.update?.(); tabs(); if (at?.tab === "league" && !at.id) { boardKey = ""; loadBoard(true); } });
+  swap("stay", () => { card.mine(!!me && me === card.name); drawHere(); if (last) show(last); view?.update?.(); tabs(); if (at?.tab === "league" && !at.id) { boardKey = ""; loadBoard(true); } });
 }
 
 /** A car was pressed, on a map or in a list. */
@@ -122,9 +160,9 @@ function pickCar(id) {
 
 async function loadPlayers() {
   if (site?.on && !site.shut && site.stats) {
-    try { players = await get("drivers"); } catch { /* later */ }
+    await Promise.all([get("drivers").then(d => (players = d), () => { /* later */ }), ...new Set([span, hereSpan])].map(x => typeof x === "string" ? loadSpan(x) : x));
   } else players = null;
-  tabs(); card.history(); view?.update?.();
+  tabs(); card.history(); drawHere(); view?.update?.();
 }
 setInterval(() => { if (!document.hidden) loadPlayers().then(() => view?.refresh?.()); }, 30000);
 
@@ -135,32 +173,34 @@ let site = null;
 // ---------------------------------------------------------------- the points
 
 const board = h("div");
-let period = "", shelf = "", boardKey = "", boardTimer = 0, rise = true;
+let period = span === "all" ? "" : span, shelf = "", boardKey = "", boardTimer = 0, rise = true;
 const monthName = m => { const d = new Date(m + "-15T12:00"), s = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { month: "long", year: "numeric" }).format(d); return s[0].toUpperCase() + s.slice(1); };
 
 async function loadBoard(fresh) {
   clearTimeout(boardTimer);
   boardTimer = setTimeout(loadBoard, 15000);
   if (!site?.on || !site.league || document.hidden || location.hash.split("/")[0] !== "#league" || !board.isConnected && !rise) return;
-  const today = new Date(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, asked = period || (period = month);
+  const today = new Date(), thisMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, asked = period || (period = thisMonth);
   let d;
   try { d = await get("league/" + asked); } catch { if (!boardKey) board.replaceChildren(h("p", { class: "muted" }, T("No connection. Try again."))); return; }
   if (asked !== period || !fresh && JSON.stringify(d) === boardKey) return;
   boardKey = JSON.stringify(d);
-  const kind = period === "all" ? "all" : period.length === 4 ? "year" : "month", go = p => { period = p; loadBoard(true); };
-  const tab = (k, label, p) => h("button", { type: "button", class: "btn", "aria-pressed": String(kind === k), onclick: () => kind !== k && go(p) }, label), list = kind === "month" ? d.months : d.years;
+  const picked = SPANS.includes(period) ? "" : period, months = picked.length > 4 && !d.months.includes(picked) ? [picked, ...d.months] : d.months;
+  const calendar = h("select", { "aria-label": T("One month or one year"), class: picked ? "picked" : "", onchange: e => { if (e.target.value) { period = e.target.value; loadBoard(true); } } }, h("option", { value: "", selected: !picked, disabled: true }, T("One month or one year")),
+    [...months, ...d.years].map(p => h("option", { value: p, selected: p === picked }, p.length > 4 ? monthName(p) : p)));
+  /** Places won or lost since the period before. */
+  const moved = (p, i, b) => b.before && (p.was == null ? h("small", { class: "diff" }, T("new")) : p.was === i + 1 ? "" : h("small", { class: "diff " + (p.was > i + 1 ? "better" : "worse"), title: T("{0}. in the period before", p.was) }, (p.was > i + 1 ? "▲" : "▼") + Math.abs(p.was - i - 1)));
   const day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
   const label = b => d.split === "kind" ? T(b.id) : b.id, b = d.boards.find(x => x.id === shelf) || d.boards.find(x => x.id === d.last);  // the one raced last, until somebody picks another
   const linked = p => p.known && site.stats, first = rise;
   rise = false;
   // h() leaves out what is not there, replaceChildren() would write it down
   const fill = () => board.replaceChildren(h("div", {},
-    h("div", { class: "row periods" }, tab("month", T("Month"), month), tab("year", T("Year"), month.slice(0, 4)), tab("all", T("All time"), "all"),
-      kind !== "all" && h("select", { "aria-label": kind === "month" ? T("Month") : T("Year"), onchange: e => go(e.target.value) }, (list.includes(period) ? list : [period, ...list]).map(p => h("option", { value: p, selected: p === period }, kind === "month" ? monthName(p) : p)))),
+    periods({ T, span: picked ? "" : period, setSpan }, calendar),
     d.boards.length > 1 && h("div", { class: "row periods kinds", role: "group", "aria-label": T("Kind of race") }, d.boards.map(x => h("button", { type: "button", class: "btn", "aria-pressed": String(x === b), onclick: () => { shelf = x.id; loadBoard(true); } }, label(x)))),
     b ? h("div", { class: "standings" }, h("section", { class: "stand" }, h("h2", {}, label(b)), podium(about, b.table, first, linked)),
       h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
-        h("tbody", {}, b.table.map((p, i) => h("tr", { class: (linked(p) ? "go" : "") + (p.name === me ? " mine" : ""), style: `--vt:row-${p.id}` }, h("td", {}, h("b", {}, i + 1)), h("td", {}, linked(p) ? h("a", { href: "#drivers/" + p.id }, h("strong", { "data-share": "who:" + p.id }, p.name)) : h("strong", {}, p.name), p.name === me ? h("em", { class: "you" }, T("you")) : ""),
+        h("tbody", {}, b.table.map((p, i) => h("tr", { class: (linked(p) ? "go" : "") + (p.name === me ? " mine" : ""), style: `--vt:row-${p.id}` }, h("td", {}, h("b", {}, i + 1)), h("td", {}, linked(p) ? h("a", { href: "#drivers/" + p.id }, h("strong", { "data-share": "who:" + p.id }, p.name)) : h("strong", {}, p.name), p.name === me ? h("em", { class: "you" }, T("you")) : "", moved(p, i, b)),
           h("td", { class: "num" }, h("strong", { class: "pts" }, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, T("{0}.", p.best)))))))) 
       : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
     b && !site.archive && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${day.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
@@ -173,13 +213,14 @@ async function loadBoard(fresh) {
 const nothing = (text, href, label) => h("div", {}, h("p", { class: "lead" }, text), h("a", { class: "btn", href }, label));
 
 function driversView() {
-  const list = h("div"), find = h("input", { type: "search", "aria-label": T("Search drivers"), placeholder: T("Search drivers"), autocomplete: "off", spellcheck: false, oninput: () => update() });
-  const el = h("div", {}, h("div", { class: "row spread finder" }, h("h1", {}, T("Drivers")), find), list);
+  const list = h("div"), bar = h("div"), find = h("input", { type: "search", "aria-label": T("Search drivers"), placeholder: T("Search drivers"), autocomplete: "off", spellcheck: false, oninput: () => update() });
+  const el = h("div", {}, h("div", { class: "row spread finder" }, h("h1", {}, T("Drivers")), find), bar, list);
   let key = "";
   const update = () => {
     find.hidden = !(players?.drivers.length > 5);
-    const k = JSON.stringify([players, me, onTrack.map(c => c.who), find.value]);
-    if (k !== key) { key = k; list.replaceChildren(driverList(about, find.value)); }
+    const k = JSON.stringify([players, me, onTrack.map(c => c.who), find.value, span, spanned[span]]);
+    if (bar.dataset.span !== span) { bar.dataset.span = span; bar.replaceChildren(periods(about)); }
+    if (k !== key) { key = k; list.replaceChildren(periodHint(about, true), driverList(about, find.value)); }
     for (const x of el.querySelectorAll("[data-seen]")) x.replaceChildren(statusOf(about, players.drivers.find(p => p.id === x.dataset.seen)));
   };
   update();
@@ -194,7 +235,7 @@ function driverView(id) {
     if (!players) return;
     if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
     if (el.querySelector(".compare .popover:not([hidden])")) return;  // they are typing a name: draw it again after that
-    const k = JSON.stringify([p, players.track, me, races, all, about.live(id)?.id]);
+    const k = JSON.stringify([p, players.track, me, races, all, about.live(id)?.id, span, spanned[span]]);
     if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } })); }
     el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
   };
@@ -210,7 +251,7 @@ function versusView(ids) {
     if (!players) return;
     const [a, b] = [one, other].map(id => players.drivers.find(p => p.id === id));
     if (!a || !b || a === b) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
-    const k = JSON.stringify([a, b, me, races, players.track]);
+    const k = JSON.stringify([a, b, me, races, players.track, span, spanned[span]]);
     if (k !== key) { key = k; el.replaceChildren(versus(about, a, b, races)); }
   };
   const refresh = () => Promise.all([one, other].map(id => get("person/" + id).then(d => d.races))).then(x => (races = x), () => (races ||= [[], []])).then(update);
@@ -236,7 +277,7 @@ const pointsOr = second => h("div", { class: "row spread titled" }, h("h1", {}, 
 function recordsView() {
   const el = h("div");
   let key = "";
-  const update = () => { const k = JSON.stringify([players, me]); if (k !== key) { key = k; el.replaceChildren(pointsOr(true), h("p", { class: "lead" }, T("The fastest lap of all time on each track, with any car.")), records(about)); } };
+  const update = () => { const k = JSON.stringify([players, me, span, spanned[span]]); if (k !== key) { key = k; el.replaceChildren(pointsOr(true), periods(about), h("p", { class: "lead" }, span === "all" ? T("The fastest lap of all time on each track, with any car.") : T("The fastest lap of the period on each track, with any car.")), periodHint(about, true), records(about)); } };
   update();
   return { el, update, ready: players ? null : loadPlayers() };
 }
@@ -380,7 +421,18 @@ async function loadAll() {
 
 // ---------------------------------------------------------------- the race now
 
-const head = h("div", { class: "session" }), list = h("ol", { class: "timing" }), empty = h("p", { class: "map-empty" }), frontRace = h("div", { class: "live" }), note = h("div"), front = h("div", {}, frontRace, note);
+const head = h("div", { class: "session" }), list = h("ol", { class: "timing" }), empty = h("p", { class: "map-empty" }), frontRace = h("div", { class: "live" }), front = h("div", {}, frontRace);
+
+/** The best laps on this very track, in the period picked there. */
+const hereBox = h("div", { class: "herelaps" }), herePick = h("select", { "aria-label": T("Period"), onchange: e => { hereSpan = e.target.value; remember("pitwall-friends-here", hereSpan); drawHere(); loadSpan(hereSpan).then(drawHere); } }, SPANS.map(k => h("option", { value: k, selected: k === hereSpan }, spanName(T, k)))),
+  here = h("section", { class: "here", hidden: true }, h("div", { class: "row spread" }, h("h2", {}, T("Best laps here")), herePick), hereBox);
+function drawHere() {
+  const data = hereSpan === "all" ? players : spanned[hereSpan], key = JSON.stringify([data, me, hereSpan]);
+  here.hidden = !players?.track || !site?.stats;
+  if (hereBox.dataset.key === key) return;
+  hereBox.dataset.key = key;
+  hereBox.replaceChildren(data ? trackBoard(about, data, data.track) : h("p", { class: "muted" }, T("Loading…")));
+}
 const sideHead = h("div", { class: "session" }), sideMap = h("div", { class: "sidemap" }), sideList = h("ol", { class: "timing" }), side = h("aside", { class: "beside", hidden: true, "aria-label": T("The race now") }, sideHead, sideMap, sideList);
 
 const row = (c, best, run) => h("li", { class: (c.bot ? "" : "person ") + (!c.bot && c.name === me ? "mine " : "") + (c.id === map.selected ? "on" : "") },
@@ -389,7 +441,7 @@ const row = (c, best, run) => h("li", { class: (c.bot ? "" : "person ") + (!c.bo
 
 /** One quiet line below the map: the tracks that come next, and what is winning the vote. */
 const coming = h("div", { class: "coming" });
-let comingKey = "";
+let comingKey = "", hereTrack = null;
 function comingUp(d) {
   const lead = site.vote && d.running && d.vote && !d.vote.next && d.vote.lead, key = JSON.stringify([d.running, d.next, d.vote?.next, lead]);
   if (key === comingKey) return;
@@ -406,6 +458,7 @@ function comingUp(d) {
 function show(d) {
   const first = !last;
   last = racingNow = d; running = d.running;
+  if (running && d.key !== hereTrack) { hereTrack = d.key; loadPlayers(); }
   if (running) asked = 0;
   const starting = !running && (d.starting || Date.now() - asked < 45000);
   starter.hidden = running || starting || !site.start;
@@ -484,7 +537,7 @@ function watch() {
     }
   }
   stage = h("div", { class: "stage" }, canvas, empty); home = h("div", { class: "canvas" }, stage);
-  frontRace.replaceChildren(h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home, coming), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them."))));
+  frontRace.replaceChildren(h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home, coming), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them.")), here));
   slow(); quick();
 }
 
@@ -604,6 +657,7 @@ addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && site) { loadBoard(); loadVote(); } });
 
 function draw() {
+  showNote(site.on && !site.shut && site.note || "");
   const name = site.title || "Pitwall", open = site.on && !site.shut;
   brand.textContent = document.title = name;
   if (!open) {
@@ -612,7 +666,6 @@ function draw() {
     rest.replaceChildren(site.shut ? codeForm(T("Type the code you were given to come in.")) : h("p", { class: "lead" }, site.lost ? T("The page cannot reach the server right now. It tries again by itself.") : T("This page is turned off. Come back later.")));
   } else {
     if (!map) watch();
-    note.replaceChildren(...(site.note ? [h("section", { class: "panel note" }, site.note.split(/(https?:\/\/[^\s]+)/).map((x, i) => i % 2 ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x))] : []));
     rest.replaceChildren(downloads(site));
   }
   if (at?.tab === "vote") { state = ""; drawVote(); }  // the code may have been typed just now

@@ -19,6 +19,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .diary import SPANS
 from .remote import Offline, _call
 from .web import SAFE, WEB, Replies
 
@@ -236,7 +237,10 @@ def make_handler(site):
             if re.fullmatch(r"/api/track/(photo|shape)/[\w.-]{1,100}", path):
                 image = site.image(path[4:])
                 return self.reply(200, image, "image/svg+xml" if "/shape/" in path else "image/png") if image else self.reply(404, {"error": "Not found."})
-            if re.fullmatch(r"/api/league/(20\d\d(-(0[1-9]|1[0-2]))?|all)", path):
+            if re.fullmatch(rf"/api/drivers/({'|'.join(SPANS)})", path):
+                value = site.ask(path[4:])
+                return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
+            if re.fullmatch(rf"/api/league/(20\d\d(-(0[1-9]|1[0-2]))?|all|{'|'.join(SPANS)})", path):
                 value = site.ask(path[4:])
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
             if path == "/api/archive":

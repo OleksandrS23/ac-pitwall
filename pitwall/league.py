@@ -10,6 +10,7 @@ import secrets
 import threading
 import time
 
+from .diary import SPANS, day_of, window
 from .drivers import alias
 from .files import BadRequest
 from .game import GROUP_ORDER, OTHER
@@ -18,7 +19,7 @@ from .web import save_private
 STEP = 5
 KEEP = 5000
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
-PERIOD = re.compile(r"\d{4}(-\d{2})?|all")
+PERIOD = re.compile(r"\d{4}(?:-\d{2})?|all|" + "|".join(SPANS))
 
 
 def parse_points(text):
@@ -112,15 +113,10 @@ class League(threading.Thread):
             save_private(self.file, d)
         return people
 
-    def table(self, period):
-        """What the friends' page shows for '2026-12', '2026' or 'all': one table for each kind of race, or for each class.
-        Points of one never count in another. No accounts, only the names used for the drivers there."""
-        d, races, now = self.app.friends.load(), self.load()["races"], time.localtime()
-        months = sorted({time.strftime("%Y-%m", time.localtime(r["at"])) for r in races} | {time.strftime("%Y-%m", now)}, reverse=True)
+    def _boards(self, races, d):
+        """{board: ({who: their points}, [every race])}, and the board of the last race."""
         boards, last = {}, None
         for race in races:
-            if period != "all" and not time.strftime("%Y-%m", time.localtime(race["at"])).startswith(period):
-                continue
             last = race["class"] if d["split"] == "class" else race["kind"]
             people, shown = boards.setdefault(last, ({}, []))
             rows = []
@@ -131,9 +127,36 @@ class League(threading.Thread):
                 p["points"], p["races"], p["wins"], p["podiums"], p["best"] = p["points"] + n, p["races"] + 1, p["wins"] + (place == 1), p["podiums"] + (place <= 3), min(p["best"], place)
                 rows.append({"id": who, "name": r["name"], "place": place, "points": n})
             shown.append({"at": race["at"], "track": race["track"], "class": race["class"], "of": len(race["rows"]), "winner": race["rows"][0]["name"], "people": rows})
+        return boards, last
+
+    @staticmethod
+    def _split(races, period, now):
+        """The races of a period, and those of the one before it. None before all time."""
+        if period == "all":
+            return races, None
+        if period in SPANS:
+            first, before, _ = window(period, now)
+            return [r for r in races if day_of(r["at"]) >= first], [r for r in races if before <= day_of(r["at"]) < first]
+        year, _, month = period.partition("-")
+        before = str(int(year) - 1) if not month else f"{int(year) - 1}-12" if month == "01" else f"{year}-{int(month) - 1:02}"
+        return [r for r in races if day_of(r["at"]).startswith(period)], [r for r in races if day_of(r["at"]).startswith(before)]
+
+    def table(self, period, now=None):
+        """What the friends' page shows for '2026-12', '2026', 'all' or the last days ('week'): one table for each kind of race, or for
+        each class. Points of one never count in another. No accounts, only the names used for the drivers there. was: the place in the
+        period before, None for whoever was not in it."""
+        d, races, now = self.app.friends.load(), self.load()["races"], now or time.time()
+        months = sorted({day_of(at)[:7] for at in [now, *(r["at"] for r in races)]}, reverse=True)
+        some, before = self._split(races, period, now)
+        ranked = lambda people: sorted(people.values(), key=lambda p: (-p["points"], -p["wins"], -p["podiums"], p["best"], p["name"] or ""))  # noqa: E731
+        (boards, last), old = self._boards(some, d), self._boards(before or [], d)[0]
+        for k, (people, _) in boards.items():
+            places = {p["id"]: n for n, p in enumerate(ranked(old[k][0]), 1)} if k in old else {}
+            for p in people.values():
+                p["was"] = places.get(p["id"])
         order = {g: n for n, g in enumerate(GROUP_ORDER)} if d["split"] == "kind" else {}
         return {"period": period, "months": months, "years": sorted({m[:4] for m in months}, reverse=True), "last": last, "split": d["split"], "boards": [
-            {"id": k, "table": sorted(people.values(), key=lambda p: (-p["points"], -p["wins"], -p["podiums"], p["best"], p["name"] or "")), "races": shown[:-16:-1]}
+            {"id": k, "before": k in old, "table": ranked(people), "races": shown[:-16:-1]}
             for k, (people, shown) in sorted(boards.items(), key=lambda x: (order.get(x[0], len(order)), x[0].lower()))]}
 
     def races_of(self, who):

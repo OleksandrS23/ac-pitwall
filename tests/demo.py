@@ -17,6 +17,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).
 from fake_server import Fake, race  # noqa: E402
 from pitwall import friends  # noqa: E402
 from pitwall.app import App, make_handler  # noqa: E402
+from pitwall.diary import brief, day_of  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
 
 TRACKS = [("costa-norte", "Costa Norte", "Portugal", 24, True), ("lakeside", "Lakeside Park", "Canada", 30, True), ("old-harbour", "Old Harbour Street Circuit", "Malta", 18, True),
@@ -115,6 +116,32 @@ def past(root):
     (root / "stats/players.json").write_text(json.dumps(data), "utf-8")
 
 
+def diary(app):
+    """What the same people did on each day of the last two years: most of them learn, one gets worse, and some come and go."""
+    r, now, days = random.Random(7), time.time(), {}
+    people = json.loads((app.store.root / "stats/players.json").read_text("utf-8"))
+    for i, (account, p) in enumerate(list(people.items())[:6]):
+        for ago in range(720, -1, -1):
+            if r.random() > (.9 if ago < 2 else .4 - i * .04) or i == 5 and ago < 11:
+                continue
+            learn = (ago / 720) ** .7 * (.05 if i != 3 else -.012) + r.uniform(0, .012)
+            laps = r.randint(6, 24)
+            clean, races = sum(r.random() > .1 + learn * 4 for _ in range(laps)), r.randint(0, 2)
+            wins, podiums = sum(r.random() < .3 - i * .04 for _ in range(races)), races and r.randint(0, races)
+            d = days.setdefault(day_of(now - ago * 86400), {})[account] = {"km": laps * 4.6, "laps": laps, "clean": clean, "cuts": laps - clean, "races": races, "finishes": races, "wins": wins, "podiums": max(wins, podiums),
+                                                                         "contacts": int(laps * r.uniform(0, .08 + learn * 2)), "walls": int(laps * r.uniform(0, .05 + learn * 2)), "safety": round(max(0, min(5, 4.6 - i * .3 - learn * 30)), 1), "tracks": {}}
+            for key, t in p["Tracks"].items():
+                if t["Best"] and r.random() < .6:
+                    d["tracks"][key] = [laps // 2, clean // 2, round(t["Best"]["Ms"] * (1.001 + max(0, learn)))]
+    with app.diary.lock:
+        app.diary.days, app.diary.changed, app.diary.seen, app.diary.since = days, set(days), None, now - 721 * 86400
+        app.diary._dated(people, now)
+        app.diary.seen = {k: brief(p) for k, p in people.items()}
+        app.diary.save()
+        app.diary.flush(day_of(now))
+    app.diary.start()
+
+
 def drive(site, fake):
     """What the game of Ana would send about her car."""
     while True:
@@ -176,6 +203,8 @@ if __name__ == "__main__":
                 app.archive.look(state, time.time() - (3 - n) * 2 * 86400 + t)
             app.league.look(state, time.time() - (3 - n) * 2 * 86400 + t)
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
+        if not os.environ.get("NEW"):
+            diary(app)
         app.game.__dict__.pop("current", None)
         for s in (feed, site):
             threading.Thread(target=s.serve_forever, daemon=True).start()

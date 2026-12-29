@@ -1,5 +1,6 @@
 // The parts of the friends' page about who raced and what they raced: the list of drivers, the page of one, the races and the podium.
-// c is what they all need: { T, lang, me, players, live(who) }, with me the name of whoever is looking and live() their car on track.
+// c is what they all need: { T, lang, me, players, live(who), span, now, setSpan(span) }, with me the name of whoever is looking and live()
+// their car on track. players is everything so far, now the same for the period that was picked (span), with was: the period before it.
 import { fold, h, lap, plural, popover } from "/ui.js";
 import { bestOf, rankOf } from "/driver.js";
 
@@ -16,16 +17,87 @@ function named(drivers, text) {
   return look ? drivers.filter(p => fold(p.name).includes(look)).sort((a, b) => first(b) - first(a)) : drivers;
 }
 
-/** Everybody who ever drove here, or only those with a name like text. */
+// ---------------------------------------------------------------- the period
+
+export const SPANS = ["day", "week", "month", "half", "year", "all"];
+export const spanName = (T, span) => ({ day: T("Today"), week: T("Week"), month: T("Month"), half: T("6 months"), year: T("Year"), all: T("All time") })[span];
+/** The period before the one that was picked, in the middle of a sentence. */
+const before = c => ({ day: c.T("yesterday"), week: c.T("the 7 days before"), month: c.T("the 30 days before"), half: c.T("the 6 months before"), year: c.T("the year before") })[c.span];
+const lasts = c => ({ day: c.T("Only today."), week: c.T("The last 7 days."), month: c.T("The last 30 days."), half: c.T("The last 6 months."), year: c.T("The last year.") })[c.span];
+const comma = (c, n, digits) => n.toFixed(digits).replace(".", c.lang === "pt" ? "," : ".");
+const drove = p => p.laps > 0 || p.races > 0 || p.times.length > 0;
+const NONE = { km: 0, laps: 0, known: 0, clean: 0, races: 0, wins: 0, podiums: 0, contacts: 0, walls: 0, cuts: 0, safety: null, times: [], was: null };
+/** One driver in the period that was picked. */
+const during = (c, p) => c.span === "all" ? p : { ...NONE, ...c.now?.drivers.find(x => x.id === p.id), id: p.id, name: p.name };
+
+/** The buttons that pick the period, for every page with numbers. extra: more of them, at the end. */
+export function periods(c, extra) {
+  const { T } = c;
+  return h("div", { class: "row periods" }, h("div", { class: "segments spans", role: "group", "aria-label": T("Period") }, SPANS.map(k => h("button", { type: "button", class: "btn", "aria-pressed": String(c.span === k), onclick: () => c.setSpan(k) }, spanName(T, k)))), extra);
+}
+
+/** What the picked period is, and from when on there are numbers, when that is later than it begins. */
+export function about(c, coloured) {
+  if (c.span === "all" || !c.now) return "";
+  const { T } = c, late = c.now.since && new Date(c.now.since + "T00:00") > new Date(c.now.from * 1000);
+  return h("p", { class: "hint spanhint" }, lasts(c), coloured && " " + T("The coloured numbers are the difference to {0}.", before(c)), late && " " + T("Laps and distance are counted by day since {0}. From before that there are only best laps and races.", local(c, { day: "numeric", month: "long", year: "numeric" }).format(new Date(c.now.since + "T12:00"))));
+}
+
+/** The best laps of a period next to those of the one before, on the same track with the same car: [[now, before]]. */
+const pairs = p => p.times.filter(t => t.ms).map(t => [t, p.was?.times.find(x => x.key === t.key && x.model === t.model && x.ms)]).filter(x => x[1]);
+
+/** Better or worse than in the period before. Only what can be compared is in it: rates and times, not how much somebody drove. */
+function progress(c, p, races, old) {
+  const { T } = c, w = p.was, num = (n, digits = 0) => comma(c, n, digits), rows = [];
+  /** a: now, b: before. less: when less is better. least: what counts as a difference. */
+  const add = (what, a, b, show, least, less) => { const d = (a - b) * (less ? -1 : 1), kind = Math.abs(d) < least ? "same" : d > 0 ? "better" : "worse"; rows.push({ what, kind, now: show(a), then: show(b) }); };
+  const same = pairs(p), place = list => list.reduce((n, r) => n + r.place, 0) / list.length;
+  if (same.length) {
+    const d = same.reduce((n, [a, b]) => n + a.ms - b.ms, 0) / same.length / 1000, kind = Math.abs(d) < .05 ? "same" : d < 0 ? "better" : "worse";
+    rows.push({ what: T("Pace"), kind, now: (d < 0 ? "−" : "+") + num(Math.abs(d), 3) + " s", then: same.length === 1 ? T("best lap on {0}, same car", same[0][0].track) : T("best laps on {0} tracks, same cars", same.length) });
+  }
+  if (p.known >= 5 && w?.known >= 5) add(T("Without cuts"), p.clean / p.known * 100, w.clean / w.known * 100, n => num(n) + "%", 1);
+  if (p.km >= 20 && w?.km >= 20) add(T("Hits, per 100 km"), (p.contacts + p.walls) / p.km * 100, (w.contacts + w.walls) / w.km * 100, n => num(n, 1), .1, true);
+  if (p.safety && w?.safety) add(T("Safety"), p.safety.points, w.safety.points, n => num(n, 1), .1);
+  if (races?.length && old?.length) add(T("Usual place"), place(races), place(old), n => num(n, 1), .1, true);
+  const title = h("h2", {}, T("Compared with {0}", before(c)));
+  if (!rows.length) return h("section", { class: "progress" }, title, h("p", { class: "muted" }, T("There is nothing to compare yet. It needs laps or races in both periods.")));
+  const good = rows.filter(r => r.kind === "better").length, bad = rows.filter(r => r.kind === "worse").length;
+  const lead = rows.length > 3 ? 1 : 0;  // one more of five says little
+  const sum = good > bad + lead ? ["better", T("Getting better")] : bad > good + lead ? ["worse", T("Getting worse")] : ["same", T("About the same")];
+  const word = { better: T("better"), worse: T("worse"), same: T("the same") };
+  return h("section", { class: "progress" }, title, h("p", { class: "sum " + sum[0] }, sum[1], h("small", {}, T("{0} better, {1} worse", good, bad))),
+    h("dl", {}, rows.map(r => h("div", { class: r.kind }, h("dt", {}, r.what), h("dd", {}, h("strong", { class: "num" }, r.now), h("span", { class: "way" }, word[r.kind]), h("small", {}, r.what === T("Pace") ? r.then : T("before: {0}", r.then)))))));
+}
+
+/** The best laps on the track that is on right now, next to the race. who: whoever is looking is always in it. */
+export function trackBoard(c, data, key, most = 5) {
+  const { T } = c, all = (data?.drivers || []).map(p => ({ p, t: p.times.filter(t => t.key === key && t.ms).sort((a, b) => a.ms - b.ms)[0] })).filter(x => x.t).sort((a, b) => a.t.ms - b.t.ms);
+  if (!all.length) return h("p", { class: "muted" }, T("No lap without cuts here in this period yet."));
+  const some = all.slice(0, most), mine = all.find(x => x.p.name === c.me);
+  if (mine && !some.includes(mine)) some[most - 1] = mine;
+  return h("ol", {}, some.map(x => h("li", { class: x.p.name === c.me ? "mine" : "" }, h("b", {}, all.indexOf(x) + 1), h("span", {}, h("a", { href: "#drivers/" + x.p.id }, x.p.name), h("small", {}, x.t.car)),
+    h("span", { class: "num" }, lap(x.t.ms / 1000), h("small", {}, x === all[0] ? "" : "+" + ((x.t.ms - all[0].t.ms) / 1000).toFixed(3))))));
+}
+
+/** Everybody who drove here in the period, or only those with a name like text. */
 export function driverList(c, text = "") {
-  const { T } = c, all = c.players;
-  if (!all?.drivers.length) return h("p", { class: "lead" }, T("Nobody raced here yet. Whoever does shows up here."));
+  const { T } = c, all = c.span === "all" ? c.players : c.now && { track: c.now.track, drivers: c.now.drivers.filter(drove) };
+  if (!all) return h("p", { class: "muted" }, T("Loading…"));
+  if (c.span !== "all" && c.players?.drivers.length && !all.drivers.length) return h("p", { class: "lead" }, T("Nobody drove here in this period."));
+  if (!all.drivers.length) return h("p", { class: "lead" }, T("Nobody raced here yet. Whoever does shows up here."));
   const some = named(all.drivers, text);
   if (!some.length) return h("p", { class: "muted" }, T("Nobody with that name."));
   return h("div", { class: "table people" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Name"), T("Races"), T("Wins"), T("Podiums"), T("Laps"), T("Best lap on this track")].map(x => h("th", {}, x)))),
     h("tbody", {}, some.map(p => h("tr", { class: "go" + (p.name === c.me ? " mine" : "") },
       h("td", {}, h("a", { href: "#drivers/" + p.id }, h("strong", { "data-share": "who:" + p.id }, p.name)), you(c, p.name), h("small", { "data-seen": p.id }, status(c, p))),
-      h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.laps), h("td", { class: "num" }, isFinite(bestOf(p, all.track)) ? lap(bestOf(p, all.track) / 1000) : "–"))))));
+      h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.laps), h("td", { class: "num" }, isFinite(bestOf(p, all.track)) ? [lap(bestOf(p, all.track) / 1000), change(p, all.track)] : "–"))))));
+}
+
+/** How much faster or slower their best lap on a track is than in the period before, with any car. */
+function change(p, key) {
+  const d = p.was ? bestOf(p, key) - bestOf(p.was, key) : NaN;
+  return Number.isFinite(d) && Math.abs(d) >= 1 && h("small", { class: "diff " + (d < 0 ? "better" : "worse") }, (d < 0 ? "−" : "+") + Math.abs(d / 1000).toFixed(3));
 }
 
 /** Send this very page to somebody: with the menu of the phone, or on the clipboard. */
@@ -42,18 +114,22 @@ export function shareButton(c) {
   return button;
 }
 
-/** The fastest lap of all on every track, with whoever holds it. The new ones come first. */
+/** The fastest lap of all on every track in the period, with whoever did it. The new ones come first. */
 export function records(c) {
-  const { T } = c, all = c.players, tracks = new Map();
+  const { T } = c, all = c.span === "all" ? c.players : c.now, tracks = new Map();
   for (const p of all?.drivers || []) for (const t of p.times) if (t.ms) tracks.set(t.key, [...(tracks.get(t.key) || []), { ...t, p }]);
-  const rows = [...tracks.values()].map(times => { times.sort((a, b) => a.ms - b.ms); const first = times[0]; return { ...first, fresh: first.at && Date.now() - new Date(first.at + "T12:00") < 7 * 864e5, second: times.find(t => t.p !== first.p) }; })
+  const rows = [...tracks.values()].map(times => { times.sort((a, b) => a.ms - b.ms); const first = times[0]; return { ...first, fresh: c.span === "all" && first.at && Date.now() - new Date(first.at + "T12:00") < 7 * 864e5, second: times.find(t => t.p !== first.p) }; })
     .sort((a, b) => !!b.fresh - !!a.fresh || a.track.localeCompare(b.track));
+  if (!all) return h("p", { class: "muted" }, T("Loading…"));
+  if (!rows.length && c.span !== "all") return h("p", { class: "lead" }, T("No lap without cuts in this period."));
   if (!rows.length) return h("p", { class: "lead" }, T("No lap without cuts yet. The fastest one on each track shows up here."));
   const when = local(c, { day: "numeric", month: "short", year: "numeric" });
+  /** Against the fastest one of the period before. */
+  const than = r => { const old = Math.min(...all.drivers.map(p => p.was ? bestOf(p.was, r.key) : Infinity)), d = r.ms - old; return c.span !== "all" && isFinite(old) && h("small", { class: "diff " + (d < 0 ? "better" : d > 0 ? "worse" : ""), title: T("Compared with {0}", before(c)) }, (d < 0 ? "−" : "+") + Math.abs(d / 1000).toFixed(3)); };
   return h("ul", { class: "records" }, rows.map(r => h("li", { class: (r.fresh ? "fresh " : "") + (r.p.name === c.me ? "mine" : "") },
     h("span", {}, h("strong", {}, r.track), h("small", {}, r.car)), h("strong", { class: "num time" }, lap(r.ms / 1000)),
     h("span", {}, h("a", { href: "#drivers/" + r.p.id }, h("strong", { "data-share": "who:" + r.p.id }, r.p.name)), you(c, r.p.name), h("small", {}, [r.at && when.format(new Date(r.at + "T12:00")), r.second && T("{0} s ahead of {1}", ((r.second.ms - r.ms) / 1000).toFixed(3), r.second.p.name)].filter(Boolean).join(" · "))),
-    r.fresh && h("em", { class: "new" }, T("New record")))));
+    r.fresh ? h("em", { class: "new" }, T("New record")) : than(r))));
 }
 
 // ---------------------------------------------------------------- one driver
@@ -92,34 +168,40 @@ function compare(c, p, others) {
   return wrap;
 }
 
-/** All about one driver. races: null while they are on their way. more: whether every race is shown, and how to ask for them. */
-export function driverPage(c, p, races, more) {
-  const { T } = c, all = c.players, mine = p.name === c.me, car = c.live(p.id), share = n => p.races ? Math.round(n / p.races * 100) + "%" : "–", per = n => p.km >= 20 ? (n / p.km * 100).toFixed(1).replace(".", c.lang === "pt" ? "," : ".") : "–";
-  const used = {}, others = all.drivers.filter(x => x !== p).sort((a, b) => (b.name === c.me) - (a.name === c.me) || a.name.localeCompare(b.name));
+/** All about one driver. every: their races, null while they are on their way. more: whether every race is shown, and how to ask for them. */
+export function driverPage(c, person, every, more) {
+  const p = during(c, person), ever = c.span === "all", races = every && !ever ? every.filter(r => r.at >= c.now?.from) : every, old = ever || !every ? null : every.filter(r => r.at >= c.now?.before && r.at < c.now?.from);
+  const { T } = c, all = ever ? c.players : c.now, them = c.players.drivers, then = k => !ever && p.was && c.now.whole && h("small", {}, T("before: {0}", p.was[k])), mine = p.name === c.me, car = c.live(p.id), share = n => p.races ? Math.round(n / p.races * 100) + "%" : "–", per = n => p.km >= 20 ? (n / p.km * 100).toFixed(1).replace(".", c.lang === "pt" ? "," : ".") : "–";
+  const used = {}, others = them.filter(x => x.id !== p.id).sort((a, b) => (b.name === c.me) - (a.name === c.me) || a.name.localeCompare(b.name));
   for (const t of p.times) used[t.car] = (used[t.car] || 0) + t.laps;
   const fav = Object.keys(used).sort((a, b) => used[b] - used[a])[0];
-  const big = [[T("Races"), p.races], [T("Wins"), p.wins], [T("Podiums"), p.podiums], [T("Laps"), p.laps]];
+  const big = [[T("Races"), p.races, "races"], [T("Wins"), p.wins, "wins"], [T("Podiums"), p.podiums, "podiums"], [T("Laps"), p.laps, "laps"]];
   const held = new Set(p.times.filter(t => t.ms && t.ms <= Math.min(...all.drivers.map(x => bestOf(x, t.key)))).map(t => t.key)).size;
-  const facts = [[T("Races won"), share(p.wins)], [T("On the podium"), share(p.podiums)], [T("Without cuts"), p.laps ? Math.round(p.clean / p.laps * 100) + "%" : "–"], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : T("after 20 km")], [T("Distance"), `${p.km} km`],
-    [T("Hits with cars, per 100 km"), per(p.contacts)], [T("Hits with walls, per 100 km"), per(p.walls)], held > 0 && [T("Track records"), held], fav && [T("Drives most"), fav]].filter(Boolean);
+  const facts = [[T("Races won"), share(p.wins)], [T("On the podium"), share(p.podiums)], [T("Without cuts"), p.known ? Math.round(p.clean / p.known * 100) + "%" : "–"], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : ever ? T("after 20 km") : "–"], [T("Distance"), `${p.km} km`],
+    [T("Hits with cars, per 100 km"), per(p.contacts)], [T("Hits with walls, per 100 km"), per(p.walls)], held > 0 && [ever ? T("Track records") : T("Fastest of all on"), ever ? held : plural(held, T("track"), T("tracks"))], fav && [T("Drives most"), fav]].filter(Boolean);
   const best = key => Math.min(...all.drivers.map(x => bestOf(x, key))), times = [...p.times].sort((a, b) => (b.key === all.track) - (a.key === all.track) || b.laps - a.laps);
   const behind = t => !t.ms ? "–" : t.ms <= best(t.key) ? h("span", { class: "best" }, T("the best")) : "+" + ((t.ms - best(t.key)) / 1000).toFixed(3);
+  const earlier = t => { const x = pairs(p).find(x => x[0] === t), d = x && x[0].ms - x[1].ms; return x ? h("span", { class: "diff " + (d < 0 ? "better" : d > 0 ? "worse" : "") }, (d < 0 ? "−" : "+") + Math.abs(d / 1000).toFixed(3)) : "–"; };
   return h("article", { class: "person" + (mine ? " mine" : "") },
     h("a", { class: "up", href: "#drivers" }, T("All drivers")),
-    h("header", {}, h("div", {}, h("h1", { tabIndex: -1 }, h("span", { "data-share": "who:" + p.id }, p.name), you(c, p.name)), h("p", { "data-seen": p.id }, status(c, p))),
+    h("header", {}, h("div", {}, h("h1", { tabIndex: -1 }, h("span", { "data-share": "who:" + p.id }, p.name), you(c, p.name)), h("p", { "data-seen": p.id }, status(c, person))),
       h("div", { class: "row" }, car && h("a", { class: "btn main", href: "#live/" + car.id }, T("Watch live")), h("button", { type: "button", class: "btn", "aria-pressed": String(mine), onclick: () => c.setMe(mine ? "" : p.name) }, mine ? T("This is me ✓") : T("This is me")), others.length > 0 && compare(c, p, others), shareButton(c))),
-    h("dl", { class: "headline" }, big.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
+    periods(c), about(c),
+    !ever && !c.now ? h("p", { class: "muted" }, T("Loading…")) : !ever && !drove(p) && !races?.length ? h("p", { class: "lead" }, T("{0} did not drive here in this period.", p.name)) : [
+    h("dl", { class: "headline" }, big.map(([k, v, key]) => h("div", {}, h("dt", {}, k, then(key)), h("dd", {}, v)))),
+    !ever && progress(c, p, races, old),
     races && form(c, races),
-    h("section", {}, h("h2", {}, T("Races")), !races ? h("p", { class: "muted" }, T("Loading…")) : !races.length ? h("p", { class: "muted" }, T("No race of theirs is kept. The next one shows up here.")) :
+    h("section", {}, h("h2", {}, T("Races")), !races ? h("p", { class: "muted" }, T("Loading…")) : !races.length ? h("p", { class: "muted" }, ever ? T("No race of theirs is kept. The next one shows up here.") : T("No races in this period.")) :
       [h("ul", { class: "raced" }, races.slice(0, more.all ? 200 : 8).map(r => raceRow(c, r))), races.slice(0, more.all ? 200 : 8).some(r => !r.id) && h("p", { class: "hint" }, T("Press one with an arrow to see all of it. Of the others only the result is left.")), !more.all && races.length > 8 && h("button", { type: "button", class: "btn", onclick: more.show }, T("Show all {0}", races.length))]),
     h("section", {}, h("h2", {}, T("Driving")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
-    times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), T("To the best here"), T("Among everybody"), T("Laps")].map(x => h("th", {}, x)))),
-      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps))))))));
+    times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), !ever && T("Before"), T("To the best here"), T("Among everybody"), T("Laps")].filter(Boolean).map(x => h("th", {}, x)))),
+      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), !ever && h("td", { class: "num" }, earlier(t)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps || "–")))))))]);
 }
 
 /** Two drivers side by side. races: those of each one, null while they are on their way. */
-export function versus(c, a, b, races) {
-  const { T } = c, all = c.players, share = p => p.races ? Math.round(p.wins / p.races * 100) : null, clean = p => p.laps ? Math.round(p.clean / p.laps * 100) : null, hits = p => p.km >= 20 ? Math.round((p.contacts + p.walls) / p.km * 1000) / 10 : null;
+export function versus(c, one, other, every) {
+  const a = during(c, one), b = during(c, other), ever = c.span === "all", races = every && !ever ? every.map(list => list.filter(r => r.at >= c.now?.from)) : every;
+  const { T } = c, all = ever ? c.players : c.now || { track: null }, share = p => p.races ? Math.round(p.wins / p.races * 100) : null, clean = p => p.known ? Math.round(p.clean / p.known * 100) : null, hits = p => p.km >= 20 ? Math.round((p.contacts + p.walls) / p.km * 1000) / 10 : null;
   const put = v => c.lang === "pt" ? String(v).replace(".", ",") : String(v);
   const lines = [[T("Races"), p => p.races], [T("Wins"), p => p.wins], [T("Podiums"), p => p.podiums], [T("Races won"), share, "%"], [T("Laps"), p => p.laps], [T("Without cuts"), clean, "%"], [T("Safety"), p => p.safety?.points ?? null], [T("Hits, per 100 km"), hits, "", true]];
   /** One line: what a has, what it is, what b has. The better one stands out. less: when less is better. */
@@ -129,7 +211,8 @@ export function versus(c, a, b, races) {
   const met = races && races[0].map(r => [r, races[1].find(x => r.id ? x.id === r.id : x.at === r.at)]).filter(x => x[1]), won = met?.filter(([x, y]) => x.place < y.place).length, when = local(c, { day: "numeric", month: "short" });
   const who = p => h("div", { class: "who" + (p.name === c.me ? " mine" : "") }, h("a", { href: "#drivers/" + p.id }, h("h1", { tabIndex: -1, "data-share": "who:" + p.id }, p.name)), you(c, p.name));
   return h("article", { class: "versus" }, h("div", { class: "row spread" }, h("a", { class: "up", href: "#drivers/" + a.id }, a.name), shareButton(c)),
-    h("header", {}, who(a), h("div", { class: "score" }, h("strong", { class: "num" }, met ? `${won} : ${met.length - won}` : "–"), h("small", {}, met && !met.length ? T("no race together yet") : T("times ahead of the other"))), who(b)),
+    periods(c), about(c),
+    h("header", {}, who(a), h("div", { class: "score" }, h("strong", { class: "num" }, met ? `${won} : ${met.length - won}` : "–"), h("small", {}, met && !met.length ? ever ? T("no race together yet") : T("no race together in this period") : T("times ahead of the other"))), who(b)),
     h("section", {}, lines.map(([what, of, unit = "", less]) => line(what, of(a), of(b), v => put(v) + unit, less))),
     same.length > 0 && h("section", {}, h("h2", {}, T("Best laps")), same.map(k => line([title(k), h("small", {}, cars(k))], bestOf(a, k), bestOf(b, k), v => lap(v / 1000), true))),
     met?.length > 0 && h("section", {}, h("h2", {}, T("Races together")), met.slice(0, 20).map(([x, y]) => line([x.id ? h("a", { href: "#races/" + x.id }, `${x.track} · ${x.class}`) : `${x.track} · ${x.class}`, h("small", {}, when.format(x.at * 1000))], x.place, y.place, v => v + ".", true))));

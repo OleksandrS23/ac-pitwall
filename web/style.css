@@ -303,6 +303,27 @@ tr.go { position: relative; } tr.go:hover { background: var(--panel); } tr.go.mi
 ::view-transition-new(dash):only-child { animation: dash-in .32s cubic-bezier(.2, .8, .3, 1) both; } ::view-transition-old(dash):only-child { animation: dash-in .2s ease-in reverse both; } @keyframes dash-in { from { opacity: 0; scale: .97; } }
 [data-move=board] .view { view-transition-name: none; } [data-move=board] :is(.podium li, .league tbody tr) { view-transition-name: var(--vt); }
 
+/* Opening the dashboard covers the whole window, the tabs too. On their own they would stay on top of it until the end. */
+:is([data-move=dash], [data-move=undash]) nav { view-transition-name: none; }
+
+/* The period of the numbers, and what changed since the one before. */
+.periods .segments { flex-wrap: nowrap; } .spans .btn { padding-inline: 14px; white-space: nowrap; } .periods select.picked { border-color: var(--text); } .spanhint { margin: -8px 0 20px; } :is(.person, .versus) .periods { margin-top: 18px; } .person .spans .btn { border-color: transparent; } .person .spans [aria-pressed=true] { color: #14191d; } .spanhint { max-width: 80ch; }
+.diff { color: var(--soft); font-weight: 600; font-variant-numeric: tabular-nums; } .better { --way: var(--green); } .worse { --way: var(--red); } .diff.better, .diff.worse { color: var(--way); } .people td small.diff, .league td small.diff { color: var(--way, var(--soft)); } .league td small.diff { font-weight: 600; }
+.headline dt small { display: block; font-size: 13px; }
+.progress .sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0 0 14px; color: var(--way, var(--text)); font: 600 30px/1.1 "Barlow Condensed", sans-serif; } .progress .sum small { color: var(--soft); font: 400 15px/1.4 "Barlow", sans-serif; }
+.progress dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px; margin: 0; } .progress dt { color: var(--soft); font-size: 14px; } .progress dd { margin: 0; } .progress dd strong { margin-right: 10px; font: 600 28px/1.2 "Barlow Condensed", sans-serif; } .progress dd small { display: block; color: var(--soft); }
+.way { color: var(--way, var(--soft)); font-weight: 600; } .better > dd .way::before { content: "▲ "; } .worse > dd .way::before { content: "▼ "; } .way::before, .diff { font-size: 13px; }
+
+/* The best laps on the track that is on, below who is racing. */
+.here:not([hidden]) { margin-top: 18px; padding: 12px 10px 4px; border-top: 1px solid var(--line); } .here h2 { margin: 0; font-size: 22px; } .here select { width: auto; min-height: 40px; } .here ol { list-style: none; margin: 8px 0 0; padding: 0; } .here p { margin: 10px 0; }
+.here li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 6px; } .here li + li { border-top: 1px solid var(--line); } .here li b { font: 600 18px/1 "Barlow Condensed", sans-serif; text-align: center; color: var(--soft); } .here li.mine { background: color-mix(in srgb, var(--me) 10%, transparent); } .here li.mine b { color: var(--me); }
+.here a { font-weight: 600; text-decoration: none; } .here a:hover { text-decoration: underline; } .here li small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .here li > .num { text-align: right; font-weight: 600; } .here li .num small { font-weight: 400; }
+.live:has(.here:not([hidden])) .timing { max-height: min(36vh, 400px); }
+
+/* The message from whoever runs the server. */
+.notebox:not([hidden]) { position: fixed; z-index: 7; left: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 18px; background: var(--raised); border: 1px solid var(--edge); border-left: 6px solid var(--accent); border-radius: 10px; box-shadow: 0 12px 36px #000a; animation: note .25s cubic-bezier(.2, .8, .3, 1); } .notebox p { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .notebox a { color: var(--text); }
+@keyframes note { from { opacity: 0; transform: translateY(12px); } } .noteopen { width: 44px; margin-right: -16px; padding: 0; font: 600 20px/1 "Barlow Condensed", sans-serif; }
+
 @media (max-width: 1100px) { .standings { grid-template-columns: minmax(0, 1fr); } .standings .stand { position: static; max-width: 460px; width: 100%; margin: 0 auto; } }
 @media (max-width: 960px) {
   .live { grid-template-columns: minmax(0, 1fr); } .canvas { height: min(52vh, 460px); } .timing { max-height: none; }
@@ -312,6 +333,7 @@ tr.go { position: relative; } tr.go:hover { background: var(--panel); } tr.go.mi
   .deck.two { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 20px; } .beside { position: static; } .beside .timing { display: none; } .sidemap { height: 190px; }
 }
 @media (max-width: 640px) {
+  .spans { width: 100%; } .spans .btn { padding-inline: 2px; font-size: 14px; } .periods select { width: 100%; } .notebox:not([hidden]) { left: 16px; bottom: 16px; } .top .noteopen { order: 7; margin: 0; } .live:has(.here:not([hidden])) .timing { max-height: none; }
   .top { gap: 10px; } .status { order: 5; flex: 1 1 0; min-width: 0; } .looks { margin-left: auto; } .top::before { content: ""; order: 4; flex-basis: 100%; height: 0; margin-top: -10px; } .top > .popwrap, .join { order: 6; } nav a.own span { display: none; } nav a.own { padding-inline: 10px 16px; box-shadow: -14px 0 12px var(--bg); }
   .person header h1 { font-size: 36px; } .person header .row { width: 100%; } .person header .row { position: relative; } .compare { position: static; flex: 1; } .compare .btn { width: 100%; white-space: nowrap; } .compare .popover { left: 0; width: auto; } .finder input { width: 100%; } .headline { gap: 8px 30px; justify-content: space-between; } .headline dd { font-size: 40px; } .wide .racerow { grid-template-columns: 44px minmax(0, 1fr); } .racerow .who { grid-column: 2; justify-content: flex-start; }
   .records li { grid-template-columns: minmax(0, 1fr) auto; } .records .time { text-align: right; } .records li > :nth-child(3) { grid-column: 1; } .new { grid-column: 2; grid-row: 2; } .versus header { gap: 8px 12px; } .versus h1 { font-size: 24px; } .score strong { font-size: 38px; } .vs { padding-inline: 4px; } .titled .segments { width: auto; flex: none; } .titled .segments .btn { white-space: nowrap; }
