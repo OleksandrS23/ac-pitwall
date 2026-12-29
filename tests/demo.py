@@ -106,6 +106,9 @@ def past(root):
               ("Marta Reis", 9, 2, 4, 220, 196, {"costa-norte|lince_gt3": lap(100410, 40, 33, 12), "lakeside|lince_gt3": lap(94120, 38, 33), "passo|faisca_79": lap(131870, 24, 20)}, 460, 60, 1),
               ("Tiago Lemos", 9, 1, 3, 205, 141, {"costa-norte|aro_r8c": lap(101990, 52, 30), "karthalle|kart_270": lap(47960, 88, 70, 90)}, 390, 150, 3), ("Inês Faria", 7, 1, 3, 164, 149, {"sierra-alta|vento_gt3": lap(120740, 61, 57), "costa-norte|vento_gt3": lap(102340, 33, 30)}, 350, 20, 3),
               ("Nuno Valente", 4, 0, 1, 71, 48, {"lakeside|brisa_mx": lap(112450, 41, 29)}, 130, 48, 11), ("Joana Pires", 2, 0, 0, 23, 19, {"karthalle|kart_270": lap(49870, 23, 19)}, 15, 4, 26)]
+    # and a long list of people who came once or twice
+    more = "Afonso Seixas,Álvaro Brito,Beatriz Vilar,Bruno Sá,Carla Teles,Catarina Pinho,César Lobo,Daniel Rocha,Diogo Matos,Eva Moura,Fábio Neto,Gonçalo Reis,Helena Dias,Hugo Farto,Ivo Ramos,Joana Mota,João Leal,Luís Prata,Mara Fonte,Márcio Vale,Nélson Couto,Olga Serra,Paulo Trigo,Raquel Nobre,Sérgio Lima,Sofia Anes,Telmo Cruz,Vera Costa,Xavier Paz,Zita Melo"
+    people += [(n, 1 + i % 2, 0, 0, 9 + i % 5, 7 + i % 4, {}, 8, 2, 30 + i) for i, n in enumerate(more.split(","))]
     data = {str(76561190000000001 + i): {"Name": n, "LastSeen": day(seen), "Km": km * 1.9, "Laps": laps, "CleanLaps": clean, "CarContacts": 11 + i, "WallContacts": 7 + i, "Cuts": laps - clean, "Races": races, "Finishes": races - 1, "Wins": wins, "Podiums": pod,
                                                 "RecentKm": km, "RecentIncidents": bad, "Tracks": t} for i, (n, races, wins, pod, laps, clean, t, km, bad, seen) in enumerate(people)}
     (root / "stats").mkdir(exist_ok=True)

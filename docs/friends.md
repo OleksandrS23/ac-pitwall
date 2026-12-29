@@ -220,7 +220,7 @@ The races you already had move there by themselves.
 Press a name under **Drivers**, on the leaderboard or in a past race.
 
 - **Totals, recent form, best lap on each track,** and every race. Press a race to see all of it.
-- **Compare with** puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
+- **Compare with:** type a name, or pick one. It puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
 - **Share** copies a link. Drivers, comparisons and races all have one.
 
 The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Friends**, and then there are no driver pages. Steam accounts are never shown.

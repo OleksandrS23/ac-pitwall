@@ -2,7 +2,7 @@
 import { TrackMap } from "/map.js";
 import pt from "/friends-pt.js";
 import { DriverCard } from "/driver.js";
-import { h, lap, clock, plural, popover } from "/ui.js";
+import { h, lap, clock, fold, plural, popover } from "/ui.js";
 import { RaceView, unpack } from "/races.js";
 import { accentPicker, paint } from "/accent.js";
 import { driverList, driverPage, podium, raceRows, records, shareButton, status as statusOf, versus } from "/people.js";
@@ -173,11 +173,13 @@ async function loadBoard(fresh) {
 const nothing = (text, href, label) => h("div", {}, h("p", { class: "lead" }, text), h("a", { class: "btn", href }, label));
 
 function driversView() {
-  const el = h("div"), head = h("h1", {}, T("Drivers"));
+  const list = h("div"), find = h("input", { type: "search", "aria-label": T("Search drivers"), placeholder: T("Search drivers"), autocomplete: "off", spellcheck: false, oninput: () => update() });
+  const el = h("div", {}, h("div", { class: "row spread finder" }, h("h1", {}, T("Drivers")), find), list);
   let key = "";
   const update = () => {
-    const k = JSON.stringify([players, me, onTrack.map(c => c.who)]);
-    if (k !== key) { key = k; el.replaceChildren(head, driverList(about)); }
+    find.hidden = !(players?.drivers.length > 5);
+    const k = JSON.stringify([players, me, onTrack.map(c => c.who), find.value]);
+    if (k !== key) { key = k; list.replaceChildren(driverList(about, find.value)); }
     for (const x of el.querySelectorAll("[data-seen]")) x.replaceChildren(statusOf(about, players.drivers.find(p => p.id === x.dataset.seen)));
   };
   update();
@@ -191,6 +193,7 @@ function driverView(id) {
     const p = players?.drivers.find(x => x.id === id);
     if (!players) return;
     if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
+    if (el.querySelector(".compare .popover:not([hidden])")) return;  // they are typing a name: draw it again after that
     const k = JSON.stringify([p, players.track, me, races, all, about.live(id)?.id]);
     if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } })); }
     el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
@@ -253,7 +256,6 @@ let racingNow = null, ballot = null, everything = null, kind = "", look = "", al
 const vLead = h("div", { class: "lead", role: "status" }), vQuick = h("div", { class: "tracks two" }), vKinds = h("div", { class: "groups", role: "group", "aria-label": T("Kind of race") }), vGrid = h("div", { class: "tracks" }), vMore = h("div", { class: "row" }), vFoot = h("p", { class: "hint" }), vError = h("p", { class: "error", role: "alert" });
 const vSearch = h("input", { type: "search", "aria-label": T("Search tracks"), placeholder: T("Search tracks"), hidden: true, oninput: () => { look = vSearch.value; drawGrid(); } });
 const vOpen = h("div", { class: "vote" }, h("section", { class: "panel" }, h("h1", {}, T("What do we race next?")), vLead, vError, vQuick), h("section", {}, vKinds, vSearch, vGrid, vMore), vFoot), voting = h("div");
-const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** What this browser voted, as [kind, race], in the vote that is open now. */
 const mine = () => { const [id, k, r] = voted.split("|"); return ballot && id === ballot.id ? [k, r] : ["", ""]; };

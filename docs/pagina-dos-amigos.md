@@ -222,7 +222,7 @@ As corridas que já tinhas passam para lá sozinhas.
 Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
 
 - **Totais, forma recente, melhor volta em cada pista** e todas as corridas. Carrega numa corrida para a veres toda.
-- **Comparar com** põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
+- **Comparar com:** escreve um nome, ou escolhe-o. Põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
 - **Partilhar** copia um link. Pilotos, comparações e corridas têm todos um.
 
 As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Amigos**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.

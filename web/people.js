@@ -1,6 +1,6 @@
 // The parts of the friends' page about who raced and what they raced: the list of drivers, the page of one, the races and the podium.
 // c is what they all need: { T, lang, me, players, live(who) }, with me the name of whoever is looking and live() their car on track.
-import { h, lap, plural } from "/ui.js";
+import { fold, h, lap, plural, popover } from "/ui.js";
 import { bestOf, rankOf } from "/driver.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -10,12 +10,20 @@ const you = (c, name) => name === c.me && h("em", { class: "you" }, c.T("you"));
 /** Where they are now, or when they were here. It changes all the time, so the page writes it again on its own ([data-seen]). */
 export const status = (c, p) => { const car = c.live(p.id); return car ? h("span", { class: "ontrack" }, car.inPit ? c.T("in the pits now") : c.T("on track now, {0}.", car.pos)) : seen(c, p); };
 
-/** Everybody who ever drove here. */
-export function driverList(c) {
+/** The drivers whose name has these letters. Whoever has a name that starts with them comes first. */
+function named(drivers, text) {
+  const look = fold(text.trim()), first = p => (" " + fold(p.name)).includes(" " + look);
+  return look ? drivers.filter(p => fold(p.name).includes(look)).sort((a, b) => first(b) - first(a)) : drivers;
+}
+
+/** Everybody who ever drove here, or only those with a name like text. */
+export function driverList(c, text = "") {
   const { T } = c, all = c.players;
   if (!all?.drivers.length) return h("p", { class: "lead" }, T("Nobody raced here yet. Whoever does shows up here."));
+  const some = named(all.drivers, text);
+  if (!some.length) return h("p", { class: "muted" }, T("Nobody with that name."));
   return h("div", { class: "table people" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Name"), T("Races"), T("Wins"), T("Podiums"), T("Laps"), T("Best lap on this track")].map(x => h("th", {}, x)))),
-    h("tbody", {}, all.drivers.map(p => h("tr", { class: "go" + (p.name === c.me ? " mine" : "") },
+    h("tbody", {}, some.map(p => h("tr", { class: "go" + (p.name === c.me ? " mine" : "") },
       h("td", {}, h("a", { href: "#drivers/" + p.id }, h("strong", { "data-share": "who:" + p.id }, p.name)), you(c, p.name), h("small", { "data-seen": p.id }, status(c, p))),
       h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.laps), h("td", { class: "num" }, isFinite(bestOf(p, all.track)) ? lap(bestOf(p, all.track) / 1000) : "–"))))));
 }
@@ -64,6 +72,26 @@ function form(c, races) {
     h("div", { class: "plot" }, line, last.map((r, i) => h(r.id ? "a" : "span", { ...(r.id ? { href: "#races/" + r.id } : { tabIndex: 0 }), class: "point" + (r.place <= 3 ? " high" : ""), style: `left:${x(i)}%;top:${at(r)}%`, "aria-label": `${T("{0}. of {1}", r.place, r.of)}, ${r.track}, ${when.format(r.at * 1000)}`, onpointerenter: show(r), onfocus: show(r) }, r.place)))), note);
 }
 
+/** Type a name, or pick one, and see the two side by side. The arrows go through the names. */
+function compare(c, p, others) {
+  const { T } = c, open = h("button", { type: "button", class: "btn opens" }, T("Compare with…")), list = h("ul");
+  const find = h("input", { type: "search", "aria-label": T("Search drivers"), placeholder: T("Search drivers"), autocomplete: "off", spellcheck: false, oninput: () => fill() });
+  const fill = () => {
+    const some = named(others, find.value);
+    list.replaceChildren(...(some.length ? some.map(x => h("li", {}, h("a", { href: `#drivers/${p.id}/${x.id}`, onclick: () => wrap.show(false) }, x.name, you(c, x.name)))) : [h("li", { class: "muted" }, T("Nobody with that name."))]));
+    list.scrollTop = 0;
+  };
+  const box = h("div", { onkeydown: e => {
+    const links = [...list.querySelectorAll("a")], at = links.indexOf(document.activeElement);
+    if (e.key === "Enter" && e.target === find) { e.preventDefault(); if (find.value.trim()) links[0]?.click(); }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault(); (links[at + (e.key === "ArrowDown" ? 1 : -1)] || (e.key === "ArrowUp" ? find : links[at]))?.focus();
+  } }, find, list);
+  const wrap = popover(open, box, () => { find.value = ""; fill(); find.focus(); });
+  wrap.classList.add("compare");
+  return wrap;
+}
+
 /** All about one driver. races: null while they are on their way. more: whether every race is shown, and how to ask for them. */
 export function driverPage(c, p, races, more) {
   const { T } = c, all = c.players, mine = p.name === c.me, car = c.live(p.id), share = n => p.races ? Math.round(n / p.races * 100) + "%" : "–", per = n => p.km >= 20 ? (n / p.km * 100).toFixed(1).replace(".", c.lang === "pt" ? "," : ".") : "–";
@@ -79,7 +107,7 @@ export function driverPage(c, p, races, more) {
   return h("article", { class: "person" + (mine ? " mine" : "") },
     h("a", { class: "up", href: "#drivers" }, T("All drivers")),
     h("header", {}, h("div", {}, h("h1", { tabIndex: -1 }, h("span", { "data-share": "who:" + p.id }, p.name), you(c, p.name)), h("p", { "data-seen": p.id }, status(c, p))),
-      h("div", { class: "row" }, car && h("a", { class: "btn main", href: "#live/" + car.id }, T("Watch live")), h("button", { type: "button", class: "btn", "aria-pressed": String(mine), onclick: () => c.setMe(mine ? "" : p.name) }, mine ? T("This is me ✓") : T("This is me")), others.length > 0 && h("select", { "aria-label": T("Compare with"), onchange: e => (location.hash = `#drivers/${p.id}/${e.target.value}`) }, h("option", { value: "", selected: true, disabled: true }, T("Compare with…")), others.map(x => h("option", { value: x.id }, x.name))), shareButton(c))),
+      h("div", { class: "row" }, car && h("a", { class: "btn main", href: "#live/" + car.id }, T("Watch live")), h("button", { type: "button", class: "btn", "aria-pressed": String(mine), onclick: () => c.setMe(mine ? "" : p.name) }, mine ? T("This is me ✓") : T("This is me")), others.length > 0 && compare(c, p, others), shareButton(c))),
     h("dl", { class: "headline" }, big.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
     races && form(c, races),
     h("section", {}, h("h2", {}, T("Races")), !races ? h("p", { class: "muted" }, T("Loading…")) : !races.length ? h("p", { class: "muted" }, T("No race of theirs is kept. The next one shows up here.")) :
