@@ -57,9 +57,12 @@ def between(a, b, t, at):
 
 
 class Book:
-    def __init__(self, drove=None, ended=None):
+    def __init__(self, drove=None, ended=None, before=None):
+        """before: the key, left and started of the session that went on when Pitwall stopped, from Laps.seen."""
         self.drove, self.ended, self.outline = drove, ended, None  # told about every whole lap of a person, and session end
-        self.cars, self.frame, self.key, self.left, self.started = {}, None, None, None, False
+        self.cars, self.frame = {}, None
+        self.key, self.left, self.started = [(before or {}).get(k) for k in ("key", "left", "started")]
+        self.fresh = True                       # no session was seen yet
         self.points, self.line = [], None       # where the sectors end, and the start line
         self.lock = threading.Lock()
 
@@ -79,6 +82,9 @@ class Book:
     def add(self, f):
         end = False
         with self.lock:
+            if self.fresh and self.key and not f["kind"]:  # the normal server needs a moment until it says which session is on
+                return
+            self.fresh = False
             again = f["key"] != self.key or (f["left"] is not None and self.left is not None and f["left"] > self.left + 5) or (f["started"] and not self.started)
             if again:
                 end = bool(self.key is not None and self.ended)
@@ -157,7 +163,7 @@ class Book:
             car.best, car.best_trace = lap["ms"], done["trace"]
         if whole and self.drove and not car.who[2]:
             self.drove(car.who, lap, done["way"], self.frame["length"], self.outline,
-                       {"track": self.frame.get("track") or "", "kind": self.frame.get("kind") or ""})
+                       {"track": self.frame.get("track") or "", "kind": self.frame.get("kind") or "", "key": self.key, "left": self.left, "started": self.started})
 
     @staticmethod
     def _delta(car, c, t):
@@ -255,7 +261,7 @@ class Follower(threading.Thread):
 
     def __init__(self, app, running):
         super().__init__(daemon=True)
-        self.app, self.running, self.book = app, running, Book(app.laps.drove, app.laps.end_session)
+        self.app, self.running, self.book = app, running, Book(app.laps.drove, app.laps.end_session, app.laps.seen)
         self.asked, self.known, self.outline, self.accounts, self.silent = -99, None, 0, {}, 0
 
     def look(self):
