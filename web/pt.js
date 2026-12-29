@@ -1,5 +1,15 @@
 // Portuguese (Portugal). The key is the English text in the code.
 export default {
+ "All about {0}": "Tudo sobre {0}",
+ "Colour of the page": "Cor da página",
+ "Yellow": "Amarelo",
+ "Orange": "Laranja",
+ "Red": "Vermelho",
+ "Pink": "Rosa",
+ "Purple": "Roxo",
+ "Blue": "Azul",
+ "Green": "Verde",
+ "Pick a colour from the list.": "Escolhe uma cor da lista.",
  "This server has no race bots.": "Este server não tem bots de corrida.",
  "The original server of the game cannot do that.": "O server original do jogo não faz isso.",
  "The game itself only goes from 8:00 to 18:00.": "O jogo em si só vai das 8:00 às 18:00.",

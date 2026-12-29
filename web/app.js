@@ -1,6 +1,7 @@
 import { TrackMap } from "/map.js";
 import pt from "/pt.js";
 import { h, lap, clock, plural } from "/ui.js";
+import { accentPicker, paint } from "/accent.js";
 import { RaceView, raceList, unpack } from "/races.js";
 
 // ---------------------------------------------------------------- language
@@ -124,6 +125,7 @@ async function start() {
   view?.leave?.(); view = null;
   let s;
   try { s = await api("session"); } catch (e) { return loginScreen({ error: e.message }); }
+  paint(s.accent);
   if (!s.in) return loginScreen(s);
   try { [schema] = await Promise.all([api("schema"), loadGame()]); } catch (e) { return loginScreen({ error: e.message }); }
   for (const g of [...schema.server, ...schema.bots, { fields: schema.traits }]) {
@@ -162,7 +164,7 @@ function loginScreen(s) {
 function shell() {
   const nav = h("nav", { "aria-label": T("Pages") }, PAGES.filter(p => p[0] !== "bots" || !plain()).map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
   $("#root").replaceChildren(
-    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
+    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), h("div", { class: "row looks" }, accentPicker(T, name => api("accent", { name }).catch(e => toast(e.message, true))), langPicker())),
     nav, h("div", { id: "pending" }), h("div", { id: "ballot" }), h("main", { id: "page" }));
   onhashchange = show;
   show();

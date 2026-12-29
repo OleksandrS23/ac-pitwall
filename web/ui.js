@@ -17,3 +17,14 @@ export function h(tag, props = {}, ...kids) {
 export const lap = s => s == null ? "–" : `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, "0")}`;
 export const clock = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** A button with a box below it, over the page instead of pushing it down. Esc or a press anywhere else closes it. */
+export function popover(button, box, onopen = () => {}) {
+  const wrap = h("div", { class: "popwrap" }, button, box), show = on => { box.hidden = !on; button.setAttribute("aria-expanded", String(on)); };
+  box.classList.add("popover"); show(false);
+  button.addEventListener("click", () => { show(box.hidden); if (!box.hidden) onopen(); });
+  wrap.addEventListener("keydown", e => { if (e.key === "Escape" && !box.hidden) { e.stopPropagation(); show(false); button.focus(); } });
+  document.addEventListener("pointerdown", e => { if (!box.hidden && !wrap.contains(e.target)) show(false); });
+  wrap.show = show;
+  return wrap;
+}

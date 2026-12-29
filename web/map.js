@@ -6,7 +6,7 @@ export class TrackMap {
     this.road = document.createElement("canvas");
     this.track = null;
     this.cars = new Map();
-    this.selected = null;
+    this.selected = this.me = null;  // the car with a ring, and the one of whoever is looking
     this.fps = 60;
     this.late = null; this.behind = this.wanted = 350;
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,12 +21,22 @@ export class TrackMap {
       }
       onPick(best);
     });
-    this.watch = new ResizeObserver(() => this.layout());
+    this.watch = new ResizeObserver(() => this.redraw());
     this.watch.observe(canvas);
+    this.paint = () => this.colours();
+    addEventListener("accent", this.paint);
+    this.colours();
     this.frame = requestAnimationFrame(t => this.draw(t));
   }
 
+  /** The accent and the colour of whoever is looking are the ones of the page (accent.js). */
+  colours() {
+    const css = getComputedStyle(document.documentElement);
+    this.accent = css.getPropertyValue("--accent").trim(); this.mine = css.getPropertyValue("--me").trim();
+  }
+
   destroy() {
+    removeEventListener("accent", this.paint);
     cancelAnimationFrame(this.frame);
     this.watch.disconnect();
   }
@@ -35,6 +45,14 @@ export class TrackMap {
     this.track = track?.available && track.line.length > 2 ? track : null;
     this.cars.clear();
     this.layout();
+  }
+
+  /** At once, after the map moved to another place or got another size: an empty frame would blink. */
+  redraw() {
+    cancelAnimationFrame(this.frame);
+    this.layout();
+    this.drawn = 0;
+    this.draw(performance.now());
   }
 
   /**
@@ -168,9 +186,9 @@ export class TrackMap {
       [c.x, c.z] = spot;
       const [x, y] = this.point(c.x, c.z), on = c.id === this.selected, r = c.bot ? 9 : 11;
       g.globalAlpha = c.inPit && !on ? 0.5 : 1;
-      if (on) { g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.strokeStyle = "#ffd60a"; g.lineWidth = 2; g.stroke(); }
+      if (on) { g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.strokeStyle = c.id === this.me ? this.mine : this.accent; g.lineWidth = 2; g.stroke(); }
       g.beginPath(); g.arc(x, y, r, 0, 7);
-      g.fillStyle = c.bot ? "#dfe5e8" : "#ffd60a"; g.fill();
+      g.fillStyle = c.id === this.me ? this.mine : c.bot ? "#dfe5e8" : this.accent; g.fill();
       g.strokeStyle = "#14191d"; g.lineWidth = 2; g.stroke();
       g.fillStyle = "#14191d"; g.fillText(c.pos, x, y + 0.5);
     }

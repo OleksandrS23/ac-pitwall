@@ -139,7 +139,20 @@ class Vote(threading.Thread):
         """Just enough to know that there is a vote."""
         with self.lock:
             b = self.ballot
-            return b and {"id": b.id, "next": b.next, "kinds": [{"id": k, "votes": n} for k, n in Counter(k for k, _ in b.votes.values()).most_common()]}
+            return b and {"id": b.id, "next": b.next, "kinds": [{"id": k, "votes": n} for k, n in Counter(k for k, _ in b.votes.values()).most_common()], "lead": self._lead(b)}
+
+    def _lead(self, b):
+        """What would win now: {kind, race, votes}, or None without votes. No kind when it is a draw, no race while that is open."""
+        first = Counter(k for k, _ in b.votes.values()).most_common(2)
+        if not first:
+            return None
+        kind, votes = first[0]
+        if len(first) > 1 and first[1][1] == votes:
+            return {"kind": None, "race": None, "votes": votes}
+        races = Counter(r for k, r in b.votes.values() if k == kind).most_common(2) if kind not in (ANY, STAY) else []
+        clear = races and races[0][0] != ANY and (len(races) < 2 or races[1][1] < races[0][1])
+        race = b.here if kind == STAY else (next((r for r in b.kinds[kind] if r["id"] == races[0][0]), None) or self.race(b, races[0][0])[1]) if clear else None
+        return {"kind": kind, "race": race and f"{race['title']} · {race['note']}", "votes": votes}
 
     def public(self):
         with self.lock:

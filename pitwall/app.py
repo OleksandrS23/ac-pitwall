@@ -122,6 +122,9 @@ class Auth:
                 save_private(self.sessions_file, self.sessions)
 
 
+ACCENTS = ("yellow", "orange", "red", "pink", "purple", "blue", "green")  # as in web/accent.js
+
+
 class App:
     def __init__(self, data, state, ac_url, guard_url, share=None, friends=False, archive=None):
         self.store = Store(data, Path(state) / "backups")
@@ -131,7 +134,7 @@ class App:
         password = lambda: self.game.password(admin=True)  # noqa: E731
         self.server = (Original if self.game.original else Plain)(ac_url, password, self.game, self.restart, keep=lambda: self.friends.load()["stats"]) if self.game.plain else Server(ac_url, password)
         self.dirty_file = Path(state) / "changed-at"
-        self.safety_file = Path(state) / "safety-car"
+        self.safety_file, self.accent_file = Path(state) / "safety-car", Path(state) / "accent"
         self.lock = threading.RLock()
         self.friends = Friends(Path(state), Path(share) if share else None, friends)
         self.mods = Mods(self.game, self.changed, self.friends)
@@ -172,6 +175,14 @@ class App:
         except (OSError, ValueError):
             pass
         return 0
+
+    def accent(self):
+        """The colour of the page, for everybody who opens it. The friends' page has one for each browser instead."""
+        try:
+            name = self.accent_file.read_text().strip()
+        except (OSError, ValueError):
+            name = ""
+        return name if name in ACCENTS else ACCENTS[0]
 
     def try_ask(self, path):
         try:
@@ -320,6 +331,12 @@ class App:
         if self.game.save_settings(d.get("scope"), d.get("key", ""), d.get("values") or {}, str(d.get("track") or "")):
             self.changed()
         return {"message": "Saved. It applies from the next start."}
+
+    def post_accent(self, d):
+        if d.get("name") not in ACCENTS:
+            raise BadRequest("Pick a colour from the list.")
+        self.accent_file.write_text(d["name"])
+        return {"ok": True}
 
     def post_reveal(self, d):
         return {"password": self.game.password()}
@@ -575,7 +592,7 @@ def make_handler(app):
             if not url.path.startswith("/api/"):
                 return self.page("index.html" if url.path == "/" else url.path.lstrip("/"))
             if url.path == "/api/session":
-                return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open})
+                return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open, "accent": app.accent()})
             if not app.auth.valid(self.token()):
                 raise Denied
             if url.path == "/api/preview":

@@ -16,7 +16,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
 from .drivers import Follower, alias, profiles
-from .files import BadRequest
+from .files import BadRequest, yaml_read
 from .league import PERIOD, POINTS, parse_points
 from .power import MINUTES, Refused
 from .vote import EVERY, Closed
@@ -214,12 +214,24 @@ class Feed:
     def live(self):
         state, (track, cls), (tracks, classes, cars) = self._state(), self.app.game.current(), self._names()[:3]
         gaps = {c["id"]: c["int"] for c in (self.follower.book.frame or {}).get("cars", [])}
-        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state), "starting": bool(not state and self._status()["running"]), "stopIn": self.app.power.left, "vote": self.app.vote.brief()}
+        out = {"track": tracks.get(track, track), "class": classes.get(cls, cls), "key": track, "running": bool(state), "starting": bool(not state and self._status()["running"]), "stopIn": self.app.power.left, "vote": self.app.vote.brief(), "next": self._once("next", 5, lambda: self._next(tracks, classes)) if state else None}
         if state:
             s, w = state.get("session") or {}, state.get("weather") or {}
             out |= {"session": {k: s.get(k) for k in SESSION}, "weather": {k: w.get(k) for k in WEATHER}, "safetyCar": self.app.safety_car(),
                     "cars": [{**{k: c.get(k) for k in IN_LIST}, "car": cars.get(c.get("model"), {}).get("name") or c.get("model"), "who": self._who(c), "int": gaps.get(c.get("id"))} for c in state.get("cars", [])]}
         return out
+
+    def _next(self, titles, classes):
+        """The tracks that come next by themselves, or None. Only AssettoServer-AI-Race has such a rotation, and it can stand still."""
+        rot = {} if self.app.game.plain else (self.app.try_ask("/api/tools/state") or {}).get("rotation") or {}
+        races, tracks = rot.get("racesPerTrack") or 0, rot.get("tracks") or []
+        if not rot.get("active") or not races and rot.get("minutesLeft") is None or len(tracks) < 2:
+            return None
+        if yaml_read(self.app.store.read("rotation.yml")).get("Random"):
+            return {"random": True, "left": None, "tracks": []}
+        at = tracks.index(rot["current"]) + 1 if rot.get("current") in tracks else 0
+        coming = [(tracks + tracks)[at + i].partition("+") for i in range(min(3, len(tracks) - 1))]
+        return {"random": False, "left": max(1, races - (rot.get("racesDone") or 0)) if races else None, "tracks": [titles.get(t, t) + (f" · {classes.get(c, c)}" if c else "") for t, _, c in coming]}
 
     def cars(self):
         return [{k: c.get(k) for k in ON_MAP} for c in (self._state() or {}).get("cars", [])]
@@ -244,6 +256,24 @@ class Feed:
         t = self._once("track " + now, 20, lambda: next((t for t in self.app.game.tracks() if t["key"] == now), None))
         return {"track": t and t["folder"] + ("-" + t["config"] if t["config"] else ""),
                 "drivers": profiles(self.app.store.root / "stats/players.json", d["salt"], titles, {k: c["name"] for k, c in cars.items()})}
+
+    def person(self, who):
+        """The races of one driver, the newest first: from the points, and from the past races when the friends may see those.
+        id leads to the past race, for as long as that one is kept."""
+        d = self.app.friends.load()
+        name = next((p["name"] for p in self.drivers()["drivers"] if p["id"] == who), None)
+        if name is None:
+            return None
+        out = [{**r, "id": None} for r in self.app.league.races_of(who)[:200]] if d["league"] else []
+        for past in self.app.archive.list() if self.app.archive.settings()["friends"] else ():
+            # the two are written down on their own, a few seconds apart
+            same = min((r for r in out if not r["id"] and (r["track"], r["class"]) == (past["track"], past["class"]) and abs(r["at"] - past["at"]) < 90), key=lambda r: abs(r["at"] - past["at"]), default=None)
+            place = next((p["place"] for p in past["people"] if p["name"] == name), None)
+            if same:
+                same["id"] = past["id"]
+            elif place:
+                out.append({"at": past["at"], "track": past["track"], "class": past["class"], "of": past["of"], "place": place, "points": None, "best": None, "id": past["id"]})
+        return {"races": sorted(out, key=lambda r: -r["at"])}
 
     def picture(self, ident):
         """The livery of a slot. The game gives every slot a fixed one."""
@@ -274,6 +304,9 @@ def make_feed(app):
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
+            person = re.fullmatch(r"/person/([0-9a-f]{12})", self.path)
+            if person:
+                work = lambda: feed.person(person[1])  # noqa: E731
             track = re.fullmatch(r"/track/(photo|shape)/([\w.-]{1,100})", self.path)
             if track:
                 work = lambda: {"image": base64.b64encode(getattr(app.game, "track_" + track[1])(track[2]) or b"").decode()}  # noqa: E731

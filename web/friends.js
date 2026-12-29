@@ -2,8 +2,10 @@
 import { TrackMap } from "/map.js";
 import pt from "/friends-pt.js";
 import { DriverCard } from "/driver.js";
-import { h, lap, clock, plural } from "/ui.js";
-import { RaceView, raceList, unpack } from "/races.js";
+import { h, lap, clock, plural, popover } from "/ui.js";
+import { RaceView, unpack } from "/races.js";
+import { accentPicker, paint } from "/accent.js";
+import { driverList, driverPage, podium, raceRows, records, shareButton, status as statusOf, versus } from "/people.js";
 
 const LANGS = { en: "English", pt: "Português" };
 const recall = (key, other) => { try { return localStorage.getItem(key) ?? other; } catch { return other; } };
@@ -11,6 +13,7 @@ const remember = (key, value) => { try { localStorage.setItem(key, value); } cat
 let lang = recall("pitwall-friends-lang", (navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en");
 if (!LANGS[lang]) lang = "en";
 document.documentElement.lang = lang;
+paint(recall("pitwall-friends-accent", ""));
 const words = lang === "pt" ? pt : {};
 const T = (text, ...parts) => (words[text] ?? text).replace(/\{(\d)\}/g, (all, i) => parts[i] ?? all);
 const $ = s => document.querySelector(s);
@@ -24,10 +27,26 @@ async function get(path) {
   return r.json();
 }
 
-const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "/" }, "Pitwall"), join = h("a", { class: "btn main join", target: "_blank", rel: "noopener noreferrer", hidden: true, title: T("Opens Content Manager. You need the password of the server.") }, T("Join the race")), main = h("main", { id: "page" }), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
-$("#root").replaceChildren(h("header", { class: "top" }, brand, status, join,
-  h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => { remember("pitwall-friends-lang", e.target.value); location.reload(); } }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name)))), nav, main);
+const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "#race" }, "Pitwall"), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
+const join = h("a", { class: "btn main join", target: "_blank", rel: "noopener noreferrer", hidden: true, title: T("Opens Content Manager. You need the password of the server.") }, T("Join the race"));
 const say = (kind, title, text) => status.replaceChildren(h("span", { class: "dot " + kind }), h("span", {}, h("strong", {}, title), text && h("small", {}, text)));
+
+/** Off: a way to start it from the top bar, for whoever knows the password of the game. */
+const word = h("input", { type: "password", id: "start-word", required: true, maxLength: 200, autocomplete: "current-password" }), startError = h("p", { class: "error", role: "alert" }), startGo = h("button", { class: "btn main", type: "submit" }, T("Start")), startHint = h("p", { class: "hint" });
+let asked = 0;  // when this browser asked the server to start
+const starter = popover(h("button", { type: "button", class: "btn main" }, T("Start the server")), h("form", { class: "startbox", onsubmit: async e => {
+  e.preventDefault();
+  startGo.disabled = true; startError.textContent = "";
+  try {
+    const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json", "X-Pitwall": "1" }, body: JSON.stringify({ password: word.value }) });
+    if (r.ok) { asked = Date.now(); word.value = ""; if (last) show(last); return; }
+    startError.textContent = T((await r.json()).error); word.select();
+  } catch { startError.textContent = T("No connection. Try again."); } finally { startGo.disabled = false; }
+} }, h("label", { htmlFor: "start-word" }, T("Password of the server, the same as in the game")), h("div", { class: "row" }, word, startGo), startError, startHint), () => word.focus());
+starter.hidden = true;
+
+$("#root").replaceChildren(h("header", { class: "top" }, brand, status, starter, join, h("div", { class: "row looks" }, accentPicker(T, name => remember("pitwall-friends-accent", name)),
+  h("select", { class: "lang", "aria-label": "Language / Idioma", onchange: e => { remember("pitwall-friends-lang", e.target.value); location.reload(); } }, Object.entries(LANGS).map(([k, name]) => h("option", { value: k, selected: k === lang }, name))))), nav, h("main", { id: "page" }));
 
 // ---------------------------------------------------------------- the code
 
@@ -53,10 +72,10 @@ const stamp = x => `${x.id}|${x.size || x.url}`;
 
 function downloads(site) {
   if (!site.downloads) return "";
-  if (!site.in) return h("section", {}, h("h2", {}, T("Mods to download")), codeForm(site.count ? T("There are {0} downloads. Type the code to see them.", site.count) : T("Type the code to see the downloads.")));
+  if (!site.in) return h("section", {}, h("h1", {}, T("Mods to download")), codeForm(site.count ? T("There are {0} downloads. Type the code to see them.", site.count) : T("Type the code to see the downloads.")));
   const fresh = site.items.filter(x => !have.has(stamp(x))).length;
   const mark = (x, on) => { on ? have.add(stamp(x)) : have.delete(stamp(x)); remember("pitwall-friends-have", JSON.stringify([...have])); draw(); };
-  return h("section", {}, h("h2", {}, T("Mods to download")),
+  return h("section", {}, h("h1", {}, T("Mods to download")),
     h("p", { class: "muted" }, !site.items.length ? T("Nothing to download yet.") : fresh ? plural(fresh, T("is missing on this device."), T("are missing on this device.")) : T("You have everything.")),
     site.items.length > 0 && h("ul", { class: "downloads" }, site.items.map(x => {
       const got = have.has(stamp(x));
@@ -72,66 +91,57 @@ function downloads(site) {
 // ---------------------------------------------------------------- the race
 
 /** Who the visitor is, by name, and what is known of everybody who drove here. */
-let me = recall("pitwall-friends-me", ""), players = null, onTrack = [], shut = false;
+let me = recall("pitwall-friends-me", ""), players = null, onTrack = [], shut = false, last = null;
+let map = null, stage = null, home = null, running = false, mapFor = null;  // the map, and where it stands on the front page
 const card = new DriverCard({
-  T, lang, get, players: () => players,
-  onclose: () => { shut = true; choose(null); },
-  onpick: id => choose(id),
-  onme: name => { me = me === name ? "" : name; remember("pitwall-friends-me", me); card.mine(me === name); drawPlayers(); },
+  T, get, players: () => players,
+  onclose: () => leaveLive(),
+  onpick: id => pickCar(id),
+  onme: name => setMe(me === name ? "" : name),
 });
 let voted = recall("pitwall-friends-vote", "");
-const toVote = h("button", { type: "button", class: "btn main", hidden: true, onclick: () => { card.onclose(); location.hash = "#vote"; } }, T("Vote for the next race"));
+const toVote = h("a", { class: "btn main", hidden: true, href: "#vote" }, T("Vote for the next race"));
 card.me.before(toVote);
-let mark = () => {};  // tells the map and the list which car is picked
-let stage = null, home = null;  // the map, and where it stands while no dashboard is open
 
-/** Open the card of a car on track, or of a player who is not there now. Without either it closes. */
-function choose(id, who = null, name = "", look = true) {
-  if (who && id == null) { const here = onTrack.find(c => c.who === who); if (here) id = here.id; }
-  const c = onTrack.find(x => x.id === id);
-  if (c) { who = c.who; name = c.name; }
-  if (id == null && !who) { card.close(); if (stage && home) home.append(stage); } else {
-    card.open(id, who, name, me && me === name, stage);
-    if (id != null) card.title.focus({ preventScroll: true }); else if (stage && home) home.append(stage);
-    if (look && id == null) { card.el.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); card.title.focus({ preventScroll: true }); }
-  }
-  mark(id);
+/** What the pages about people need (people.js). */
+const about = { T, lang, get me() { return me; }, get players() { return players; }, live: who => onTrack.find(c => c.who === who), setMe: name => setMe(name) };
+const known = name => players?.drivers.find(p => p.name === name);
+
+function setMe(name) {
+  me = name; remember("pitwall-friends-me", me);
+  swap("stay", () => { card.mine(!!me && me === card.name); if (last) show(last); view?.update?.(); tabs(); if (at?.tab === "league" && !at.id) { boardKey = ""; loadBoard(true); } });
 }
 
-const people = h("div");
+/** A car was pressed, on a map or in a list. */
+function pickCar(id) {
+  const c = onTrack.find(x => x.id === id);
+  if (!c || at.tab === "live" && at.id === id) return;
+  if (at.tab === "live") return replace("#live/" + id);
+  location.hash = at.tab === "drivers" && players?.drivers.some(p => p.id === c.who) ? "#drivers/" + c.who : "#live/" + id;
+}
+
 async function loadPlayers() {
   if (site?.on && !site.shut && site.stats) {
     try { players = await get("drivers"); } catch { /* later */ }
   } else players = null;
-  drawPlayers();
-  card.history();
+  tabs(); card.history(); view?.update?.();
 }
-setInterval(() => document.hidden || loadPlayers(), 30000);
-
-function drawPlayers() {
-  const list = players?.drivers || [];
-  if (!list.length) return people.replaceChildren();
-  const best = p => Math.min(...p.times.filter(t => t.key === players.track && t.ms).map(t => t.ms));
-  people.replaceChildren(h("section", {}, h("h2", {}, T("Drivers")), h("p", { class: "muted" }, T("Everybody who raced here. Press a name to see it all.")),
-    h("div", { class: "table people" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Name"), T("Races"), T("Wins"), T("Podiums"), T("Laps"), T("Best lap on this track")].map(x => h("th", {}, x)))),
-      h("tbody", {}, list.map(p => h("tr", {}, h("td", {}, h("button", { type: "button", class: "link", onclick: () => choose(null, p.id, p.name) }, p.name), p.name === me ? h("small", {}, T("you")) : ""),
-        h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.laps), h("td", { class: "num" }, isFinite(best(p)) ? lap(best(p) / 1000) : "–"))))))));
-}
+setInterval(() => { if (!document.hidden) loadPlayers().then(() => view?.refresh?.()); }, 30000);
 
 const SESSION = { Practice: T("Practice"), Qualifying: T("Qualifying"), Race: T("Race"), Booking: T("Booking") };
 const sky = type => T((type || "").replace(/([a-z])([A-Z])/g, (all, a, b) => a + " " + b.toLowerCase()));
-let site = null, watching = false, current = null;
+let site = null;
 
 // ---------------------------------------------------------------- the points
 
 const board = h("div");
-let period = "", shelf = "", boardKey = "", boardTimer = 0;
+let period = "", shelf = "", boardKey = "", boardTimer = 0, rise = true;
 const monthName = m => { const d = new Date(m + "-15T12:00"), s = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { month: "long", year: "numeric" }).format(d); return s[0].toUpperCase() + s.slice(1); };
 
 async function loadBoard(fresh) {
   clearTimeout(boardTimer);
   boardTimer = setTimeout(loadBoard, 15000);
-  if (!site?.on || !site.league || document.hidden || location.hash !== "#league") return;
+  if (!site?.on || !site.league || document.hidden || location.hash.split("/")[0] !== "#league" || !board.isConnected && !rise) return;
   const today = new Date(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`, asked = period || (period = month);
   let d;
   try { d = await get("league/" + asked); } catch { if (!boardKey) board.replaceChildren(h("p", { class: "muted" }, T("No connection. Try again."))); return; }
@@ -139,49 +149,102 @@ async function loadBoard(fresh) {
   boardKey = JSON.stringify(d);
   const kind = period === "all" ? "all" : period.length === 4 ? "year" : "month", go = p => { period = p; loadBoard(true); };
   const tab = (k, label, p) => h("button", { type: "button", class: "btn", "aria-pressed": String(kind === k), onclick: () => kind !== k && go(p) }, label), list = kind === "month" ? d.months : d.years;
-  const at = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
+  const day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
   const label = b => d.split === "kind" ? T(b.id) : b.id, b = d.boards.find(x => x.id === shelf) || d.boards.find(x => x.id === d.last);  // the one raced last, until somebody picks another
-  board.replaceChildren(h("div", {},  // h() leaves out what is not there, replaceChildren() would write it down
+  const linked = p => p.known && site.stats, first = rise;
+  rise = false;
+  // h() leaves out what is not there, replaceChildren() would write it down
+  const fill = () => board.replaceChildren(h("div", {},
     h("div", { class: "row periods" }, tab("month", T("Month"), month), tab("year", T("Year"), month.slice(0, 4)), tab("all", T("All time"), "all"),
       kind !== "all" && h("select", { "aria-label": kind === "month" ? T("Month") : T("Year"), onchange: e => go(e.target.value) }, (list.includes(period) ? list : [period, ...list]).map(p => h("option", { value: p, selected: p === period }, kind === "month" ? monthName(p) : p)))),
-    d.boards.length > 0 && h("div", { class: "row periods kinds", role: "group", "aria-label": T("Kind of race") }, d.boards.map(x => h("button", { type: "button", class: "btn", "aria-pressed": String(x === b), onclick: () => { shelf = x.id; loadBoard(true); } }, label(x)))),
-    b && h("h2", {}, label(b)),
-    b ? h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
-      h("tbody", {}, b.table.map((p, i) => h("tr", { class: i < 3 ? "first" : "" }, h("td", {}, h("b", {}, i + 1)), h("td", {}, p.known && site.stats ? h("button", { type: "button", class: "link", onclick: () => { location.hash = "#race"; setTimeout(() => choose(null, p.id, p.name)); } }, p.name) : p.name, p.name === me ? h("small", {}, T("you")) : ""),
-        h("td", { class: "num" }, h("strong", {}, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, p.best + "."))))))
+    d.boards.length > 1 && h("div", { class: "row periods kinds", role: "group", "aria-label": T("Kind of race") }, d.boards.map(x => h("button", { type: "button", class: "btn", "aria-pressed": String(x === b), onclick: () => { shelf = x.id; loadBoard(true); } }, label(x)))),
+    b ? h("div", { class: "standings" }, h("section", { class: "stand" }, h("h2", {}, label(b)), podium(about, b.table, first, linked)),
+      h("div", { class: "table league" }, h("table", {}, h("thead", {}, h("tr", {}, ["", T("Name"), T("Points"), T("Races"), T("Wins"), T("Podiums"), T("Best place")].map(x => h("th", {}, x)))),
+        h("tbody", {}, b.table.map((p, i) => h("tr", { class: (linked(p) ? "go" : "") + (p.name === me ? " mine" : ""), style: `--vt:row-${p.id}` }, h("td", {}, h("b", {}, i + 1)), h("td", {}, linked(p) ? h("a", { href: "#drivers/" + p.id }, h("strong", { "data-share": "who:" + p.id }, p.name)) : h("strong", {}, p.name), p.name === me ? h("em", { class: "you" }, T("you")) : ""),
+          h("td", { class: "num" }, h("strong", { class: "pts" }, p.points)), h("td", { class: "num" }, p.races), h("td", { class: "num" }, p.wins), h("td", { class: "num" }, p.podiums), h("td", { class: "num" }, T("{0}.", p.best)))))))) 
       : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
-    b && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
-      h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points))))))))));
+    b && !site.archive && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${day.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
+      h("div", { class: "got" }, r.people.map(p => h("span", {}, `${T("{0}.", p.place)} ${p.name} `, h("strong", {}, "+" + p.points))))))))));
+  if (fresh && board.isConnected) swap("board", fill); else fill();
 }
 
-// ---------------------------------------------------------------- the races so far
+// ---------------------------------------------------------------- the drivers and the races so far
 
-const past = h("div"), onPast = () => /^#races(\/|$)/.test(location.hash);
-let watched = null, pastKey = "", pastTurn = 0;
-const closeRace = () => { watched?.destroy(); watched = null; };
+const nothing = (text, href, label) => h("div", {}, h("p", { class: "lead" }, text), h("a", { class: "btn", href }, label));
 
-/** #races is the list and #races/<id> one race, so that the link of a race can be sent to somebody. */
-async function drawPast() {
-  const id = location.hash.split("/")[1] || "", key = "at " + id;
-  if (key === pastKey) return;
-  pastKey = key; closeRace();
-  const turn = ++pastTurn, back = () => h("a", { class: "btn", href: "#races" }, T("All races"));
-  past.replaceChildren(h("p", { class: "muted" }, T("Loading…")));
-  try {
-    if (id) {
-      const race = unpack(await get("archive/" + id));
-      if (turn !== pastTurn) return;
-      watched = new RaceView(race, { T, lang, me, actions: [back()] });
-      return past.replaceChildren(watched.el);
-    }
-    const races = await get("archive");
-    if (turn !== pastTurn) return;
-    past.replaceChildren(raceList({ T, lang, races, open: r => h("a", { class: "btn main", href: "#races/" + r.id }, T("Open")), empty: T("No races yet. The next one with people in it shows up here when it ends.") }));
-  } catch {
-    if (turn !== pastTurn) return;
-    pastKey = "";
-    past.replaceChildren(h("p", { class: "lead" }, id ? T("That race is no longer there.") : T("No connection. Try again.")), id ? back() : h("button", { type: "button", class: "btn", onclick: drawPast }, T("Try again")));
-  }
+function driversView() {
+  const el = h("div"), head = h("h1", {}, T("Drivers"));
+  let key = "";
+  const update = () => {
+    const k = JSON.stringify([players, me, onTrack.map(c => c.who)]);
+    if (k !== key) { key = k; el.replaceChildren(head, driverList(about)); }
+    for (const x of el.querySelectorAll("[data-seen]")) x.replaceChildren(statusOf(about, players.drivers.find(p => p.id === x.dataset.seen)));
+  };
+  update();
+  return { el, update, ready: players ? null : loadPlayers() };
+}
+
+function driverView(id) {
+  const el = h("div", {}, h("p", { class: "muted" }, T("Loading…")));
+  let races = null, all = false, key = "";
+  const update = () => {
+    const p = players?.drivers.find(x => x.id === id);
+    if (!players) return;
+    if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
+    const k = JSON.stringify([p, players.track, me, races, all, about.live(id)?.id]);
+    if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } })); }
+    el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
+  };
+  const refresh = () => get("person/" + id).then(d => (races = d.races), () => (races ||= [])).then(update);
+  return { el, update, refresh, ready: Promise.all([players || loadPlayers(), refresh()]) };
+}
+
+/** #drivers/<one>/<other> */
+function versusView(ids) {
+  const el = h("div", {}, h("p", { class: "muted" }, T("Loading…"))), [one, other] = ids.split("/");
+  let races = null, key = "";
+  const update = () => {
+    if (!players) return;
+    const [a, b] = [one, other].map(id => players.drivers.find(p => p.id === id));
+    if (!a || !b || a === b) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
+    const k = JSON.stringify([a, b, me, races, players.track]);
+    if (k !== key) { key = k; el.replaceChildren(versus(about, a, b, races)); }
+  };
+  const refresh = () => Promise.all([one, other].map(id => get("person/" + id).then(d => d.races))).then(x => (races = x), () => (races ||= [[], []])).then(update);
+  return { el, update, refresh, ready: Promise.all([players || loadPlayers(), refresh()]) };
+}
+
+function racesView() {
+  const el = h("div"), head = h("h1", {}, T("Past races"));
+  let key = "";
+  const refresh = async () => {
+    try {
+      const races = await get("archive"), k = JSON.stringify([races, me]);
+      if (k !== key) { key = k; el.replaceChildren(head, raceRows(about, races)); }
+    } catch { if (!key) el.replaceChildren(head, h("p", { class: "lead" }, T("No connection. Try again.")), h("button", { type: "button", class: "btn", onclick: refresh }, T("Try again"))); }
+  };
+  el.append(head, h("p", { class: "muted" }, T("Loading…")));
+  return { el, refresh, ready: refresh() };
+}
+
+/** The two sides of the leaderboard, when there are two. */
+const pointsOr = second => h("div", { class: "row spread titled" }, h("h1", {}, T("Leaderboard")), site.league && site.stats ? h("div", { class: "segments" }, [["#league", T("Points"), !second], ["#league/records", T("Track records"), second]].map(([href, label, on]) => h("a", { class: "btn", href, "aria-current": on ? "page" : null }, label))) : "");
+
+function recordsView() {
+  const el = h("div");
+  let key = "";
+  const update = () => { const k = JSON.stringify([players, me]); if (k !== key) { key = k; el.replaceChildren(pointsOr(true), h("p", { class: "lead" }, T("The fastest lap of all time on each track, with any car.")), records(about)); } };
+  update();
+  return { el, update, ready: players ? null : loadPlayers() };
+}
+
+/** #races/<id> is one race, so that its link can be sent to somebody. */
+function raceView(id) {
+  const el = h("div", {}, h("p", { class: "muted" }, T("Loading…"))), back = h("a", { class: "up", href: "#races" }, T("All races"));
+  let watched = null, gone = false;
+  const page = name => { const p = known(name); return p ? "#drivers/" + p.id : null; };
+  const ready = get("archive/" + id).then(d => { if (!gone) { watched = new RaceView(unpack(d), { T, lang, me, page, actions: [shareButton(about)] }); el.replaceChildren(back, watched.el); } }, () => el.replaceChildren(nothing(T("That race is no longer there."), "#races", T("All races"))));
+  return { el, ready, destroy: () => { gone = true; watched?.destroy(); } };
 }
 
 // ---------------------------------------------------------------- the vote
@@ -276,8 +339,8 @@ function drawVote() {
   state = !racingNow?.running ? "off" : !site.mayVote ? "code" : !v ? "wait" : v.next ? "next:" + v.next : "open";
   if (state !== "open") {
     if (state === before && voting.children.length) return;
-    const box = (title, ...rest) => voting.replaceChildren(h("section", { class: "panel vote" }, h("h2", {}, title), ...rest));
-    if (state === "off") return box(T("The server is off"), h("p", { class: "muted" }, T("You can vote as soon as it is on.")), site.start ? h("a", { class: "btn main", href: "#race" }, T("Start the server")) : "");
+    const box = (title, ...rest) => voting.replaceChildren(h("section", { class: "panel vote" }, h("h1", {}, title), ...rest));
+    if (state === "off") return box(T("The server is off"), h("p", { class: "muted" }, T("You can vote as soon as it is on.")), site.start ? h("button", { type: "button", class: "btn main", onclick: () => { starter.show(true); word.focus(); } }, T("Start the server")) : "");
     if (state === "code") return box(T("What do we race next?"), codeForm(T("Type the code to vote."), "vote-code"));
     if (state === "wait") return box(T("What do we race next?"), h("p", { class: "muted" }, T("The vote opens in a few seconds.")));
     return box(T("Next: {0}", v.next), h("p", { class: "muted" }, T("The server is changing. Join again in about a minute.")));
@@ -313,127 +376,245 @@ async function loadAll() {
   if (state === "open") drawGrid();
 }
 
-function race() {
-  const canvas = h("canvas", { role: "img", "aria-label": T("Track map with the position of the cars") }), empty = h("p", { class: "map-empty" }), head = h("div", { class: "session" }), list = h("ol", { class: "timing" });
-  let picked = null, mapFor = null, on = false, last = null, trying = 0;
-  const pick = id => { if (id != null && picked === id) shut = true; choose(picked === id ? null : id); };
-  mark = id => { picked = id; map.selected = id; if (last) show(last); };
-  const map = new TrackMap(canvas, pick), starter = h("div");
-  let asked = 0, shown = "";
+// ---------------------------------------------------------------- the race now
 
-  /** Off: a way to start it, for whoever knows the password of the game. */
-  function power(d) {
-    const now = d.running || !site.start ? "" : d.starting || Date.now() - asked < 45000 ? "wait" : "form";
-    if (now === shown) return;
-    shown = now;
-    if (!now) return starter.replaceChildren();
-    if (now === "wait") return starter.replaceChildren(h("section", { class: "panel codebox", role: "status" }, h("strong", {}, T("The server is starting…")), h("p", { class: "muted" }, T("It takes about half a minute. This page shows when it is ready."))));
-    const word = h("input", { type: "password", id: "start-word", required: true, maxLength: 200, autocomplete: "current-password" }), err = h("p", { class: "error", role: "alert" }), go = h("button", { class: "btn main", type: "submit" }, T("Start the server"));
-    starter.replaceChildren(h("form", { class: "panel codebox", onsubmit: async e => {
-      e.preventDefault();
-      go.disabled = true; err.textContent = "";
-      try {
-        const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json", "X-Pitwall": "1" }, body: JSON.stringify({ password: word.value }) });
-        if (r.ok) { asked = Date.now(); return power({ starting: true }); }
-        err.textContent = T((await r.json()).error); word.select();
-      } catch { err.textContent = T("No connection. Try again."); } finally { go.disabled = false; }
-    } }, h("strong", {}, T("The server is off. Want to race?")), h("label", { htmlFor: "start-word" }, T("Password of the server, the same as in the game")), h("div", { class: "row" }, word, go), err,
-      site.idle ? h("p", { class: "hint" }, T("It turns off by itself after {0} minutes without anybody.", site.idle)) : ""));
-  }
+const head = h("div", { class: "session" }), list = h("ol", { class: "timing" }), empty = h("p", { class: "map-empty" }), frontRace = h("div", { class: "live" }), note = h("div"), front = h("div", {}, frontRace, note);
+const sideHead = h("div", { class: "session" }), sideMap = h("div", { class: "sidemap" }), sideList = h("ol", { class: "timing" }), side = h("aside", { class: "beside", hidden: true, "aria-label": T("The race now") }, sideHead, sideMap, sideList);
 
-  function show(d) {
-    last = d; on = d.running;
-    if (on) asked = 0;
-    power(d);
-    racingNow = d; drawVote();
-    join.hidden = !on || !site.join;
-    if (site.join) join.href = site.join;
-    const cars = onTrack = d.cars || [], people = cars.filter(c => !c.bot).length, bots = cars.length - people;
-    say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}${bots ? ", " + plural(bots, "bot", "bots") : ""}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : d.starting ? T("The server is starting…") : T("The server is off"));
-    if (!on) {
-      mapFor = null; map.setTrack(null); list.replaceChildren(); head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
-      empty.textContent = T("The map appears by itself when the server is on.");
-      return;
-    }
-    const own = me && !shut && card.el.hidden && cars.find(c => !c.bot && c.name === me);
-    if (own) { picked = map.selected = own.id; choose(own.id, null, "", false); return; }
-    // the driver of the dashboard came back in another slot, or after a change of track
-    const back = card.id != null && !card.el.hidden && cars.find(c => c.name === card.name && c.id !== card.id);
-    if (back && !cars.some(c => c.name === card.name && c.id === card.id)) { choose(back.id, null, "", false); return; }
-    const s = d.session, w = d.weather, run = s.type === "Race", best = Math.min(...cars.map(c => c.best ?? Infinity));
-    head.replaceChildren(h("strong", {}, SESSION[s.type] || s.name || ""), d.safetyCar ? h("span", { class: "sc" }, `Safety car · ${d.safetyCar} km/h`) : "",
-      h("span", { class: "num" }, run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0))),
+const row = (c, best, run) => h("li", { class: (c.bot ? "" : "person ") + (!c.bot && c.name === me ? "mine " : "") + (c.id === map.selected ? "on" : "") },
+  h("button", { type: "button", onclick: () => pickCar(c.id) }, h("b", {}, c.pos), h("span", { class: "who" }, c.name, !c.bot && c.name === me ? h("em", {}, T("you")) : "", h("small", {}, c.inPit ? T("In the pits") : c.car)),
+    h("span", { class: "num laps" }, h("span", { class: c.best && c.best === best ? "best" : "" }, lap(c.best)), h("small", {}, run ? plural(c.laps, T("lap"), T("laps")) : T("last {0}", lap(c.last))))));
+
+/** One quiet line below the map: the tracks that come next, and what is winning the vote. */
+const coming = h("div", { class: "coming" });
+let comingKey = "";
+function comingUp(d) {
+  const lead = site.vote && d.running && d.vote && !d.vote.next && d.vote.lead, key = JSON.stringify([d.running, d.next, d.vote?.next, lead]);
+  if (key === comingKey) return;
+  comingKey = key;
+  const next = d.running && !d.vote?.next && d.next;
+  const wins = lead && (!lead.kind ? T("a draw") : lead.kind === "any" ? T("a surprise") : lead.kind === "stay" ? T("stay on {0}", lead.race) : lead.race || `${T(lead.kind)}, ${T("any track")}`);
+  coming.replaceChildren(h("p", {}, d.running && d.vote?.next ? [h("small", {}, T("Next")), h("strong", {}, d.vote.next)]
+    : next ? [h("small", {}, next.left > 1 ? T("Next, after {0} races", next.left) : T("Next")), next.random ? T("a track by chance") : h("ol", {}, next.tracks.map(t => h("li", {}, t)))] : ""),
+    lead ? h("a", { href: "#vote" }, h("small", {}, T("Winning the vote")), h("strong", {}, wins), ` ${plural(lead.votes, T("vote"), T("votes"))}`) : "");
+  coming.hidden = !coming.textContent;
+}
+
+/** What the server says about the race, on every page that shows some of it. */
+function show(d) {
+  const first = !last;
+  last = racingNow = d; running = d.running;
+  if (running) asked = 0;
+  const starting = !running && (d.starting || Date.now() - asked < 45000);
+  starter.hidden = running || starting || !site.start;
+  if (starter.hidden) starter.show(false);
+  startHint.textContent = site.idle ? T("It turns off by itself after {0} minutes without anybody.", site.idle) : "";
+  drawVote();
+  join.hidden = !running || !site.join;
+  if (site.join) join.href = site.join;
+  const cars = onTrack = d.cars || [], people = cars.filter(c => !c.bot).length, bots = cars.length - people, best = Math.min(...cars.map(c => c.best ?? Infinity));
+  say(running ? "on" : starting ? "wait" : "off", `${d.track} · ${d.class}`, running ? `${plural(people, T("person"), T("people"))}${bots ? ", " + plural(bots, "bot", "bots") : ""}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : starting ? T("The server is starting, about half a minute…") : T("The server is off"));
+  map.me = cars.find(c => !c.bot && c.name === me)?.id ?? null;
+  frontRace.classList.toggle("off", !running);
+  comingUp(d);
+  if (!running) {
+    mapFor = null; map.setTrack(null); list.replaceChildren();
+    head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
+    empty.textContent = T("The map appears by itself when the server is on.");
+  } else {
+    const s = d.session, w = d.weather, run = s.type === "Race", name = SESSION[s.type] || s.name || "";
+    const gone = run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0)), out = d.safetyCar ? h("span", { class: "sc" }, `Safety car · ${d.safetyCar} km/h`) : "";
+    head.replaceChildren(h("strong", {}, name), out, h("span", { class: "num" }, gone),
       h("span", {}, [w.time, w.type && w.type !== "None" && sky(w.type), T("air {0}° · track {1}° · grip {2}%", Math.round(w.ambient), Math.round(w.road), Math.round(w.grip * 100))].filter(Boolean).join(" · ")));
-    card.board(cars, [h("strong", {}, `${d.track} · ${d.class}`), h("span", {}, [SESSION[s.type] || s.name, run && s.laps ? T("Lap {0} of {1}", Math.min((s.leaderLap || 0) + 1, s.laps), s.laps) : clock(Math.max(0, s.timeLeft ?? 0)), d.safetyCar && "Safety car", w.time, T("track {0}°", Math.round(w.road))].filter(Boolean).join(" · "))]);
-    list.replaceChildren(...(cars.length ? cars.map(c => h("li", { class: (c.bot ? "" : "person ") + (c.id === picked ? "on" : "") },
-      h("button", { type: "button", onclick: () => pick(c.id), "aria-pressed": String(c.id === picked) }, h("b", {}, c.pos), h("span", { class: "who" }, c.name, !c.bot && c.name === me ? h("em", {}, T("you")) : "", h("small", {}, c.inPit ? T("In the pits") : c.car)),
-        h("span", { class: "num laps" }, h("span", { class: c.best && c.best === best ? "best" : "" }, lap(c.best)), h("small", {}, run ? plural(c.laps, T("lap"), T("laps")) : T("last {0}", lap(c.last))))))) : [h("li", { class: "none" }, T("No cars on track yet."))]));
+    sideHead.replaceChildren(h("strong", {}, name), h("span", { class: "num" }, gone));
+    card.board(cars, [h("strong", {}, `${d.track} · ${d.class}`), h("span", {}, [name, gone, d.safetyCar && "Safety car", w.time, T("track {0}°", Math.round(w.road))].filter(Boolean).join(" · "))]);
+    const box = at?.tab === "drivers" ? sideList : list;
+    if (!box.querySelector("button:active")) {  // a button that is about to be pressed must not be taken away
+      const focus = [...box.children].findIndex(x => x.contains(document.activeElement));
+      box.replaceChildren(...(cars.length ? cars.map(c => row(c, best, run)) : [h("li", { class: "none" }, T("No cars on track yet."))]));
+      if (focus >= 0) box.children[focus]?.firstChild.focus?.({ preventScroll: true });
+    }
   }
+  if (!at) return;
+  if (first && location.hash.startsWith("#live/")) return void route();
+  if (at.tab === "live") {  // the driver of the dashboard came back in another slot, or after a change of track
+    const back = cars.find(c => c.name === card.name && c.id !== card.id);
+    if (back && !cars.some(c => c.name === card.name && c.id === card.id)) return replace("#live/" + back.id);
+  }
+  const own = me && !shut && at.tab === "race" && cars.find(c => !c.bot && c.name === me);
+  if (own) return void (location.hash = "#live/" + own.id);
+  if (beside() !== !side.hidden) swap("stay", arrange);
+  view?.update?.();
+}
 
+/** The map and what keeps it going. It lives as long as the page is open, wherever the map stands at the moment. */
+function watch() {
+  const canvas = h("canvas", { role: "img", "aria-label": T("Track map with the position of the cars") }), mine = map = new TrackMap(canvas, pickCar);
+  let trying = 0, asleep = false;
   async function slow() {
-    while (map === current) {
+    while (map === mine) {
       if (!document.hidden) {
         try {
           const d = await get("live");
+          if (map !== mine) return;
           show(d);
           if (d.running && mapFor !== d.key && Date.now() > trying) {
             trying = Date.now() + 4000;
             const t = await get("map").catch(() => null);
-            if (t?.available) { mapFor = d.key; map.setTrack(t); empty.textContent = ""; } else { map.setTrack(null); empty.textContent = T("This track has no map, or it is still being prepared."); }
+            if (t?.available) { mapFor = d.key; map.setTrack(t); empty.textContent = ""; } else { mapFor = null; map.setTrack(null); empty.textContent = T("This track has no map, or it is still being prepared."); }
           }
         } catch (e) {
           if (e.message === "403") { return loadSite(); }
-          on = false; say("off", T("No connection"), T("Trying again…"));
+          running = false; say("off", T("No connection"), T("Trying again…"));
         }
       }
       await pause(1500);
     }
   }
   async function quick() {
-    while (map === current) {
+    while (map === mine) {
       const began = performance.now();
-      if (on && mapFor && !document.hidden) try { map.setCars(await get("cars"), Math.max(200, performance.now() - began)); } catch { await pause(1500); }
+      if (running && mapFor && !document.hidden && canvas.clientWidth) {
+        if (asleep) { map.cars.clear(); asleep = false; }  // from before: the cars would cut across the track
+        try { map.setCars(await get("cars"), Math.max(200, performance.now() - began)); } catch { await pause(1500); }
+      } else asleep = true;
       await pause(Math.max(50, 200 - (performance.now() - began)));
     }
   }
-  watching = true; current = map;
-  slow(); quick();
   stage = h("div", { class: "stage" }, canvas, empty); home = h("div", { class: "canvas" }, stage);
-  return h("div", {}, starter, h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them.")))));
+  frontRace.replaceChildren(h("section", { class: "mapbox" }, h("div", { class: "maphead" }, head), home, coming), h("section", { class: "board" }, list, h("p", { class: "hint" }, T("Press a driver, here or on the map, to see everything about them."))));
+  slow(); quick();
 }
 
-// ---------------------------------------------------------------- the page
+/** On the pages about drivers the race goes on next to them, as long as there is one. */
+const beside = () => at?.tab === "drivers" && running && !!mapFor && onTrack.length > 0;
 
-const live = h("div"), rest = h("div"), note = h("div"), racing = h("div", { class: "tabbed" }, live, card.el, note, people);
-
-/** Two pages, the race and the downloads. The race stays alive behind the other one. */
-function tabs() {
-  const open = site.on && !site.shut, mods = open && site.downloads && location.hash === "#mods", votes = open && site.vote && location.hash === "#vote", league = open && site.league && location.hash === "#league", races = open && site.archive && onPast();
-  const fresh = open && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
-  const pages = open ? [["#race", T("Race"), !mods && !votes && !league && !races], site.vote && ["#vote", T("Vote"), votes], site.league && ["#league", T("Leaderboard"), league], site.archive && ["#races", T("Past races"), races], site.downloads && ["#mods", T("Mods to download"), mods]].filter(Boolean) : [];
-  nav.hidden = pages.length < 2;
-  nav.replaceChildren(...(pages.length > 1 ? pages.map(([href, label, on]) =>
-    h("a", { href, "aria-current": on ? "page" : null }, label, href === "#mods" && fresh > 0 && h("span", { class: "mark", title: T("Missing on this device") }, fresh))) : []));
-  racing.hidden = mods || votes || league || races; past.hidden = !races; voting.hidden = !votes; board.hidden = !league; rest.hidden = open && !mods;
-  if (league) loadBoard();
-  if (races) drawPast(); else { pastTurn++; pastKey = ""; closeRace(); past.replaceChildren(); }
-  if (votes) { state = ""; drawVote(); loadVote(); }
+/** Put the map where this page wants it. */
+function arrange() {
+  if (!stage) return;
+  const two = beside(), place = at.tab === "live" ? card.map : two ? sideMap : home;
+  side.hidden = !two; deck.classList.toggle("two", two);
+  map.selected = at.tab === "live" ? at.id : at.tab === "drivers" && at.id ? about.live(at.id)?.id ?? null : null;
+  if (stage.parentNode !== place) { place.append(stage); map.redraw(); }
 }
-addEventListener("hashchange", () => { if (site) { tabs(); scrollTo(0, 0); } });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && site) { loadBoard(); loadVote(); } });
-function draw() {
-  const name = site.title || "Pitwall";
-  brand.textContent = document.title = name;
-  if (!site.on || site.shut) {
-    join.hidden = true; live.replaceChildren(); note.replaceChildren(); people.replaceChildren(); card.close(); watching = false; current?.destroy(); current = null;
-    say("off", site.lost ? T("No connection") : site.shut ? T("Closed") : T("Closed for now"));
-    tabs();
-    return rest.replaceChildren(site.shut ? codeForm(T("Type the code you were given to come in.")) : h("p", { class: "lead" }, site.lost ? T("The page cannot reach the server right now. It tries again by itself.") : T("This page is turned off. Come back later.")));
+
+// ---------------------------------------------------------------- from one page to the next
+
+const rest = h("div"), shownPage = h("div", { class: "view" }), deck = h("div", { class: "deck" }, shownPage, side);
+$("#page").append(deck, card.el);
+const ORDER = ["race", "drivers", "league", "races", "vote", "mods"];
+const VIEWS = {
+  race: () => ({ el: front }), shut: () => ({ el: rest }), mods: () => ({ el: rest }),
+  drivers: id => !id ? driversView() : id.includes("/") ? versusView(id) : driverView(id), races: id => id ? raceView(id) : racesView(),
+  league: id => id === "records" ? recordsView() : ((rise = true), (boardKey = ""), { el: h("div", {}, pointsOr(false), board), ready: loadBoard() }),
+  vote: () => { state = ""; voting.replaceChildren(); return { el: voting, ready: loadVote() }; },
+};
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let at = null, view = null, turn = 0, visits = 0, entered = false, moving = null, named = [];
+const scrolls = {};  // how far down each visited page was, to come back to the same place
+
+const has = tab => ({ race: true, drivers: site.stats, league: site.league || site.stats, races: site.archive, vote: site.vote, mods: site.downloads })[tab];
+function where() {
+  const [tab, ...more] = location.hash.slice(1).split("/"), id = more.join("/");
+  if (!site.on || site.shut) return { tab: "shut", id: "" };
+  if (tab === "live" && /^\d+$/.test(id)) return { tab, id: Number(id) };
+  if (tab === "league" && has(tab)) return { tab, id: site.stats && (!site.league || id === "records") ? "records" : "" };
+  return has(tab) ? { tab, id: tab === "drivers" || tab === "races" ? id : "" } : { tab: "race", id: "" };
+}
+const replace = hash => { history.replaceState(history.state, "", hash); route(); };
+const leaveLive = () => entered ? history.back() : replace("#race");
+
+/**
+ * Change what is on the page, with a movement that says where it went: sideways between tabs, forward into a driver or a race and
+ * back out of it. The map and the name that was pressed travel to their new place. Browsers that cannot do it just change the page.
+ */
+function swap(move, change, share = "") {
+  if (!document.startViewTransition || still.matches || document.hidden) return void change();
+  const root = document.documentElement, find = () => share && [...document.querySelectorAll(`#page [data-share="${CSS.escape(share)}"]`)].find(x => { const b = x.getBoundingClientRect(); return b.width && b.bottom > 0 && b.top < innerHeight; });
+  const name = x => { for (const y of named) y.style.viewTransitionName = ""; named = x ? [x] : []; if (x) x.style.viewTransitionName = "shared"; };
+  root.dataset.move = move;
+  name(find());
+  const from = shownPage.getBoundingClientRect().top;
+  const now = moving = document.startViewTransition(() => {
+    change(); name(find());
+    root.style.setProperty("--from", `${Math.round(from - shownPage.getBoundingClientRect().top)}px`);
+  });
+  now.ready.catch(() => { /* another one came in between */ });
+  now.finished.finally(() => { if (moving === now) { delete root.dataset.move; name(null); moving = null; } });
+}
+
+async function route() {
+  if (!site) return;
+  const mine = ++turn, from = at;
+  let to = where();
+  if (to.tab === "live" && !(card.id === to.id && !card.el.hidden) && !onTrack.some(c => c.id === to.id)) {
+    if (last) return replace("#race");
+    to = { tab: "race", id: "" };  // not known yet: show() comes back here
   }
-  if (!watching) live.replaceChildren(race());
-  note.replaceChildren(...(site.note ? [h("section", { class: "panel note" }, site.note.split(/(https?:\/\/[^\s]+)/).map((x, i) => i % 2 ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x))] : []));
-  rest.replaceChildren(downloads(site));
-  tabs();
+  let n = history.state?.n;
+  const back = n != null && from && n < from.n;
+  if (n == null) history.replaceState({ n: n = visits + 1 }, "");
+  visits = Math.max(visits, n);
+  if (from && from.tab === to.tab && from.id === to.id) { at.n = n; arrange(); return tabs(); }
+  if (from && n !== from.n) scrolls[from.n] = scrollY;
+  const key = `${to.tab}/${to.id}`, next = to.tab === "live" ? view || { ...VIEWS.race(), key: "race/" } : view?.key === key ? view : { ...VIEWS[to.tab](to.id), key };
+  if (next !== view && next.ready) await Promise.race([next.ready, pause(400)]);  // what comes quickly is there before the page moves
+  if (mine !== turn || !site) { if (next !== view) next.destroy?.(); return; }
+
+  const inside = r => r.id ? `${r.tab === "drivers" ? "who" : "race"}:${r.id.split("/")[0]}` : "";
+  const move = !from || from.tab === "shut" || to.tab === "shut" ? "stay" : to.tab === "live" ? "dash" : from.tab === "live" ? "undash" : from.tab === "league" && to.tab === "league" ? (to.id ? "next" : "prev") : to.tab !== "league" && from.id && (back || from.tab === to.tab && (!to.id || from.id.startsWith(to.id + "/"))) ? "up" : to.id && to.tab !== "league" ? "deep" : ORDER.indexOf(to.tab) < ORDER.indexOf(from.tab) ? "prev" : "next";
+  if (move === "dash" && from.tab !== "live") entered = n !== from.n;
+  const change = () => {
+    at = { ...to, n };
+    if (next !== view) { view?.destroy?.(); view = next; shownPage.replaceChildren(view.el); }
+    if (to.tab === "live") {
+      const c = onTrack.find(x => x.id === to.id);
+      if (c) card.open(c.id, c.who, c.name, !!me && !c.bot && me === c.name);
+    } else if (!card.el.hidden) { card.close(); shut = true; }
+    arrange(); if (last && to.tab !== "shut") show(last);
+    view.update?.(); tabs();
+    scrollTo(0, back ? scrolls[n] || 0 : 0);
+    if (to.tab === "live") card.title.focus({ preventScroll: true }); else if (to.id && to.tab !== "league") shownPage.querySelector("h1[tabindex]")?.focus({ preventScroll: true });
+  };
+  swap(move, change, move === "deep" ? inside(to) : move === "up" ? inside(from) : "");
+}
+
+/** The tabs, and one more for whoever said who they are. */
+function tabs() {
+  if (!at || !site) return;
+  const own = site.on && !site.shut && me && site.stats ? known(me) : null, fresh = site.on && !site.shut && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
+  const names = { race: T("Live"), drivers: T("Drivers"), league: T("Leaderboard"), races: T("Past races"), vote: T("Vote"), mods: T("Mods to download") };
+  const pages = at.tab === "shut" ? [] : ORDER.filter(has), now = own && at.tab === "drivers" && at.id === own.id ? "me" : at.tab === "live" ? "race" : at.tab, key = JSON.stringify([pages, fresh, own?.id, own?.name]);
+  nav.hidden = pages.length < 2;
+  if (nav.dataset.key !== key) {
+    nav.dataset.key = key;
+    nav.replaceChildren(...pages.map(p => h("a", { href: "#" + p, "data-tab": p }, names[p], p === "mods" && fresh > 0 && h("span", { class: "mark", title: T("Missing on this device") }, fresh))),
+      ...(own ? [h("a", { href: "#drivers/" + own.id, "data-tab": "me", class: "own", title: T("Your page") }, h("i", { "aria-hidden": "true" }, [...own.name.trim()][0]?.toUpperCase()), h("span", {}, own.name))] : []));
+  }
+  for (const a of nav.children) {
+    const on = a.dataset.tab === now;
+    if (on && !a.hasAttribute("aria-current") && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+}
+history.scrollRestoration = "manual";
+addEventListener("hashchange", route);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && site) { loadBoard(); loadVote(); } });
+
+function draw() {
+  const name = site.title || "Pitwall", open = site.on && !site.shut;
+  brand.textContent = document.title = name;
+  if (!open) {
+    join.hidden = starter.hidden = true; frontRace.replaceChildren(); map?.destroy(); map = stage = last = mapFor = null; onTrack = []; running = false;
+    say("off", site.lost ? T("No connection") : site.shut ? T("Closed") : T("Closed for now"));
+    rest.replaceChildren(site.shut ? codeForm(T("Type the code you were given to come in.")) : h("p", { class: "lead" }, site.lost ? T("The page cannot reach the server right now. It tries again by itself.") : T("This page is turned off. Come back later.")));
+  } else {
+    if (!map) watch();
+    note.replaceChildren(...(site.note ? [h("section", { class: "panel note" }, site.note.split(/(https?:\/\/[^\s]+)/).map((x, i) => i % 2 ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x))] : []));
+    rest.replaceChildren(downloads(site));
+  }
+  if (at?.tab === "vote") { state = ""; drawVote(); }  // the code may have been typed just now
+  route();
 }
 
 let next = 0;
@@ -445,5 +626,4 @@ async function loadSite() {
   if (JSON.stringify(d) !== JSON.stringify(site) && !(typing && !d.in)) { site = d; draw(); loadPlayers(); }
   next = setTimeout(loadSite, site.on ? 30000 : 10000);
 }
-main.replaceChildren(racing, voting, board, past, rest);
 loadSite();

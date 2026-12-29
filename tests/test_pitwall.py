@@ -414,7 +414,7 @@ class Web(Page):
         code = Path(__file__).parent.parent
         pt = json.loads((code / "web/pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
         same = {"ABS", "DRS", "Hz", "", "min", "s", "m", "km/h", "%", "± %", "×", "°", "°C"}
-        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', "".join((code / "web" / f).read_text(encoding="utf-8") for f in ("app.js", "races.js"))))
+        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', "".join((code / "web" / f).read_text(encoding="utf-8") for f in ("app.js", "races.js", "accent.js"))))
         for f in [*schema.SERVER_FIELDS.values(), *schema.BOT_FIELDS.values(), *schema.TRAITS]:
             used |= {f["label"], f.get("help") or "", f.get("unit") or "", *(o[1] for o in f.get("options", []))}
         used |= {g["title"] for g in schema.SERVER + schema.BOTS}
@@ -449,7 +449,7 @@ class Web(Page):
     def test_the_friends_page_is_translated(self):
         web = Path(__file__).parent.parent / "web"
         pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
-        used = {t for f in ("friends.js", "driver.js", "races.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
+        used = {t for f in ("friends.js", "driver.js", "races.js", "people.js", "accent.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
 
