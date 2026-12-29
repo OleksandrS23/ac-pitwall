@@ -12,7 +12,7 @@ If you can choose, take the [normal AssettoServer](assettoserver.md): it does mo
 
 | | |
 |---|---|
-| **Works the same** | Live map, times and laps, sessions, chat, kick, tracks, classes, saved races, rules for one race, mods, undo, past races with their replay, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
+| **Works the same** | Live map, times and laps, sessions, chat, kick and block, tracks, classes, saved races, rules for one race, mods, undo, past races with their replay, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
 | **Kept by Pitwall** | Statistics of the drivers, as with the [normal AssettoServer](assettoserver.md#good-to-know). |
 | **Only from the next start** | Time of day, sky and grip. This server cannot change them while it runs. |
 | **Not there** | Rain, race bots, safety car, sectors, pit stops, ping, and the settings that only AssettoServer has. |

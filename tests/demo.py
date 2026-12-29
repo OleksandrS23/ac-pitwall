@@ -78,6 +78,7 @@ def make(root):
     put("cfg/extra_cfg.yml", "EnableWeatherFx: true\n")
     put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS if t[4]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\n  - lakeside+gt3-casual\n  - costa-norte+brisa-cup\nClass: gt3\n")
     put("current-preset", "costa-norte+gt3")
+    put("blacklist.txt", "")  # the server makes it at its first start
     for key, title, country, boxes, ai in TRACKS:
         put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")
         put(f"content/tracks/{key}/ui/ui_track.json", f'{{"name": "{title}", "country": "{country}", "pitboxes": "{boxes}"}}')

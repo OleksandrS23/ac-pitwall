@@ -14,6 +14,8 @@ EDITABLE = re.compile(
     r"(cfg/[\w.+-]+\.(ini|yml|txt)|presets/(tracks|classes)/[\w.+-]+/[\w.+-]+\.(ini|yml|txt)"
     r"|rotation\.yml|(admins|blacklist|whitelist)\.txt|current-preset)"
 )
+# AssettoServer reads these again when they are written to. It does not notice when another file takes their place.
+WATCHED = ("admins.txt", "blacklist.txt", "whitelist.txt")
 
 
 class BadRequest(Exception):
@@ -223,12 +225,22 @@ class Store:
         with open(p, newline="", **ENC) as f:
             return f.read()
 
+    def live(self, rel):
+        """A change in this file counts at once in a running AssettoServer."""
+        p = self.path(rel)
+        return rel in WATCHED and p.is_file() and os.access(p, os.R_OK | os.W_OK)
+
     def _put(self, rel, text):
         p = self.path(rel)
         if text is None:
             p.unlink(missing_ok=True)
             if p.parent.parent.name in ("tracks", "classes") and p.parent.is_dir() and not any(p.parent.iterdir()):
                 p.parent.rmdir()
+            return
+        if self.live(rel):
+            with open(p, "r+b") as f:
+                f.write(text.encode(**ENC))
+                f.truncate()
             return
         p.parent.mkdir(parents=True, exist_ok=True)
         mode = p.stat().st_mode & 0o777 if p.exists() else 0o600
