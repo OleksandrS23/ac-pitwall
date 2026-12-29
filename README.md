@@ -64,9 +64,15 @@ A dashboard that fills a second monitor: gaps, lap by lap, sectors with AssettoS
 
 ![The dashboard of a driver](docs/friends.png)
 
+### A page for each driver
+
+Races, recent form and best laps of everybody who ever raced on the server, with the race still running at the side. Compare two drivers, or send a link to one.
+
+![The page of a driver, with the race at the side](docs/driver.png)
+
 ### Points by month and by year
 
-A table for each kind of race, with your own list of points.
+A table for each kind of race, with your own list of points, and the record of each track.
 
 ![The leaderboard](docs/leaderboard.png)
 

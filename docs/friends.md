@@ -104,6 +104,25 @@ You need a name that points to your home, for example a free one from [DuckDNS](
 
 The proxy uses the ports 80 and 443. If it already works for other sites, there is nothing to open on the router. **Do not forward 8097**: without the proxy there is no HTTPS.
 
+## What is on the page
+
+The first page only has the race. The rest is on tabs, and a tab only shows up when there is something for it:
+
+| Tab | What it has |
+|---|---|
+| **Live** | The map and the times. Below the map, one quiet line with the next tracks and the race that is winning the vote |
+| **Drivers** | Everybody who ever raced here, each with a [page of their own](#the-page-of-a-driver) |
+| **Leaderboard** | The [points](#leaderboard), with the first three on a podium, and the record of each track |
+| **Past races** | [Every race](#past-races), with its replay |
+| **Vote** | [The next race](#vote-for-the-next-race) |
+| **Mods to download** | [The downloads](#how-the-downloads-work) |
+
+While a race is on, the map stays at the side of the drivers and keeps moving.
+
+- **This is me**, on the page of a driver, gives that person a tab, and a colour of their own on the map, in the times, the tables and the results. It is kept in that browser only, and it is no account: it only remembers the name.
+- **Colour:** next to the language there are seven to choose from. On this page each browser keeps its own. In Pitwall it is kept on the server, the same on every device.
+- **The next tracks** only show up with AssettoServer-AI-Race, and only when it changes the track by itself (`RacesPerTrack` or `MinutesPerTrack` in `rotation.yml`). With a random order the page says so instead.
+
 ## A button to join the race
 
 Under **Friends → Address of the game**, write the name that points to your home, for example `your-name.duckdns.org`. While the server is on, the page shows **Join the race**. It opens Content Manager on your server, and asks for the password there. Pitwall does not give the password to anybody.
@@ -121,7 +140,7 @@ The second one also leads to the admin page of the server, so keep the admin pas
 
 Both are off until you turn them on under **Friends**, and each works without the other.
 
-- **Friends can start the server:** while it is off, the page asks for the password of the server and starts it. It is the same password they need to join, so there is no second one to share. Pitwall checks it; the public page never knows it. It starts with the track and class shown at the top.
+- **Friends can start the server:** while it is off, there is a button at the top of the page. It asks for the password of the server and starts it. It is the same password they need to join, so there is no second one to share. Pitwall checks it; the public page never knows it. It starts with the track and class shown at the top.
 - **Stop the server when it is empty:** after 5, 10, 15, 30 or 60 minutes with only bots, or nobody. Whoever is still loading the track counts as being there. It also applies when you started the server yourself. In the last minutes both pages show how long is left. When somebody joins, the time starts again.
 
 The server needs a password for this. Without one, anybody could start it.
@@ -147,7 +166,7 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 
 ## Leaderboard
 
-Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the last races below.
+Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the first three on a podium. When your friends cannot see the past races, the last ones are below.
 
 ![The leaderboard](leaderboard.png)
 
@@ -160,6 +179,8 @@ Turn it on under **Friends → Leaderboard**. The page gets a tab with the point
 - Whoever did less than half the laps of the winner gets nothing.
 - **You can change your mind.** Pitwall keeps how every race ended and works out the points when somebody looks, so another list of points also counts for the races so far.
 - **Take a race out** under **Last races** in Pitwall, for example a test.
+
+**Track records:** the fastest lap on each track, with who did it, the car and the day, and by how much. One from the last 7 days is marked as new. They come from the statistics of the drivers, so those have to be on too.
 
 The results are in `results.json`, in the state folder of Pitwall. The page only shows names, never accounts. [How to start again](../README.md#where-things-are-kept).
 
@@ -192,9 +213,21 @@ The races go to the state folder of Pitwall, unless you give it a folder on anot
 
 The races you already had move there by themselves.
 
-## Everything about a driver
+## The page of a driver
 
-Press a name in the list or a car on the map. A dashboard opens and fills the window. On a computer everything fits without scrolling, so it can stay open on a second monitor: press **Full screen**. The screen stays awake. **Esc** closes it.
+![The page of a driver, with the race at the side](driver.png)
+
+Press a name under **Drivers**, on the leaderboard or in a past race.
+
+- **Totals, recent form, best lap on each track,** and every race. Press a race to see all of it.
+- **Compare with** puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
+- **Share** copies a link. Drivers, comparisons and races all have one.
+
+The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Friends**, and then there are no driver pages. Steam accounts are never shown.
+
+## Everything about a car on track
+
+Press a name in the times or a car on the map. A dashboard opens and fills the window. On a computer everything fits without scrolling, so it can stay open on a second monitor: press **Full screen**. The screen stays awake. **Esc** closes it.
 
 - **Right now:** speed, gear, revs, pedals, and how the lap compares with the driver's own best one, at that point of the track.
 - **The car:** tyres, brakes, fuel, engine, gearbox, damage and forces. See below.
@@ -202,7 +235,7 @@ Press a name in the list or a car on the map. A dashboard opens and fills the wi
 - **Lap by lap:** the laps since the session began, with sectors, position and top speed.
 - **On this server so far:** races, wins, podiums, distance, safety rating and best lap on each track.
 
-With **This is me**, the dashboard opens by itself whenever you are on track. It is kept in that browser only, and it is no account: it only remembers the name.
+With **This is me**, the dashboard opens by itself whenever you are on track.
 
 ### Tyres, brakes, fuel and damage
 
@@ -221,8 +254,6 @@ Your friends install nothing. When they join, [Custom Shaders Patch](https://acs
 - **Bots** only have the tyre wear.
 
 Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and leaves the rest of that file alone. Turning it off takes it out.
-
-Below the race is a list of everybody who raced on the server, which also works while it is off. You can turn those statistics off under **Friends**. Steam accounts are never shown.
 
 *Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. With AssettoServer-AI-Race, the live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
 
