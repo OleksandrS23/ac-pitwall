@@ -266,6 +266,14 @@ class Feed:
         _, _, cars, titles = self._names()
         return {"track": all_["track"], **self._once("period " + span, 5, lambda: self.app.diary.profiles(span, all_["drivers"], d["salt"], titles, {k: c["name"] for k, c in cars.items()}, time.time()))}
 
+    def laps(self, ids=None):
+        """Every lap that can be compared, or two of them side by side."""
+        d, (_, _, cars, titles) = self.app.friends.load(), self._names()
+        on = d["stats"] and d["salt"]
+        if ids:
+            return self.app.laps.two(d["salt"], *ids) if on else None
+        return self.app.laps.list(d["salt"], titles, {k: c["name"] for k, c in cars.items()}) if on else []
+
     def person(self, who):
         """The races of one driver, the newest first: from the points, and from the past races when the friends may see those.
         id leads to the past race, for as long as that one is kept."""
@@ -309,7 +317,7 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": lambda: {**app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "archive": app.archive.settings()["friends"]}, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
+            work = {"/config": lambda: {**app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "archive": app.archive.settings()["friends"]}, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/laps": feed.laps, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
@@ -319,6 +327,9 @@ def make_feed(app):
             person = re.fullmatch(r"/person/([0-9a-f]{12})", self.path)
             if person:
                 work = lambda: feed.person(person[1])  # noqa: E731
+            laps = re.fullmatch(r"/laps/([0-9a-f]{12})/([0-9a-f]{12})", self.path)
+            if laps:
+                work = lambda: feed.laps(laps.groups())  # noqa: E731
             track = re.fullmatch(r"/track/(photo|shape)/([\w.-]{1,100})", self.path)
             if track:
                 work = lambda: {"image": base64.b64encode(getattr(app.game, "track_" + track[1])(track[2]) or b"").decode()}  # noqa: E731

@@ -228,6 +228,20 @@ Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
 
 As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Amigos**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.
 
+### Onde se perde tempo
+
+Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última volta e a melhor. Abre-se em **Pilotos**, na página de um piloto, numa comparação, ou nas melhores voltas ao lado do mapa.
+
+![Duas voltas da mesma pista, com os sítios onde se perde tempo](laps.png)
+
+- **No mapa:** a vermelho e grosso é onde esta volta perde tempo, a verde e fino é onde ganha.
+- **Curva a curva:** quanto, e porquê: travar mais cedo ou mais tarde, mais lento a meio, mais tarde no acelerador. Carrega numa curva para veres as duas linhas de perto.
+- **Ao longo da volta:** a diferença, a velocidade e os pedais. Passa por cima das linhas e o mapa mostra o sítio.
+- **Que voltas:** de cada piloto com cada carro, a melhor e a última, das que não têm cortes. Guardam-se desde o primeiro arranque desta versão, enquanto a página dos amigos e as estatísticas estão ligadas. As voltas de antes não se podem ver assim: delas só ficou o tempo.
+- **O que o server diz:** o AssettoServer-AI-Race diz quanto se carrega no acelerador, e do travão só se está carregado. O AssettoServer normal e o server original não dizem os pedais, por isso a travagem calcula-se pela velocidade. Ninguém instala nada.
+- **Que rigor tem:** o tempo da volta é o do jogo. Pelo meio, as posições chegam algumas vezes por segundo, por isso pode haver uns metros ou centésimos de erro.
+- **Onde está:** um ficheiro pequeno por pista, na pasta `laps` do [outro disco](#noutro-disco), ou então na pasta de estado. Nesse disco só se escreve uma vez por dia; as voltas de hoje ficam em `laps.json`, na pasta de estado.
+
 ### A melhorar ou a piorar
 
 Escolhe um período nas páginas dos pilotos, ao comparar dois, na classificação ou nos recordes por pista. Tudo na página passa a ser só desses dias, e o browser lembra-se da escolha. Os resultados antigos deixam de esconder o que alguém já aprendeu.

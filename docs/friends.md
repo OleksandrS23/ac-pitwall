@@ -226,6 +226,20 @@ Press a name under **Drivers**, on the leaderboard or in a past race.
 
 The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Friends**, and then there are no driver pages. Steam accounts are never shown.
 
+### Where the time goes
+
+Two laps of the same track next to each other: yours and the one of a friend, or your last lap and your best one. Open it from **Drivers**, from the page of a driver, from a comparison, or from the best laps next to the map.
+
+![Two laps of the same track, with the places where time is lost](laps.png)
+
+- **On the map:** red and thick is where this lap loses time, green and thin is where it wins.
+- **Corner by corner:** how much, and why: braking earlier or later, slower in the middle, later on the throttle. Press a corner to see both lines from close by.
+- **Along the lap:** the gap, the speed and the pedals. Move over the lines, and the map shows the place.
+- **Which laps:** for each driver and car, the best one and the last one, of those without cuts. They are kept from the first start of this version on, while the friends' page and the statistics are on. Laps from before cannot be shown like this: only their times were kept.
+- **What the server tells:** AssettoServer-AI-Race tells how far the throttle is pressed, and only whether the brake is. The normal AssettoServer and the original server tell no pedals, so braking is worked out from the speed. Nobody installs anything.
+- **How exact:** the lap time is the one of the game. In between, positions come a few times a second, so a few metres or hundredths can be off.
+- **Where it is:** one small file for each track, in the folder `laps` of [the other disk](#on-another-disk), or else in the state folder. That disk is only written to once a day; the laps of today are in `laps.json`, in the state folder.
+
 ### Getting better or worse
 
 Pick a period on the pages of the drivers, when you compare two of them, on the leaderboard or in the track records. Everything on the page is then only from those days, and the browser remembers your choice. Old results no longer hide what somebody has learned.

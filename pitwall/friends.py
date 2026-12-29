@@ -23,9 +23,9 @@ from .diary import SPANS
 from .remote import Offline, _call
 from .web import SAFE, WEB, Replies
 
-PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/races.js": "races.js", "/people.js": "people.js", "/accent.js": "accent.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
+PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/races.js": "races.js", "/people.js": "people.js", "/laps.js": "laps.js", "/accent.js": "accent.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "archive": 10, "cars": 0.1, "map": 5, "drivers": 10, "person": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "laps": 10, "archive": 10, "cars": 0.1, "map": 5, "drivers": 10, "person": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 # what a car may report, everything else is dropped
 OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
@@ -70,6 +70,12 @@ class Site:
             return base64.b64decode((_call(self.feed + path, timeout=5) or {}).get(key) or "")
         except (Offline, urllib.error.HTTPError):
             return b""
+
+    def fresh(self, path):
+        try:
+            return _call(self.feed + path, timeout=5)
+        except (Offline, urllib.error.HTTPError):
+            return None
 
     def config(self):
         return self.ask("/config") or {"on": False, "lost": True}
@@ -254,6 +260,19 @@ def make_handler(site):
                     return self.reply(200, race, extra=(("Content-Encoding", "gzip"),)) if race else self.reply(404, {"error": "Not found."})
                 finally:
                     site.races.release()
+            if path == "/api/laps":
+                value = site.ask("/laps")
+                return self.reply(503, {"error": "Not available."}) if value is None else self.reply(200, value)
+            if re.fullmatch(r"/api/laps/[0-9a-f]{12}/[0-9a-f]{12}", path):  # not kept here: there are many pairs
+                if not {x["id"] for t in site.ask("/laps") or () for x in t["laps"]}.issuperset(path.split("/")[3:]):
+                    return self.reply(404, {"error": "Not found."})
+                if not site.races.acquire(timeout=10):
+                    return self.reply(503, {"error": "Not available."})
+                try:
+                    value = site.fresh(path[4:])
+                finally:
+                    site.races.release()
+                return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
             if path == "/api/drivers" or re.fullmatch(r"/api/driver/\d{1,3}", path):
                 value = site.ask("/drivers") if path == "/api/drivers" else site.driver(int(path[12:]))
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
