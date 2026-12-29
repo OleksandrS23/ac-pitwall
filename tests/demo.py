@@ -78,6 +78,7 @@ def make(root):
     put("cfg/extra_cfg.yml", "EnableWeatherFx: true\n")
     put("rotation.yml", "Tracks:\n" + "".join(f"  - {t[0]}\n" for t in TRACKS if t[4]) + "  - lakeside+brisa-cup\n  - karthalle+karts\n  - old-harbour+classics\n  - sierra-alta+gt3\n  - lakeside+gt3-casual\n  - costa-norte+brisa-cup\nClass: gt3\n")
     put("current-preset", "costa-norte+gt3")
+    put("blacklist.txt", "")  # the server makes it at its first start
     for key, title, country, boxes, ai in TRACKS:
         put(f"presets/tracks/{key}/server_cfg.ini", f"[SERVER]\nTRACK={key}\nCONFIG_TRACK=\n\n[PRESET]\nTRACK_TITLE={title}\n")
         put(f"content/tracks/{key}/ui/ui_track.json", f'{{"name": "{title}", "country": "{country}", "pitboxes": "{boxes}"}}')
@@ -95,12 +96,21 @@ def make(root):
 
 def past(root):
     """What invented players did before, in the server's own format."""
-    def lap(ms, laps, clean):
-        return {"Best": {"Ms": ms, "Date": "2026-01-02T20:00:00Z"}, "Weeks": {}, "Laps": laps, "CleanLaps": clean}
-    people = [("Ana Duarte", 14, 5, 9, 412, 361, {"costa-norte|vento_gt3": lap(100870, 96, 88), "lakeside|vento_gt3": lap(93410, 61, 50), "karthalle|kart_270": lap(48120, 120, 111)}, 900, 30),
-              ("Rui Prata", 12, 3, 7, 350, 280, {"costa-norte|vento_gt3": lap(101560, 80, 60), "sierra-alta|lince_gt3": lap(121300, 44, 31)}, 700, 160), ("Marta Reis", 6, 0, 2, 120, 96, {"costa-norte|lince_gt3": lap(100410, 40, 33)}, 260, 60)]
-    data = {str(76561190000000001 + i): {"Name": n, "LastSeen": "2026-01-02T21:00:00Z", "Km": km * 1.9, "Laps": laps, "CleanLaps": clean, "CarContacts": 11 + i, "WallContacts": 7 + i, "Cuts": laps - clean, "Races": races, "Finishes": races - 1, "Wins": wins, "Podiums": pod,
-                                                "RecentKm": km, "RecentIncidents": bad, "Tracks": t} for i, (n, races, wins, pod, laps, clean, t, km, bad) in enumerate(people)}
+    day = lambda n: time.strftime("%Y-%m-%dT21:00:00Z", time.gmtime(time.time() - n * 86400))  # noqa: E731
+
+    def lap(ms, laps, clean, ago=40):
+        return {"Best": {"Ms": ms, "Date": day(ago)}, "Weeks": {}, "Laps": laps, "CleanLaps": clean}
+    # name, races, wins, podiums, laps, laps without cuts, the tracks, km and incidents of late, days since they were here
+    people = [("Ana Duarte", 14, 5, 9, 412, 361, {"costa-norte|vento_gt3": lap(100870, 96, 88), "lakeside|vento_gt3": lap(93410, 61, 50, 2), "karthalle|kart_270": lap(48120, 120, 111)}, 900, 30, 0),
+              ("Rui Prata", 12, 3, 7, 350, 280, {"costa-norte|vento_gt3": lap(101560, 80, 60), "sierra-alta|lince_gt3": lap(121300, 44, 31), "karthalle|kart_270": lap(48390, 70, 52), "lakeside|aro_r8c": lap(93980, 30, 21)}, 700, 160, 1),
+              ("Marta Reis", 9, 2, 4, 220, 196, {"costa-norte|lince_gt3": lap(100410, 40, 33, 12), "lakeside|lince_gt3": lap(94120, 38, 33), "passo|faisca_79": lap(131870, 24, 20)}, 460, 60, 1),
+              ("Tiago Lemos", 9, 1, 3, 205, 141, {"costa-norte|aro_r8c": lap(101990, 52, 30), "karthalle|kart_270": lap(47960, 88, 70, 90)}, 390, 150, 3), ("Inês Faria", 7, 1, 3, 164, 149, {"sierra-alta|vento_gt3": lap(120740, 61, 57), "costa-norte|vento_gt3": lap(102340, 33, 30)}, 350, 20, 3),
+              ("Nuno Valente", 4, 0, 1, 71, 48, {"lakeside|brisa_mx": lap(112450, 41, 29)}, 130, 48, 11), ("Joana Pires", 2, 0, 0, 23, 19, {"karthalle|kart_270": lap(49870, 23, 19)}, 15, 4, 26)]
+    # and a long list of people who came once or twice
+    more = "Afonso Seixas,Álvaro Brito,Beatriz Vilar,Bruno Sá,Carla Teles,Catarina Pinho,César Lobo,Daniel Rocha,Diogo Matos,Eva Moura,Fábio Neto,Gonçalo Reis,Helena Dias,Hugo Farto,Ivo Ramos,Joana Mota,João Leal,Luís Prata,Mara Fonte,Márcio Vale,Nélson Couto,Olga Serra,Paulo Trigo,Raquel Nobre,Sérgio Lima,Sofia Anes,Telmo Cruz,Vera Costa,Xavier Paz,Zita Melo"
+    people += [(n, 1 + i % 2, 0, 0, 9 + i % 5, 7 + i % 4, {}, 8, 2, 30 + i) for i, n in enumerate(more.split(","))]
+    data = {str(76561190000000001 + i): {"Name": n, "LastSeen": day(seen), "Km": km * 1.9, "Laps": laps, "CleanLaps": clean, "CarContacts": 11 + i, "WallContacts": 7 + i, "Cuts": laps - clean, "Races": races, "Finishes": races - 1, "Wins": wins, "Podiums": pod,
+                                                "RecentKm": km, "RecentIncidents": bad, "Tracks": t} for i, (n, races, wins, pod, laps, clean, t, km, bad, seen) in enumerate(people)}
     (root / "stats").mkdir(exist_ok=True)
     (root / "stats/players.json").write_text(json.dumps(data), "utf-8")
 
@@ -120,7 +130,7 @@ def drive(site, fake):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8095
+    port, bind = int(sys.argv[1]) if len(sys.argv) > 1 else 8095, os.environ.get("BIND", "127.0.0.1")
     with tempfile.TemporaryDirectory() as tmp:
         data, share = Path(tmp) / "data", Path(tmp) / "share"
         make(data)
@@ -131,7 +141,7 @@ if __name__ == "__main__":
                 f.truncate(size * 1_000_000)
         fake = Fake(data, "demo-admin", float(os.environ.get("LAP", 110)))
         url = fake.serve()[1]
-        fake.done, fake.running = 2, not os.environ.get("OFF")
+        fake.done, fake.per, fake.running = 2, 4, not os.environ.get("OFF")
         app = App(data, tmp, url, url, share, True)
         app.friends.save({"on": True, "downloads": True, "telemetry": True, "address": "http://127.0.0.1", "game": "127.0.0.1", "start": True, "idle": 10, "vote": True, "every": 1, "league": True, "title": "Sunday League", "code": "demo-code", "note": "We race on Sundays at 21:30. The address of the server and its password are in the group."})
         for item in app.friends.items():
@@ -139,28 +149,48 @@ if __name__ == "__main__":
         app.friends.add("Old Harbour Street Circuit", url="https://example.com/old-harbour")
         feed = ThreadingHTTPServer(("127.0.0.1", 0), make_feed(app))
         page = friends.Site(f"http://127.0.0.1:{feed.server_port}", share)
-        site = friends.Limited(("127.0.0.1", port + 1), friends.make_handler(page))
-        for s in (feed, site):
-            threading.Thread(target=s.serve_forever, daemon=True).start()
+        site = friends.Limited((bind, port + 1), friends.make_handler(page))
         app.vote.start()
-        names, bots = [("Ana Duarte", "76561190000000001"), ("Rui Prata", "76561190000000002"), ("Marta Reis", "76561190000000003")], ["AI-Felix Hartmann", "AI-Diego Ferraz", "AI-Mika Salonen", "AI-Tom Baker"]
+        names, bots = [(n, str(76561190000000001 + i)) for i, n in enumerate(("Ana Duarte", "Rui Prata", "Marta Reis", "Tiago Lemos", "Inês Faria"))], ["AI-Felix Hartmann", "AI-Diego Ferraz", "AI-Mika Salonen", "AI-Tom Baker"]
         for n in range(0 if os.environ.get("NEW") else 14):
             grid = [(p[0], p[1]) for i, p in enumerate(names) if (n + i) % 5] + [(b, None) for b in bots]
             grid.sort(key=lambda g: (len(g[0]) * 7 + n * 13 + ord(g[0][-1]) * (n + 3)) % 11 + (3 if g[1] is None else 0))
             app.league.names.update(names)
-            app.game.current = lambda c=("gt3", "karts", "gt3-casual")[n % 3]: ("costa-norte", c)
-            app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (13 - n) * 5 * 86400)
+            app.game.current = lambda c=("gt3", "karts", "gt3-casual")[n % 3], t=("costa-norte", "karthalle", "lakeside")[n % 3]: (t, c)
+            app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (20 - n) * 6 * 86400)  # older than what is kept
+        everybody = [(p["Name"], a) for a, p in json.loads((data / "stats/players.json").read_text("utf-8")).items()]
+        app.league.names.update(everybody)
+        for n in range(0 if os.environ.get("NEW") else 24):  # a month of races, short ones, with other people every time
+            app.game.current = lambda c=("gt3", "karts", "gt3-casual", "gt3")[n % 4], t=("costa-norte", "karthalle", "lakeside", "sierra-alta")[n % 4]: (t, c)
+            grid = [everybody[(n * 5 + i * 7) % len(everybody)] for i in range(3)] + [names[n % 5], names[(n + 2) % 5]] + [(b, None) for b in bots[:2]]
+            grid = list(dict(grid[n % 7:] + grid[:n % 7]).items())
+            when = time.time() - (30 - n) * 86400 + 3600
+            for t, state in race(fake, grid, 4, 100, every=1, at=f"m{n}"):
+                app.archive.look(state, when + t)
+            app.league.look(state, when + t)
         for n in range(0 if os.environ.get("NEW") else 3):  # races to look at again
             app.game.current = lambda c=("gt3", "gt3-casual", "gt3")[n]: ("costa-norte", c)
-            grid = names[n % 2:] + [(b, None) for b in bots + ["AI-Luca Moretti", "AI-Kenji Mori", "AI-Sven Olsen"]]
+            grid = names[n % 2:4] + [(b, None) for b in bots + ["AI-Luca Moretti", "AI-Kenji Mori", "AI-Sven Olsen"]]
             grid = grid[n:] + grid[:n]
             for t, state in race(fake, grid, 8 + n, 100, at=str(n), touches=[(140, "Ana Duarte", "Rui Prata"), (371, "Marta Reis", None)] if n == 2 else None):
                 app.archive.look(state, time.time() - (3 - n) * 2 * 86400 + t)
+            app.league.look(state, time.time() - (3 - n) * 2 * 86400 + t)
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
         app.game.__dict__.pop("current", None)
+        for s in (feed, site):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        def ballots():
+            """A few votes, as soon as there is something to vote for."""
+            while not app.vote.ballot:
+                time.sleep(1)
+            b = app.vote.ballot
+            for i, k in enumerate(["GT3", "GT3", "GT3", "Karts"]):
+                if k in b.kinds:
+                    b.votes[f"demo {i}"] = (k, b.kinds[k][0]["id"])
+        threading.Thread(target=ballots, daemon=True).start()
         threading.Thread(target=drive, args=(page, fake), daemon=True).start()
         print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)
         try:
-            ThreadingHTTPServer(("127.0.0.1", port), make_handler(app)).serve_forever()
+            ThreadingHTTPServer((bind, port), make_handler(app)).serve_forever()
         except KeyboardInterrupt:
             pass

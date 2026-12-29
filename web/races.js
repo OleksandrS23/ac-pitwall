@@ -31,21 +31,22 @@ export function spot(car, t, step) {
 /** The last thing that was true at a moment, from a list of [moment, value]. */
 const then = (list, k) => { let v = null; for (const [at, x] of list) { if (at > k) break; v = x; } return v; };
 
-/** Everything about one race. actions: the buttons at the top. The caller calls destroy() when it goes away. */
+/** Everything about one race. actions: the buttons at the top. page(name): the link to all about a driver, or null. The caller calls destroy() when it goes away. */
 export class RaceView {
-  constructor(race, { T, lang, me = "", actions = [] }) {
-    Object.assign(this, { T, race });
+  constructor(race, { T, lang, me = "", actions = [], page = () => null }) {
+    Object.assign(this, { T, race, page });
+    this.own = race.cars.find(c => !c.bot && c.name === me);
     this.list = race.cars.filter(c => c.place).sort((a, b) => a.place - b.place);
     this.rest = race.cars.filter(c => !c.place);
     this.picked = (this.list.find(c => c.name === me) || this.list.find(c => !c.bot) || this.list[0] || race.cars[0]).id;
     this.kind = "places";
     const when = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { dateStyle: "long", timeStyle: "short" }).format(race.at * 1000), first = this.list[0];
     const fast = this.list.filter(c => c.best).sort((a, b) => a.best - b.best)[0];
-    this.table = h("div", { class: "table laps outcome" }); this.chart = h("div", { class: "racechart" }); this.lapbox = h("div"); this.title = h("h2");
-    this.el = h("div", { class: "past" }, h("div", { class: "row spread" }, h("h1", {}, `${race.track} · ${race.class}`), h("div", { class: "row" }, actions)),
+    this.table = h("div", { class: "table laps outcome" }); this.chart = h("div", { class: "racechart" }); this.lapbox = h("div"); this.title = h("h2"); this.link = h("span");
+    this.el = h("div", { class: "past" }, h("div", { class: "row spread" }, h("h1", { tabIndex: -1, "data-share": "race:" + race.id }, `${race.track} · ${race.class}`), h("div", { class: "row" }, actions)),
       h("p", { class: "lead" }, [when, first && plural(first.laps, T("lap"), T("laps")), first && T("won by {0}", first.name), fast && `${T("fastest lap")}: ${fast.name}, ${lap(fast.best / 1000)}`].filter(Boolean).join(" · ")),
       this.replay(), h("section", { class: "panel" }, h("h2", {}, T("Result")), h("p", { class: "hint" }, T("Press a name to follow that driver on the map and in the charts.")), this.table),
-      h("section", { class: "panel" }, h("div", { class: "row spread" }, this.title, this.kinds = h("div", { class: "row periods" })), this.chart, this.lapbox), this.touches());
+      h("section", { class: "panel" }, h("div", { class: "row spread" }, h("div", { class: "row" }, this.title, this.link), this.kinds = h("div", { class: "row periods" })), this.chart, this.lapbox), this.touches());
     this.pick(this.picked);
   }
 
@@ -66,6 +67,7 @@ export class RaceView {
     this.map = new TrackMap(canvas, id => id != null && this.pick(id));
     this.map.place = c => spot(c, this.t, race.step);
     this.t = 0; this.speed = 4; this.playing = false;
+    this.map.me = this.own?.id ?? null;
     this.map.setTrack(race.map);
     this.map.cars = new Map(race.cars.map(c => [c.id, { ...c, pos: c.grid || c.place || "" }]));
     this.go = h("button", { type: "button", class: "btn main", onclick: () => this.play(!this.playing) }, T("Play"));
@@ -107,7 +109,7 @@ export class RaceView {
     this.time.textContent = `${clock(this.t / 1000)} / ${clock(race.length / 1000)}` + (total ? ` · ${T("Lap {0} of {1}", Math.min(most + 1, total), total)}` : "");
     if (this.timing.querySelector("button:active")) return;
     const focus = [...this.timing.children].findIndex(x => x.contains(document.activeElement));
-    this.timing.replaceChildren(...now.map(({ c, pos, laps }) => h("li", { class: (c.bot ? "" : "person ") + (c.id === this.picked ? "on" : "") }, h("button", { type: "button", "aria-pressed": String(c.id === this.picked), onclick: () => this.pick(c.id) },
+    this.timing.replaceChildren(...now.map(({ c, pos, laps }) => h("li", { class: (c.bot ? "" : "person ") + (c === this.own ? "mine " : "") + (c.id === this.picked ? "on" : "") }, h("button", { type: "button", "aria-pressed": String(c.id === this.picked), onclick: () => this.pick(c.id) },
       h("b", {}, pos), h("span", { class: "who" }, c.name, h("small", {}, c.car)), h("span", { class: "num laps" }, plural(laps, T("lap"), T("laps")))))));
     if (focus >= 0) this.timing.children[focus]?.firstChild.focus({ preventScroll: true });
   }
@@ -120,7 +122,7 @@ export class RaceView {
     const pace = c => { const all = c.history.slice(1).map(x => x.ms).sort((a, b) => a - b); return all.length > 1 ? all[Math.floor(all.length / 2)] : null; };
     const gained = c => { if (!c.grid || !c.place) return "–"; const n = c.grid - c.place; return h("span", { class: n > 0 ? "good" : n < 0 ? "bad" : "" }, n > 0 ? `▲ ${n}` : n < 0 ? `▼ ${-n}` : "="); };
     const heads = ["", T("Name"), T("Laps"), T("Gap"), T("Best lap"), T("Usual pace"), grid && T("Grid"), grid && T("Places won"), stops && T("Pit stops"), hits && T("Touches")].filter(x => x !== false && x != null);
-    this.table.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))), h("tbody", {}, [...this.list, ...this.rest].map(c => h("tr", { class: c.id === this.picked ? "here" : "" },
+    this.table.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))), h("tbody", {}, [...this.list, ...this.rest].map(c => h("tr", { class: (c.id === this.picked ? "here" : "") + (c === this.own ? " mine" : "") },
       h("td", {}, h("b", {}, c.place ?? "–")), h("td", {}, h("button", { type: "button", class: "link", "aria-pressed": String(c.id === this.picked), onclick: () => this.pick(c.id) }, c.name), h("small", {}, [c.car, c.bot && "bot", !c.place && T("not in the result")].filter(Boolean).join(" · "))),
       h("td", { class: "num" }, c.laps), h("td", { class: "num" }, c.place === 1 ? "" : c.gap || "–"), h("td", { class: "num" + (c.best && c.best === best ? " best" : "") }, lap(c.best && c.best / 1000)), h("td", { class: "num" }, lap(pace(c) && pace(c) / 1000)),
       grid && h("td", { class: "num" }, c.grid ?? "–"), grid && h("td", { class: "num" }, gained(c)), stops && h("td", { class: "num" }, c.stops), hits && h("td", { class: "num" }, hits.filter(x => x.who === c.name || x.other === c.name).length))))));
@@ -134,6 +136,8 @@ export class RaceView {
     this.kinds.replaceChildren(...[["places", T("Places")], ["times", T("Lap times")]].map(([k, label]) => h("button", { type: "button", class: "btn", "aria-pressed": String(k === this.kind), onclick: () => { this.kind = k; this.drawChart(); this.kinds.querySelector("[aria-pressed=true]").focus(); } }, label)));
     const cars = this.list.filter(c => c.history.some(x => x.pos)), last = Math.max(0, ...this.list.map(c => c.history[c.history.length - 1]?.n || 0));
     this.lapbox.replaceChildren();
+    const about = !me.bot && this.page(me.name);
+    this.link.replaceChildren(about ? h("a", { class: "btn", href: about }, T("All about {0}", me.name)) : "");
     if (last < 2 || !places && me.history.length < 2) return void this.chart.replaceChildren(h("p", { class: "muted" }, T("Not enough laps for a chart.")));
     const others = places ? cars.filter(c => c !== me) : [], from = places && cars.some(c => c.grid) ? 0 : Math.min(...cars.map(c => c.history[0].n));
     const rows = places ? cars.map(c => [c, [...(c.grid ? [[0, c.grid]] : []), ...c.history.filter(x => x.pos).map(x => [x.n, x.pos])]]) : [[me, me.history.map(x => [x.n, x.ms])]];
@@ -150,10 +154,10 @@ export class RaceView {
     for (let n = from; n <= last; n += every) svg.append(s("line", { x1: x(n), x2: x(n), y1: top, y2: low, class: "grid" }), s("text", { x: x(n), y: H - 12, "text-anchor": "middle" }, n || T("Grid")));
     if (places) for (let v = 1; v <= hi; v++) svg.append(s("text", { x: L - 12, y: y(v) + 4, "text-anchor": "end" }, v));
     else for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3; svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" }), s("text", { x: L - 10, y: y(v) + 4, "text-anchor": "end" }, lap(v / 1000).slice(0, -2))); }
-    const mine = c => c === me ? "me" : c.bot ? "" : "person", used = new Set();
+    const mine = c => (c === me ? "me" : c.bot ? "" : "person") + (c === this.own ? " own" : ""), used = new Set();
     for (const [c, p] of [...rows].sort((a, b) => (a[0] === me) - (b[0] === me) || b[0].bot - a[0].bot)) {
       if (p.length) svg.append(s("path", { d: path(p), class: "line " + mine(c) }));
-      if (c === me) svg.append(...p.map(([n, v]) => s("circle", { cx: x(n), cy: y(v), r: 4, class: "dot" })));
+      if (c === me) svg.append(...p.map(([n, v]) => s("circle", { cx: x(n), cy: y(v), r: 4, class: "dot" + (c === this.own ? " own" : "") })));
     }
     if (places) for (const [c, p] of rows) {  // a name stands where the line ends, or a bit lower when there is one already
       let v = p[p.length - 1]?.[1];

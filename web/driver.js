@@ -30,51 +30,49 @@ function room(box, line, taken = 0) {
   return Math.max(3, Math.floor((box.clientHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom) - taken) / (line * parseFloat(st.fontSize))));
 }
 
+/** The best lap of a player on a track, with any car, in ms. Infinity without one. */
+export const bestOf = (p, key) => Math.min(...p.times.filter(t => t.key === key && t.ms).map(t => t.ms));
+/** Their place among everybody on that track, by the best lap. */
+export const rankOf = (all, p, key) => all.drivers.filter(x => bestOf(x, key) < bestOf(p, key)).length + 1;
+
 /** onclose, onpick(id) and onme(name) tell the page what was pressed. players() is the list of everybody who raced here. */
 export class DriverCard {
-  constructor({ T, lang, get, players, onclose, onpick, onme }) {
+  constructor({ T, get, players, onclose, onpick, onme }) {
     Object.assign(this, { T, get, players, onclose, onpick, onme });
-    this.day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "long" });
     this.id = this.who = null; this.data = null; this.turn = 0; this.discs = 0; this.cars = [];
     this.pic = h("img", { alt: "", class: "carpic", hidden: true });
     this.pic.addEventListener("load", () => (this.pic.hidden = false));
     this.pic.addEventListener("error", () => (this.pic.hidden = true));
     this.title = h("h2", { tabIndex: -1 }); this.sub = h("p"); this.place = h("div", { class: "place" }); this.session = h("div", { class: "dsession" });
     this.me = h("button", { type: "button", class: "btn", onclick: () => this.onme(this.name) });
+    this.about = h("a", { class: "btn", hidden: true }, T("Page of the driver"));
     const full = document.fullscreenEnabled && h("button", { type: "button", class: "btn dfull", onclick: () => document.fullscreenElement ? document.exitFullscreen() : this.el.requestFullscreen() }, T("Full screen"));
     this.map = h("div", { class: "box dmap" }); this.list = h("ol", { class: "box dlist" }); this.now = h("div", { class: "box dnow" }); this.own = h("div", { class: "box down" });
     this.rivals = h("div", { class: "rivals" }); this.sectors = h("div", { class: "box dsectors" }); this.laps = h("div", { class: "box dlaps" }); this.past = h("div", { class: "box dpast" });
     this.live = h("div", { class: "dgrid" }, h("div", { class: "dcol" }, this.map, this.list), h("div", { class: "dcol" }, this.now, this.own), h("div", { class: "dcol" }, this.rivals, this.sectors, this.laps));
-    this.el = h("section", { class: "driver", hidden: true, "aria-label": T("Driver") },
-      h("header", { class: "dhead" }, this.place, h("div", { class: "dname" }, this.title, this.sub), this.pic, this.session, h("div", { class: "dbtns" }, this.me, full, h("button", { type: "button", class: "btn", onclick: () => this.onclose() }, T("Close")))),
+    this.el = h("section", { class: "driver dash", hidden: true, "aria-label": T("Driver") },
+      h("header", { class: "dhead" }, this.place, h("div", { class: "dname" }, this.title, this.sub), this.pic, this.session, h("div", { class: "dbtns" }, this.me, this.about, full, h("button", { type: "button", class: "btn", onclick: () => this.onclose() }, T("Close")))),
       this.live, this.past);
     addEventListener("keydown", e => { if (e.key === "Escape" && !this.el.hidden && !document.fullscreenElement) this.onclose(); });
     addEventListener("resize", () => { if (!this.el.hidden && this.id != null) { this.lapKey = ""; this.board(this.cars); if (this.data) this.draw(this.data); } });
   }
 
-  /** id: the car on track, or null. who: the player in the statistics, or null. stage: the map, which moves in here while the dashboard is open. */
-  open(id, who, name, me, stage) {
-    const same = this.id === id && this.who === who && !this.el.hidden, was = this.name, dash = id != null;
-    if (dash && !this.back) this.back = [scrollY]; else if (!dash) this.back = null;
+  /** id: the car on track. who: the player in the statistics, or null. The page puts the map in this.map. */
+  open(id, who, name, me) {
+    const same = this.id === id && this.who === who && !this.el.hidden, was = this.name;
     this.id = id; this.who = who; this.name = name; this.el.hidden = false; this.mine(me);
-    this.el.classList.toggle("dash", dash); this.el.classList.toggle("panel", !dash); document.body.classList.toggle("dashing", dash);
-    if (dash && stage && stage.parentNode !== this.map) this.map.replaceChildren(stage);
-    this.live.hidden = !dash;
-    if (dash && !same) scrollTo(0, 0);
-    if (dash) this.awake(); else this.sleep();
+    document.body.classList.add("dashing");
+    this.awake();
     if (same) return;
     this.data = null; this.discs = 0; this.lapKey = this.pastKey = this.picKey = "";
     this.title.textContent = name; this.sub.textContent = "";
-    if (was !== name || !dash) { this.pic.hidden = true; for (const x of [this.now, this.own, this.rivals, this.sectors, this.laps, this.past, this.place]) x.replaceChildren(); }
-    if (!dash) this.session.replaceChildren();
+    if (was !== name) { this.pic.hidden = true; for (const x of [this.now, this.own, this.rivals, this.sectors, this.laps, this.past, this.place]) x.replaceChildren(); }
     this.board(this.cars); this.history();
     this.follow(++this.turn);
   }
 
   close() {
     this.turn++; this.el.hidden = true; this.id = this.who = null; this.pic.removeAttribute("src"); document.body.classList.remove("dashing"); this.sleep();
-    if (this.back) scrollTo(0, this.back[0]);
-    this.back = null;
     if (document.fullscreenElement) document.exitFullscreen();
   }
 
@@ -84,6 +82,7 @@ export class DriverCard {
 
   mine(me) {
     this.me.hidden = !this.name;
+    this.el.classList.toggle("mine", !!me);
     this.me.setAttribute("aria-pressed", String(!!me));
     this.me.textContent = me ? this.T("This is me ✓") : this.T("This is me");
   }
@@ -121,7 +120,7 @@ export class DriverCard {
     if (this.list.querySelector("button:active")) return;  // a button that is about to be pressed must not be taken away
     const n = wide.matches ? room(this.list, 2) : cars.length, at = cars.findIndex(c => c.id === this.id);
     const from = between(at - Math.floor(n / 2), 0, Math.max(0, cars.length - n)), best = Math.min(...cars.map(c => c.best ?? Infinity));
-    this.list.replaceChildren(...cars.slice(from, from + n).map(c => h("li", { class: (c.id === this.id ? "on " : "") + (c.bot ? "" : "person") }, h("button", { type: "button", onclick: () => this.onpick(c.id) },
+    this.list.replaceChildren(...cars.slice(from, from + n).map(c => h("li", { class: (c.id === this.id ? "on " : "") + (c.bot ? "" : "person") + (c.id === this.id && this.el.classList.contains("mine") ? " mine" : "") }, h("button", { type: "button", onclick: () => this.onpick(c.id) },
       h("b", {}, c.pos), h("span", {}, c.name), h("small", { class: "num" }, c.inPit ? this.T("pits") : c.pos === 1 ? "" : c.int ? this.gap(c.int) : ""), h("em", { class: "num" + (c.best && c.best === best ? " best" : "") }, lap(c.best))))));
   }
 
@@ -225,21 +224,15 @@ export class DriverCard {
       h("td", { class: "num" }, x.pos + "."), h("td", { class: "num" }, Math.round(x.top)))));
   }
 
-  /** What the player did on this server so far. One line on the dashboard, everything when they are not on track. */
+  /** What the player did on this server so far, in one line. The rest is on their own page. */
   history() {
-    const { T } = this, all = this.players(), p = all?.drivers.find(x => x.id === this.who), dash = this.id != null;
+    const { T } = this, all = this.players(), p = all?.drivers.find(x => x.id === this.who);
     this.pastKey = this.who + "|" + all?.drivers.length;
-    this.past.hidden = !p;
+    this.past.hidden = this.about.hidden = !p;
     if (!p) return this.past.replaceChildren();
-    if (!dash) this.sub.textContent = T("last here on {0}", this.day.format(new Date(p.seen + "T12:00")));
-    const clean = p.laps ? Math.round(p.clean / p.laps * 100) : 0;
-    const own = key => Math.min(...p.times.filter(y => y.key === key && y.ms).map(y => y.ms));
-    const rank = key => all.drivers.map(x => Math.min(...x.times.filter(y => y.key === key && y.ms).map(y => y.ms))).filter(isFinite).sort((a, b) => a - b).indexOf(own(key)) + 1;
-    const here = isFinite(own(all.track)) && [T("Best lap on this track"), `${lap(own(all.track) / 1000)} · ${rank(all.track)}.`];
-    const facts = [here, [T("Races"), p.races], [T("Wins"), p.wins], [T("Podiums"), p.podiums], [T("Laps"), p.laps], [T("Without cuts"), clean + "%"], [T("Distance"), `${p.km} km`], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : T("after 20 km")], [T("Hits with cars"), p.contacts], [T("Hits with walls"), p.walls]].filter(Boolean);
-    const times = [...p.times].sort((a, b) => (b.key === all.track) - (a.key === all.track) || b.laps - a.laps);
-    this.past.replaceChildren(h("h3", {}, T("On this server so far")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "num" }, v)))),
-      !dash && times.length ? h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Car"), T("Best lap"), T("Among everybody"), T("Laps")].map(x => h("th", {}, x)))),
-        h("tbody", {}, times.map(t => h("tr", { class: t.key === all.track ? "here" : "" }, h("td", {}, t.track), h("td", {}, t.car), h("td", { class: "num" }, lap(sec(t.ms))), h("td", { class: "num" }, t.ms && t.ms === own(t.key) ? rank(t.key) + "." : "–"), h("td", { class: "num" }, t.laps)))))) : "");
+    this.about.href = "#drivers/" + p.id;
+    const facts = [isFinite(bestOf(p, all.track)) && [T("Best lap on this track"), `${lap(bestOf(p, all.track) / 1000)} · ${rankOf(all, p, all.track)}.`], [T("Races"), p.races], [T("Wins"), p.wins], [T("Podiums"), p.podiums], [T("Laps"), p.laps],
+      [T("Without cuts"), (p.laps ? Math.round(p.clean / p.laps * 100) : 0) + "%"], [T("Distance"), `${p.km} km`], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : T("after 20 km")], [T("Hits with cars"), p.contacts], [T("Hits with walls"), p.walls]].filter(Boolean);
+    this.past.replaceChildren(h("h3", {}, T("On this server so far")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "num" }, v)))));
   }
 }

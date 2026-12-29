@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import schema
 from .archive import Archive
+from .blocked import Blocked
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import ONCE, GROUP_ORDER, Game
@@ -122,6 +123,9 @@ class Auth:
                 save_private(self.sessions_file, self.sessions)
 
 
+ACCENTS = ("yellow", "orange", "red", "pink", "purple", "blue", "green")  # as in web/accent.js
+
+
 class App:
     def __init__(self, data, state, ac_url, guard_url, share=None, friends=False, archive=None):
         self.store = Store(data, Path(state) / "backups")
@@ -131,12 +135,13 @@ class App:
         password = lambda: self.game.password(admin=True)  # noqa: E731
         self.server = (Original if self.game.original else Plain)(ac_url, password, self.game, self.restart, keep=lambda: self.friends.load()["stats"]) if self.game.plain else Server(ac_url, password)
         self.dirty_file = Path(state) / "changed-at"
-        self.safety_file = Path(state) / "safety-car"
+        self.safety_file, self.accent_file = Path(state) / "safety-car", Path(state) / "accent"
         self.lock = threading.RLock()
         self.friends = Friends(Path(state), Path(share) if share else None, friends)
         self.mods = Mods(self.game, self.changed, self.friends)
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
         self.archive = Archive(self, Path(state), Path(archive) if archive else None)
+        self.blocked = Blocked(self, Path(state))
 
     # ------------------------------------------------------------ helpers
 
@@ -172,6 +177,14 @@ class App:
         except (OSError, ValueError):
             pass
         return 0
+
+    def accent(self):
+        """The colour of the page, for everybody who opens it. The friends' page has one for each browser instead."""
+        try:
+            name = self.accent_file.read_text().strip()
+        except (OSError, ValueError):
+            name = ""
+        return name if name in ACCENTS else ACCENTS[0]
 
     def try_ask(self, path):
         try:
@@ -321,6 +334,12 @@ class App:
             self.changed()
         return {"message": "Saved. It applies from the next start."}
 
+    def post_accent(self, d):
+        if d.get("name") not in ACCENTS:
+            raise BadRequest("Pick a colour from the list.")
+        self.accent_file.write_text(d["name"])
+        return {"ok": True}
+
     def post_reveal(self, d):
         return {"password": self.game.password()}
 
@@ -388,6 +407,16 @@ class App:
                 raise BadRequest("Type a command.")
             return {"output": self.server.command(text) or "Done. The server gave no reply."}
         raise BadRequest("Unknown action.")
+
+    def get_blocked(self, q):
+        return self.blocked.state()
+
+    def post_block(self, d):
+        name = self.blocked.add(d.get("id", ""))
+        return {"message": f"{name} is blocked." if name else "Blocked."}
+
+    def post_unblock(self, d):
+        return {"message": "Unblocked. They can join again." if self.blocked.remove(d.get("id", "")) else "Unblocked. They can join again from the next start of the server."}
 
     def post_class(self, d):
         self.game.save_class(str(d.get("key", "")), str(d.get("title", "")), str(d.get("description", "")), [str(m) for m in d.get("models", [])],
@@ -575,7 +604,7 @@ def make_handler(app):
             if not url.path.startswith("/api/"):
                 return self.page("index.html" if url.path == "/" else url.path.lstrip("/"))
             if url.path == "/api/session":
-                return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open})
+                return self.reply(200, {"in": app.auth.valid(self.token()), "setup": not app.auth.configured, "setupOpen": app.auth.setup_open, "accent": app.accent()})
             if not app.auth.valid(self.token()):
                 raise Denied
             if url.path == "/api/preview":

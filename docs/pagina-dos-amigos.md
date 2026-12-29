@@ -104,6 +104,25 @@ Precisas de um nome que aponte para tua casa, por exemplo um grátis do [DuckDNS
 
 O proxy usa as portas 80 e 443. Se já funciona para outros sites, não há nada para abrir no router. **Não encaminhes a 8097**: sem o proxy não há HTTPS.
 
+## O que há na página
+
+A primeira página só tem a corrida. O resto está em separadores, e cada um só aparece quando há alguma coisa para lá pôr:
+
+| Separador | O que tem |
+|---|---|
+| **Ao vivo** | O mapa e os tempos. Por baixo do mapa, uma linha discreta com as próximas pistas e a corrida que está a ganhar a votação |
+| **Pilotos** | Toda a gente que já correu aqui, cada um com uma [página dele](#a-página-de-um-piloto) |
+| **Classificação** | Os [pontos](#classificação), com os três primeiros num pódio, e o recorde de cada pista |
+| **Corridas feitas** | [Todas as corridas](#corridas-feitas), com o replay |
+| **Votar** | [A próxima corrida](#votar-na-próxima-corrida) |
+| **Mods para sacar** | [Os downloads](#como-funcionam-os-downloads) |
+
+Enquanto há uma corrida, o mapa fica ao lado dos pilotos e continua a mexer.
+
+- **Sou eu**, na página de um piloto, dá a essa pessoa um separador e uma cor só dela no mapa, nos tempos, nas tabelas e nos resultados. Fica só naquele browser e não é uma conta: só se lembra do nome.
+- **Cor:** ao lado da língua há sete à escolha. Nesta página, cada browser guarda a sua. Na Pitwall fica guardada no servidor, igual em todos os aparelhos.
+- **As próximas pistas** só aparecem com o AssettoServer-AI-Race, e só quando ele muda de pista sozinho (`RacesPerTrack` ou `MinutesPerTrack` no `rotation.yml`). Se a ordem for à sorte, a página diz isso.
+
 ## Um botão para entrar na corrida
 
 Em **Amigos → Endereço do jogo**, escreve o nome que aponta para tua casa, por exemplo `o-teu-nome.duckdns.org`. Com o servidor ligado, a página mostra **Entrar na corrida**. Abre o Content Manager no teu servidor, e é lá que se escreve a password. A Pitwall não a dá a ninguém.
@@ -121,7 +140,7 @@ A segunda também dá para a página de administração do servidor, por isso ma
 
 As duas coisas estão desligadas até as ligares em **Amigos**, e cada uma funciona sem a outra.
 
-- **Os amigos podem ligar o server:** com ele desligado, a página pede a password do servidor e liga-o. É a mesma que usam para entrar, por isso não há uma segunda para partilhar. Quem a confirma é a Pitwall; a página pública nunca a conhece. Arranca com a pista e a categoria que aparecem em cima.
+- **Os amigos podem ligar o server:** com ele desligado, há um botão no topo da página. Pede a password do servidor e liga-o. É a mesma que usam para entrar, por isso não há uma segunda para partilhar. Quem a confirma é a Pitwall; a página pública nunca a conhece. Arranca com a pista e a categoria que aparecem em cima.
 - **Desligar o server quando está vazio:** ao fim de 5, 10, 15, 30 ou 60 minutos só com bots, ou sem ninguém. Quem ainda está a carregar a pista conta como presente. Também conta quando foste tu a ligar o servidor. As duas páginas mostram quanto tempo falta. Quando alguém entra, o tempo volta ao início.
 
 Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia ligar.
@@ -147,7 +166,7 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 
 ## Classificação
 
-Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e as últimas corridas por baixo.
+Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e os três primeiros num pódio. Se os teus amigos não puderem ver as corridas feitas, as últimas aparecem por baixo.
 
 ![A classificação](leaderboard.png)
 
@@ -160,6 +179,8 @@ Liga em **Amigos → Classificação**. A página ganha um separador com os pont
 - Quem fizer menos de metade das voltas do vencedor não recebe nada.
 - **Podes mudar de ideias.** A Pitwall guarda como cada corrida acabou e calcula os pontos quando alguém abre a página, por isso outra lista de pontos também conta para as corridas já feitas.
 - **Tirar uma corrida**, por exemplo um teste, faz-se em **Últimas corridas**, na Pitwall.
+
+**Recordes por pista:** a volta mais rápida em cada pista, com quem a fez, o carro e o dia, e por quanto. Um dos últimos 7 dias aparece marcado como novo. Saem das estatísticas dos pilotos, por isso essas também têm de estar ligadas.
 
 Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página só mostra nomes, nunca contas.
 
@@ -194,9 +215,21 @@ As corridas vão para a pasta de estado da Pitwall, a não ser que lhe dês uma 
 
 As corridas que já tinhas passam para lá sozinhas.
 
-## Tudo sobre um piloto
+## A página de um piloto
 
-Carrega num nome da lista ou num carro do mapa. Abre-se um painel que enche a janela. No computador cabe tudo sem scroll, por isso pode ficar aberto num segundo monitor: carrega em **Ecrã inteiro**. O ecrã não se apaga. **Esc** fecha.
+![A página de um piloto, com a corrida ao lado](driver.png)
+
+Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
+
+- **Totais, forma recente, melhor volta em cada pista** e todas as corridas. Carrega numa corrida para a veres toda.
+- **Comparar com:** escreve um nome, ou escolhe-o. Põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
+- **Partilhar** copia um link. Pilotos, comparações e corridas têm todos um.
+
+As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Amigos**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.
+
+## Tudo sobre um carro em pista
+
+Carrega num nome dos tempos ou num carro do mapa. Abre-se um painel que enche a janela. No computador cabe tudo sem scroll, por isso pode ficar aberto num segundo monitor: carrega em **Ecrã inteiro**. O ecrã não se apaga. **Esc** fecha.
 
 - **Neste momento:** velocidade, mudança, rotações, pedais, e como vai a volta comparada com a melhor dele, naquele ponto da pista.
 - **O carro:** pneus, travões, combustível, motor, caixa, danos e forças. Vê em baixo.
@@ -204,7 +237,7 @@ Carrega num nome da lista ou num carro do mapa. Abre-se um painel que enche a ja
 - **Volta a volta:** as voltas desde o início da sessão, com setores, posição e velocidade máxima.
 - **Neste servidor até agora:** corridas, vitórias, pódios, distância, segurança e a melhor volta em cada pista.
 
-Com **Sou eu**, o painel abre sozinho sempre que estiveres em pista. Fica só naquele browser e não é uma conta: só se lembra do nome.
+Com **Sou eu**, o painel abre sozinho sempre que estiveres em pista.
 
 ### Pneus, travões, combustível e danos
 
@@ -223,8 +256,6 @@ Os teus amigos não instalam nada. Quando entram, o [Custom Shaders Patch](https
 - **Os bots** só têm o desgaste dos pneus.
 
 A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` e não mexe no resto do ficheiro. Se desligares, sai de lá.
-
-Por baixo da corrida há uma lista de quem já correu no servidor, que também funciona com ele desligado. Podes desligar estas estatísticas em **Amigos**. As contas Steam nunca aparecem.
 
 *Bom saber:* os tempos por volta vêm do jogo e são exatos. Os setores e as diferenças são calculados pela posição dos carros, cinco vezes por segundo, por isso podem falhar por centésimos. Com o AssettoServer-AI-Race, os dados ao vivo precisam de `LiveView: true` em `cfg/plugin_web_portal_cfg.yml`, que já vem assim.
 

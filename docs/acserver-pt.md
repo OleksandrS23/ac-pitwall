@@ -12,7 +12,7 @@ Se puderes escolher, usa o [AssettoServer normal](assettoserver-pt.md): faz mais
 
 | | |
 |---|---|
-| **Funciona igual** | Mapa em direto, tempos e voltas, sessões, chat, expulsar, pistas, categorias, corridas guardadas, regras só para uma corrida, mods, desfazer, as corridas feitas com o seu replay, e a página dos amigos com a votação, a classificação e o painel de cada piloto. |
+| **Funciona igual** | Mapa em direto, tempos e voltas, sessões, chat, expulsar e bloquear, pistas, categorias, corridas guardadas, regras só para uma corrida, mods, desfazer, as corridas feitas com o seu replay, e a página dos amigos com a votação, a classificação e o painel de cada piloto. |
 | **Guardado pela Pitwall** | Estatísticas dos pilotos, como no [AssettoServer normal](assettoserver-pt.md#bom-saber). |
 | **Só a partir do próximo arranque** | Hora do dia, céu e aderência. Este servidor não os consegue mudar enquanto corre. |
 | **Não há** | Chuva, bots de corrida, safety car, setores, paragens nas boxes, ping, e as definições que só o AssettoServer tem. |

@@ -136,6 +136,15 @@ class League(threading.Thread):
             {"id": k, "table": sorted(people.values(), key=lambda p: (-p["points"], -p["wins"], -p["podiums"], p["best"], p["name"] or "")), "races": shown[:-16:-1]}
             for k, (people, shown) in sorted(boards.items(), key=lambda x: (order.get(x[0], len(order)), x[0].lower()))]}
 
+    def races_of(self, who):
+        """Every race of one driver, by the name used for them on the friends' page, the newest first."""
+        d, out = self.app.friends.load(), []
+        for race in reversed(self.load()["races"]):
+            for r, place, n in score(race, d):
+                if r["account"] and alias(d["salt"], r["account"]) == who:
+                    out.append({"at": race["at"], "track": race["track"], "class": race["class"], "of": len([x for x in race["rows"] if d["against"] != "people" or not x["bot"]]), "place": place, "points": n, "best": _ms(r["best"])})
+        return out
+
     def recent(self):
         """For Pitwall itself: the last races, to take one out."""
         d = self.app.friends.load()

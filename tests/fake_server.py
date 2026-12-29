@@ -11,6 +11,7 @@ class Fake:
     def __init__(self, data, password="teste-admin", lap=110):
         self.data, self.password = data, password
         self.lap = lap
+        self.per = 0  # races on a track before the next one, 0: it stays
         self.running, self.calls, self.asked, self.tracks, self.t0 = True, [], [], None, time.time()
         self.people, self.done, self.last = 1, 0, None
 
@@ -82,7 +83,7 @@ class Fake:
         text = (self.data / "rotation.yml").read_text("utf-8")
         tracks = self.tracks if self.tracks is not None else [l.strip()[2:] for l in text.splitlines() if l.strip().startswith("- ")]
         track, _, cls = (self.data / "current-preset").read_text().strip().partition("+")
-        return {"rotation": {"active": True, "current": track, "runningClass": cls, "tracks": tracks, "racesDone": self.done, "changing": False}}
+        return {"rotation": {"active": True, "current": track, "runningClass": cls, "tracks": tracks, "racesDone": self.done, "racesPerTrack": self.per, "minutesLeft": None, "changing": False}}
 
     def answer(self, method, path, body, headers):
         self.asked.append(path)

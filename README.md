@@ -39,6 +39,7 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 | **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
 | **Past races** | How each race ended, lap by lap, with a replay on the map. Kept for as long as you choose. |
 | **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line for the map and the bots and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
+| **Blocked players** | Block somebody for good, from the map or from the list of who drove here, and undo it just as easily. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
 
 ![Settings in categories](docs/settings.png)
@@ -63,9 +64,15 @@ A dashboard that fills a second monitor: gaps, lap by lap, sectors with AssettoS
 
 ![The dashboard of a driver](docs/friends.png)
 
+### A page for each driver
+
+Races, recent form and best laps of everybody who ever raced on the server, with the race still running at the side. Compare two drivers, or send a link to one.
+
+![The page of a driver, with the race at the side](docs/driver.png)
+
 ### Points by month and by year
 
-A table for each kind of race, with your own list of points.
+A table for each kind of race, with your own list of points, and the record of each track.
 
 ![The leaderboard](docs/leaderboard.png)
 

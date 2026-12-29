@@ -204,7 +204,7 @@ def profiles(file, secret, tracks, cars):
         times = []
         for key, t in (p.get("Tracks") or {}).items():
             track, _, car = key.partition("|")
-            times.append({"key": track, "track": tracks.get(track, track), "car": cars.get(car, car), "model": car, "ms": (t.get("Best") or {}).get("Ms"), "laps": t.get("Laps", 0), "clean": t.get("CleanLaps", 0)})
+            times.append({"key": track, "track": tracks.get(track, track), "car": cars.get(car, car), "model": car, "ms": (t.get("Best") or {}).get("Ms"), "at": str((t.get("Best") or {}).get("Date") or "")[:10], "laps": t.get("Laps", 0), "clean": t.get("CleanLaps", 0)})
         out.append({"id": alias(secret, account), "name": p.get("Name") or "?", "km": round(p.get("Km") or 0), "seen": str(p.get("LastSeen") or "")[:10], "safety": safety(p), "times": sorted(times, key=lambda t: -t["laps"]),
                     **{k: p.get(v, 0) for k, v in (("laps", "Laps"), ("clean", "CleanLaps"), ("races", "Races"), ("finishes", "Finishes"), ("wins", "Wins"), ("podiums", "Podiums"), ("contacts", "CarContacts"), ("walls", "WallContacts"), ("cuts", "Cuts"))}})
     return sorted(out, key=lambda p: (-p["wins"], -p["podiums"], -p["km"]))

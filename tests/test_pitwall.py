@@ -20,8 +20,8 @@ from fake_server import Fake, race  # noqa: E402
 from pitwall import drivers, files, friends, guard, schema  # noqa: E402
 from pitwall.vote import Closed  # noqa: E402
 from pitwall.archive import Archive  # noqa: E402
-from pitwall.app import App, host_ok, make_handler  # noqa: E402
-from pitwall.feed import make_feed  # noqa: E402
+from pitwall.app import ACCENTS, App, host_ok, make_handler  # noqa: E402
+from pitwall.feed import Feed, make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
 from pitwall.game import GROUP_ORDER, GROUPS, group_of  # noqa: E402
 
@@ -414,7 +414,7 @@ class Web(Page):
         code = Path(__file__).parent.parent
         pt = json.loads((code / "web/pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
         same = {"ABS", "DRS", "Hz", "", "min", "s", "m", "km/h", "%", "± %", "×", "°", "°C"}
-        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', "".join((code / "web" / f).read_text(encoding="utf-8") for f in ("app.js", "races.js"))))
+        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', "".join((code / "web" / f).read_text(encoding="utf-8") for f in ("app.js", "races.js", "accent.js"))))
         for f in [*schema.SERVER_FIELDS.values(), *schema.BOT_FIELDS.values(), *schema.TRAITS]:
             used |= {f["label"], f.get("help") or "", f.get("unit") or "", *(o[1] for o in f.get("options", []))}
         used |= {g["title"] for g in schema.SERVER + schema.BOTS}
@@ -432,7 +432,7 @@ class Web(Page):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "archive", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
+        for name in ("app", "archive", "blocked", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))
@@ -449,9 +449,20 @@ class Web(Page):
     def test_the_friends_page_is_translated(self):
         web = Path(__file__).parent.parent / "web"
         pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
-        used = {t for f in ("friends.js", "driver.js", "races.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
+        used = {t for f in ("friends.js", "driver.js", "races.js", "people.js", "accent.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
+
+    def test_the_colour_is_kept_on_the_server(self):
+        colour = lambda: self.get("session")["accent"]  # noqa: E731
+        self.assertEqual(colour(), "yellow")
+        self.assertEqual(self.post("accent", name="green")[0], 200)
+        self.assertEqual(colour(), "green")
+        self.assertEqual((self.post("accent", name="beige")[0], self.post("accent")[0], colour()), (400, 400, "green"))
+        self.app.accent_file.write_text("nonsense")
+        self.assertEqual(colour(), "yellow")
+        web = re.search(r"ACCENTS = \{(.*?)\}", (Path(__file__).parent.parent / "web/accent.js").read_text("utf-8"), re.S)[1]
+        self.assertEqual(tuple(re.findall(r"(\w+): ", web)), ACCENTS)
 
     def test_the_page_knows_its_version(self):
         self.assertEqual(self.get("schema")["version"], os.environ.get("PITWALL_VERSION", "dev"))
@@ -467,6 +478,34 @@ class Web(Page):
         self.assertIn("changed", self.post("file", path="rotation.yml", text="x", stamp=f["stamp"])[1]["error"])
         f = self.get("file?path=rotation.yml")
         self.assertEqual(self.post("file", path="rotation.yml", text=f["text"] + "# ola\n", stamp=f["stamp"])[0], 200)
+
+    def test_block_and_unblock(self):
+        ana, rui = "76561190000000001", "76561190000000002"
+        f = self.root / "blacklist.txt"
+        f.write_text("// not these\n76561190000000009")  # without a new line at the end
+        (self.root / "stats").mkdir(exist_ok=True)
+        (self.root / "stats/players.json").write_text(json.dumps({rui: {"Name": "Rui", "LastSeen": "2026-01-02"}, ana: {"Name": "Ana", "LastSeen": "2026-01-01"}}))
+        node = f.stat().st_ino
+        self.assertEqual(self.get("blocked"), {"blocked": [{"id": "76561190000000009", "name": ""}], "drivers": [{"id": rui, "name": "Rui"}, {"id": ana, "name": "Ana"}]})
+        self.assertEqual(self.post("block", id=ana)[1]["message"], "Ana Duarte is blocked.")
+        self.assertEqual(self.fake.calls[-1], ("/api/admin/server", {"action": "kick", "id": 0}))
+        calls = len(self.fake.calls)
+        self.assertEqual(self.post("block", id=f"https://steamcommunity.com/profiles/{rui}/")[1]["message"], "Rui is blocked.")
+        self.assertEqual(self.post("block", id=rui)[0], 200)
+        self.assertEqual(len(self.fake.calls), calls)  # not on the server: nobody to kick
+        self.assertEqual(f.read_text(), f"// not these\n76561190000000009\n{ana}\n{rui}\n")
+        self.assertEqual(f.stat().st_ino, node)  # AssettoServer does not notice a new file in its place
+        self.assertEqual([p["name"] for p in self.get("blocked")["blocked"]], ["Rui", "Ana Duarte", ""])
+        self.assertFalse(self.get("live")["pending"])
+        self.assertEqual(self.post("unblock", id=ana)[1]["message"], "Unblocked. They can join again.")
+        self.assertEqual(f.read_text(), f"// not these\n76561190000000009\n{rui}\n")
+        self.assertEqual(self.post("unblock", id=ana)[0], 400)
+        for bad in ("", "123", "Ana", "76561190000000001\n1", "https://steamcommunity.com/id/ana", "https://example.com/profiles/76561190000000001", None):
+            self.assertEqual(self.post("block", id=bad)[0], 400, bad)
+        self.assertEqual(self.get("history")[0]["label"], "Unblocked: Ana Duarte")
+        f.unlink()
+        self.assertEqual(self.post("block", id=ana)[0], 200)
+        self.assertEqual((f.read_text(), self.get("live")["pending"]), (ana + "\n", True))  # a running server does not see a new file
 
     def test_safety_car(self):
         self.assertEqual(self.get("live")["safetyCar"], 0)
@@ -1171,6 +1210,7 @@ class FriendsPage(Page):
         self.assertEqual(cast("Drift", ip="203.0.113.7"), 200)
         for wrong in (("Karts",), ("F1", "alg+drift"), ("any", "alg+f1"), ("F1", "any", "nope")):
             self.assertEqual(cast(*wrong), 409, wrong)
+        self.assertEqual(v.brief()["lead"], {"kind": "F1", "race": None, "votes": 2})  # one for a track, one for any
         self.assertEqual({k["id"]: (k["votes"], k["any"], [r["votes"] for r in k["races"]]) for k in seen()["kinds"]}, {"F1": (2, 1, [1]), "Drift": (1, 1, [0]), "Other": (0, 0, [0])})
         self.assertNotIn("203.0.113", json.dumps(list(v.ballot.votes)))
         self.assertEqual(json.loads(self.visit("/api/live")[1])["vote"]["kinds"][0], {"id": "F1", "votes": 2})
@@ -1368,6 +1408,58 @@ class FriendsPage(Page):
         for path in ("/api/driver/0", "/api/drivers", "/api/picture/0"):
             self.assertEqual(self.visit(path)[0], 403, path)
 
+    def test_the_page_of_a_driver(self):
+        (self.root / "stats").mkdir(exist_ok=True)
+        (self.root / "stats/players.json").write_text(json.dumps({a: {"Name": n, "Laps": 9, "Races": 2, "Tracks": {}} for a, n in (("111", "Ana"), ("222", "Rui"), ("333", "Eva"))}))
+
+        def person(who):
+            self.site.kept.clear()
+            code, raw = self.visit("/api/person/" + who)
+            self.assertNotIn(b"111", raw)  # never the account
+            return json.loads(raw)["races"] if code == 200 else code
+        self.turn_on(stats=True, league=True)
+        ids = {p["name"]: p["id"] for p in json.loads(self.visit("/api/drivers")[1])["drivers"]}
+        self.assertEqual(person(ids["Ana"]), [])
+        now = time.time() // 1 - 9 * 86400
+        kept = None
+        for t, state in race(self.fake, self.GRID, at="1"):
+            kept = self.app.archive.look(state, now + t) or kept
+            self.app.league.look(state, now + t + 7)  # each writes it down at its own moment
+        rows = state["lastRace"]["rows"]
+        place = [r["name"] for r in rows].index("Ana") + 1
+        only, = person(ids["Ana"])
+        self.assertEqual((only["place"], only["of"], only["track"], only["class"], only["id"]), (place, 4, "Alg", "GT", None))
+        self.assertGreater(only["best"], 1000)
+        self.post("archive", on=True, days=30, friends=True)
+        self.assertEqual([(r["place"], r["id"]) for r in person(ids["Ana"])], [(place, kept)])  # one race, not two
+        later = self.drive(now + 86400, at="2")  # the points do not know this one
+        self.assertEqual([(r["id"], r["points"] is None) for r in person(ids["Ana"])], [(later, True), (kept, False)])
+        self.assertEqual((len(person(ids["Rui"])), person(ids["Eva"])), (2, []))
+        self.assertEqual((person("0" * 12), person("../config"), person("111")), (404, 404, 404))
+        self.turn_on(stats=False, league=True)
+        self.assertEqual(person(ids["Ana"]), 404)
+
+    def test_what_comes_next(self):
+        feed, f = Feed(self.app), self.fake
+        titles, classes = {"alg": "Alg", "est": "Est"}, {"gt": "GT", "drift": "Drift"}
+        look = lambda: feed._next(titles, classes)  # noqa: E731
+        f.per, f.done = 3, 1
+        (self.root / "current-preset").write_text("alg+gt")
+        f.tracks = ["alg", "est+drift", "est"]
+        self.assertEqual(look(), {"random": False, "left": 2, "tracks": ["Est · Drift", "Est"]})
+        f.tracks = ["est", "alg", "est+drift"]
+        self.assertEqual(look()["tracks"], ["Est · Drift", "Est"])  # and round again
+        self.turn_on()
+        self.assertEqual(json.loads(self.visit("/api/live")[1])["next"]["left"], 2)
+        f.per = 0
+        self.assertIsNone(look())  # it stays on this track until somebody changes it
+        f.per, f.tracks = 3, ["alg"]
+        self.assertIsNone(look())
+        f.tracks = ["alg", "est"]
+        rules = self.root / "rotation.yml"
+        rules.write_text(rules.read_text() + "Random: true\n")
+        self.assertEqual(look(), {"random": True, "left": None, "tracks": []})
+
     def test_the_code_for_everything(self):
         self.turn_on(all=True)
         d = json.loads(self.visit("/api/site")[1])
@@ -1473,9 +1565,10 @@ class Drivers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "players.json"
             f.write_text(json.dumps({"76561190000000001": {"Name": "Z\u00e9", "Laps": 10, "CleanLaps": 8, "Km": 50.4, "Wins": 1, "RecentKm": 40, "RecentIncidents": 10, "LastSeen": "2026-12-27T18:47:39Z",
-                                                                   "Tracks": {"spa-2022|kart": {"Best": {"Ms": 150000}, "Laps": 9, "CleanLaps": 8}, "x|y": {"Best": None, "Laps": 1}}}, "7": {"Name": "Never drove", "Laps": 0}}))
+                                                                   "Tracks": {"spa-2022|kart": {"Best": {"Ms": 150000, "Date": "2026-12-20T21:00:00Z"}, "Laps": 9, "CleanLaps": 8}, "x|y": {"Best": None, "Laps": 1}}}, "7": {"Name": "Never drove", "Laps": 0}}))
             p, = drivers.profiles(f, "salt", {"spa-2022": "Spa"}, {"kart": "Kart 270"})
             self.assertEqual((p["name"], p["km"], p["seen"], p["safety"], p["times"][0]["track"], p["times"][0]["car"], p["times"][1]["ms"]), ("Z\u00e9", 50, "2026-12-27", {"class": "B", "points": 3.0}, "Spa", "Kart 270", None))
+            self.assertEqual([t["at"] for t in p["times"]], ["2026-12-20", ""])
             self.assertNotIn("7656", json.dumps(p))
             self.assertEqual(drivers.profiles(Path(tmp) / "none.json", "salt", {}, {}), [])
 

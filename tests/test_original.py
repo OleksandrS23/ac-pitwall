@@ -165,6 +165,13 @@ class Server(unittest.TestCase):
             with self.assertRaisesRegex(BadRequest, "original|Unknown"):
                 self.app.post_action(bad)
 
+    def test_block(self):
+        self.restart()
+        self.app.post_block({"id": RUI})
+        self.fake.join(1, "Rui", RUI)
+        self.assertTrue(until(lambda: not self.fake.people))
+        self.assertIn("next start", self.app.post_unblock({"id": RUI})["message"])
+
     def test_change_track(self):
         self.restart()
         self.app.game.add_track("park", "", "Park")
