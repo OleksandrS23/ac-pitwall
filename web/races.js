@@ -31,15 +31,29 @@ export function spot(car, t, step) {
 /** The last thing that was true at a moment, from a list of [moment, value]. */
 const then = (list, k) => { let v = null; for (const [at, x] of list) { if (at > k) break; v = x; } return v; };
 
-/** Everything about one race. actions: the buttons at the top. page(name): the link to all about a driver, or null. The caller calls destroy() when it goes away. */
+/** Small status pill for a traced lap: clean, cut, pit, or unconfirmed. */
+export function markBadge(T, mark) {
+  const m = mark === "clean" || mark === "cut" || mark === "pit" ? mark : "unknown";
+  const label = { clean: T("Clean"), cut: T("Cut"), pit: T("Pits"), unknown: T("Unconfirmed") }[m];
+  return h("span", { class: "mark " + m }, label);
+}
+
+const fastestOf = laps => {
+  const all = (laps || []).slice().sort((a, b) => (a.mark !== "clean") - (b.mark !== "clean") || a.ms - b.ms);
+  return all[0] || null;
+};
+
+/** Everything about one race. actions: the buttons at the top. page(name): the link to all about a driver, or null. compare(trackKey, lapId, againstId): link to compare two laps. The caller calls destroy() when it goes away. */
 export class RaceView {
-  constructor(race, { T, lang, me = "", actions = [], page = () => null }) {
-    Object.assign(this, { T, race, page });
+  constructor(race, { T, lang, me = "", actions = [], page = () => null, compare = null }) {
+    Object.assign(this, { T, race, page, compare });
     this.own = race.cars.find(c => !c.bot && c.name === me);
     this.list = race.cars.filter(c => c.place).sort((a, b) => a.place - b.place);
     this.rest = race.cars.filter(c => !c.place);
     this.picked = (this.list.find(c => c.name === me) || this.list.find(c => !c.bot) || this.list[0] || race.cars[0]).id;
     this.kind = "places";
+    this.sessionTab = "Race";
+    this.sessionDriver = null;
     const when = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { dateStyle: "long", timeStyle: "short" }).format(race.at * 1000), first = this.list[0];
     const fast = this.list.filter(c => c.best).sort((a, b) => a.best - b.best)[0];
     this.table = h("div", { class: "table laps outcome" }); this.chart = h("div", { class: "racechart" }); this.lapbox = h("div"); this.title = h("h2"); this.link = h("span");
@@ -118,14 +132,22 @@ export class RaceView {
 
   drawTable() {
     const { T } = this, best = Math.min(...this.list.map(c => c.best || Infinity)), grid = this.list.some(c => c.grid), stops = this.list.some(c => c.stops), hits = this.race.touches;
+    const raceSess = (this.race.sessions || []).find(s => s.kind === "Race"), fastLap = raceSess && fastestOf(raceSess.laps);
+    const compareFor = c => {
+      if (!this.compare || !this.race.trackKey || !raceSess || c.bot) return null;
+      const mine = fastestOf(raceSess.laps.filter(l => l.name === c.name));
+      return mine && this.compare(this.race.trackKey, mine.id, fastLap && mine.id !== fastLap.id ? fastLap.id : "");
+    };
+    const allRows = [...this.list, ...this.rest], links = new Map(allRows.map(c => [c.id, compareFor(c)])), hasCompare = [...links.values()].some(Boolean);
     // the middle lap says more about the pace than the average, which one accident spoils
     const pace = c => { const all = c.history.slice(1).map(x => x.ms).sort((a, b) => a - b); return all.length > 1 ? all[Math.floor(all.length / 2)] : null; };
     const gained = c => { if (!c.grid || !c.place) return "–"; const n = c.grid - c.place; return h("span", { class: n > 0 ? "good" : n < 0 ? "bad" : "" }, n > 0 ? `▲ ${n}` : n < 0 ? `▼ ${-n}` : "="); };
-    const heads = ["", T("Name"), T("Laps"), T("Gap"), T("Best lap"), T("Usual pace"), grid && T("Grid"), grid && T("Places won"), stops && T("Pit stops"), hits && T("Touches")].filter(x => x !== false && x != null);
-    this.table.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))), h("tbody", {}, [...this.list, ...this.rest].map(c => h("tr", { class: (c.id === this.picked ? "here" : "") + (c === this.own ? " mine" : "") },
+    const heads = ["", T("Name"), T("Laps"), T("Gap"), T("Best lap"), T("Usual pace"), grid && T("Grid"), grid && T("Places won"), stops && T("Pit stops"), hits && T("Touches"), hasCompare && ""].filter(x => x !== false && x != null);
+    this.table.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, heads.map(x => h("th", {}, x)))), h("tbody", {}, allRows.map(c => h("tr", { class: (c.id === this.picked ? "here" : "") + (c === this.own ? " mine" : "") },
       h("td", {}, h("b", {}, c.place ?? "–")), h("td", {}, h("button", { type: "button", class: "link", "aria-pressed": String(c.id === this.picked), onclick: () => this.pick(c.id) }, c.name), h("small", {}, [c.car, c.bot && "bot", !c.place && T("not in the result")].filter(Boolean).join(" · "))),
       h("td", { class: "num" }, c.laps), h("td", { class: "num" }, c.place === 1 ? "" : c.gap || "–"), h("td", { class: "num" + (c.best && c.best === best ? " best" : "") }, lap(c.best && c.best / 1000)), h("td", { class: "num" }, lap(pace(c) && pace(c) / 1000)),
-      grid && h("td", { class: "num" }, c.grid ?? "–"), grid && h("td", { class: "num" }, gained(c)), stops && h("td", { class: "num" }, c.stops), hits && h("td", { class: "num" }, hits.filter(x => x.who === c.name || x.other === c.name).length))))));
+      grid && h("td", { class: "num" }, c.grid ?? "–"), grid && h("td", { class: "num" }, gained(c)), stops && h("td", { class: "num" }, c.stops), hits && h("td", { class: "num" }, hits.filter(x => x.who === c.name || x.other === c.name).length),
+      hasCompare && h("td", { class: "num" }, links.get(c.id) && h("a", { class: "btn small", href: links.get(c.id) }, T("Compare"))))))));
   }
 
   // ------------------------------------------------ lap by lap
@@ -179,8 +201,61 @@ export class RaceView {
     });
     svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
     this.chart.replaceChildren(h("div", { class: "chartbox" }, svg, tip));
-    this.lapbox.replaceChildren(h("details", { class: "more" }, h("summary", {}, T("Every lap of {0}", me.name)), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Lap"), T("Time"), T("Place")].map(t => h("th", {}, t)))),
-      h("tbody", {}, me.history.map(q => h("tr", {}, h("td", { class: "num" }, q.n), h("td", { class: "num" + (q.ms === me.best ? " best" : "") }, lap(q.ms / 1000) + (q.pit ? ` · ${T("pits")}` : "")), h("td", { class: "num" }, q.pos ?? "–"))))))));
+    this.drawLaps(me);
+  }
+
+  drawLaps(me = this.race.cars[this.picked]) {
+    const { T, race } = this, sessions = race.sessions || [];
+    const tabs = [...new Set([...sessions.map(s => s.kind), ...(race.cars.some(c => c.history.length) ? ["Race"] : [])])];
+    if (!tabs.includes(this.sessionTab)) this.sessionTab = tabs.includes("Race") ? "Race" : tabs[0];
+    const bar = tabs.length > 1 ? h("div", { class: "segments sessiontabs", role: "group", "aria-label": T("Sessions") }, tabs.map(k => h("button", { type: "button", class: "btn", "aria-pressed": String(k === this.sessionTab), onclick: () => { this.sessionTab = k; this.drawLaps(me); } }, T(k)))) : "";
+    const sess = sessions.find(s => s.kind === this.sessionTab), fast = sess && fastestOf(sess.laps);
+    const link = sl => this.compare && race.trackKey && sl ? this.compare(race.trackKey, sl.id, fast && sl.id !== fast.id ? fast.id : "") : null;
+
+    if (this.sessionTab === "Race") {
+      const mine = sess ? sess.laps.filter(l => l.name === me.name) : [];
+      const match = q => mine.find(l => l.n === q.n && Math.abs(l.ms - q.ms) <= 1) || mine.find(l => Math.abs(l.ms - q.ms) <= 1) || null;
+      const rows = me.history.map(q => ({ q, sl: match(q) }));
+      const hasMark = rows.some(r => r.sl || r.q.pit), hasCmp = rows.some(r => link(r.sl));
+      const heads = [T("Lap"), T("Time"), hasMark && T("Status"), T("Place"), hasCmp && ""].filter(x => x !== false);
+      return void this.lapbox.replaceChildren(bar, h("div", { class: "sessionlaps" }, h("h3", {}, T("Every lap of {0}", me.name)),
+        !rows.length ? h("p", { class: "muted" }, T("No laps in this session.")) :
+        h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map(t => h("th", {}, t)))),
+          h("tbody", {}, rows.map(({ q, sl }) => {
+            const href = link(sl);
+            return h("tr", {}, h("td", { class: "num" }, q.n), h("td", { class: "num" + (q.ms === me.best ? " best" : "") }, lap(q.ms / 1000)),
+              hasMark && h("td", {}, sl ? markBadge(T, sl.mark) : q.pit ? markBadge(T, "pit") : ""),
+              h("td", { class: "num" }, q.pos ?? "–"),
+              hasCmp && h("td", { class: "num" }, href && h("a", { class: "btn small", href }, T("Compare"))));
+          }))))));
+    }
+
+    if (!sess?.laps?.length) return void this.lapbox.replaceChildren(bar, h("div", { class: "sessionlaps" }, h("p", { class: "muted" }, T("No laps in this session."))));
+    const byDriver = new Map();
+    for (const l of sess.laps) byDriver.set(l.name, [...(byDriver.get(l.name) || []), l]);
+    const people = [...byDriver.entries()].map(([name, laps]) => ({ name, laps, best: fastestOf(laps), car: laps[0].car })).sort((a, b) => (a.best.mark !== "clean") - (b.best.mark !== "clean") || a.best.ms - b.best.ms);
+    if (!people.some(p => p.name === this.sessionDriver)) this.sessionDriver = people.find(p => p.name === me.name)?.name || people[0].name;
+    const picked = people.find(p => p.name === this.sessionDriver) || people[0], hasCmp = Boolean(this.compare && race.trackKey);
+    const dHeads = [T("Name"), T("Car"), T("Laps"), T("Best lap"), hasCmp && ""].filter(x => x !== false);
+    const lHeads = [T("Lap"), T("Time"), T("Car"), T("Status"), hasCmp && ""].filter(x => x !== false);
+    this.lapbox.replaceChildren(bar, h("div", { class: "sessionlaps" },
+      h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, dHeads.map(t => h("th", {}, t)))),
+        h("tbody", {}, people.map(p => {
+          const href = link(p.best);
+          return h("tr", { class: p.name === picked.name ? "here" : "" },
+            h("td", {}, h("button", { type: "button", class: "link", "aria-pressed": String(p.name === picked.name), onclick: () => { this.sessionDriver = p.name; this.drawLaps(me); } }, p.name)),
+            h("td", {}, p.car), h("td", { class: "num" }, p.laps.length),
+            h("td", { class: "num" + (fast && p.best.id === fast.id ? " best" : "") }, lap(p.best.ms / 1000)),
+            hasCmp && h("td", { class: "num" }, href && h("a", { class: "btn small", href }, T("Compare"))));
+        })))),
+      h("h3", {}, T("Every lap of {0}", picked.name)),
+      h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, lHeads.map(t => h("th", {}, t)))),
+        h("tbody", {}, picked.laps.map(l => {
+          const href = link(l);
+          return h("tr", {}, h("td", { class: "num" }, l.n), h("td", { class: "num" + (l.id === picked.best.id ? " best" : "") }, lap(l.ms / 1000)),
+            h("td", {}, l.car), h("td", {}, markBadge(T, l.mark)),
+            hasCmp && h("td", { class: "num" }, href && h("a", { class: "btn small", href }, T("Compare"))));
+        }))))));
   }
 
   // ------------------------------------------------ who touched whom

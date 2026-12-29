@@ -21,14 +21,23 @@ export const hashOf = (key, a = "", b = "") => "#laps/" + [encodeURIComponent(ke
 /** The link from a best lap to this page. who, other: drivers. null when there is nothing to compare it with. */
 export const lapsLink = (c, key, who, other = "") => { const t = comparable(c.laps).find(t => t.key === key); return t && [who, other].every(w => !w || t.laps.some(x => x.who === w)) ? hashOf(key, who, other) : null; };
 
+const isSession = x => /^[0-9a-f]{8}-\d+$/.test(x || "");
+const sidOf = x => x.split("-", 1)[0];
+
 /** Which two laps to begin with. one and other: a lap, a driver or nothing. */
-export function pickTwo(track, me, one, other) {
-  const all = track.laps, find = x => x && (all.find(l => l.id === x) || all.find(l => l.who === x));
-  const a = find(one) || all.find(l => l.name === me && l !== find(other)) || all.find(l => l !== find(other) && l !== all[0]) || all[0];
+export function pickTwo(track, me, one, other, sessionLaps = []) {
+  const best = track?.laps || [], all = [...sessionLaps, ...best];
+  const find = x => x && (all.find(l => l.id === x) || best.find(l => l.who === x) || all.find(l => l.who === x));
+  const a = find(one) || best.find(l => l.name === me && l !== find(other)) || all.find(l => l !== find(other) && l !== all[0]) || all[0];
   let b = find(other);
-  if (!b || b === a) {  // the next one that is faster, in the same car if there is one. For the fastest of all their own last lap, or the second
-    const faster = all.filter(l => l.kind === "best" && l !== a && l.who !== a.who && l.ms <= a.ms).reverse();
-    b = faster.find(l => l.car === a.car) || faster[0] || all.find(l => l !== a && l.who === a.who) || all.find(l => l !== a);
+  if (!b || b === a) {
+    if (a?.fromSession) {
+      const others = sessionLaps.filter(l => l.id !== a.id).sort((x, y) => (x.mark !== "clean") - (y.mark !== "clean") || x.ms - y.ms);
+      b = others[0] || best.find(l => l.id !== a.id) || all.find(l => l.id !== a.id);
+    } else {  // the next one that is faster, in the same car if there is one. For the fastest of all their own last lap, or the second
+      const faster = best.filter(l => l.kind === "best" && l !== a && l.who !== a.who && l.ms <= a.ms).reverse();
+      b = faster.find(l => l.car === a.car) || faster[0] || best.find(l => l !== a && l.who === a.who) || all.find(l => l !== a);
+    }
   }
   return [a, b];
 }
@@ -37,30 +46,82 @@ export function pickTwo(track, me, one, other) {
 export function lapsView(c, id, { get, moved }) {
   const { T } = c;
   let [key, one, other] = id.split("/"), shown = "", asked = "", now = null, destroyed = false;
+  const sessions = new Map(), loading = new Set();
   try { key = decodeURIComponent(key || ""); } catch { key = ""; }
-  const body = h("div"), picks = h("div", { class: "lappicks" });
-  const el = h("article", { class: "compared" }, h("a", { class: "up", href: "#drivers" }, T("All drivers")), h("div", { class: "row spread" }, h("h1", { tabIndex: -1 }, T("Where the time goes")), shareButton(c)), picks, body);
+  const body = h("div"), picks = h("div", { class: "lappicks" }), quick = h("div", { class: "row quickcompare" });
+  const el = h("article", { class: "compared" }, h("a", { class: "up", href: "#drivers" }, T("All drivers")), h("div", { class: "row spread" }, h("h1", { tabIndex: -1 }, T("Where the time goes")), shareButton(c)), picks, quick, body);
   const when = new Intl.DateTimeFormat(c.lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short" });
+
+  const needSessions = () => {
+    const want = [one, other].filter(isSession).map(sidOf).filter(s => !sessions.has(s) && !loading.has(s));
+    if (!want.length) return false;
+    for (const s of want) {
+      loading.add(s);
+      get("session/" + s).then(d => { sessions.set(s, d); loading.delete(s); if (!destroyed) update(); }, () => { sessions.set(s, null); loading.delete(s); if (!destroyed) update(); });
+    }
+    return true;
+  };
+
+  const sessionLapsFor = trackKey => {
+    const out = [], seen = new Set();
+    for (const d of sessions.values()) {
+      if (!d || (trackKey && d.track !== trackKey)) continue;
+      for (const l of d.laps) if (!seen.has(l.id)) { seen.add(l.id); out.push({ ...l, fromSession: true, sessionKind: d.kind, kind: "session", sid: d.id }); }
+    }
+    return out;
+  };
 
   const update = () => {
     if (!c.laps) return void body.replaceChildren(h("p", { class: "muted" }, T("Loading…")));
-    const tracks = comparable(c.laps);
-    if (!tracks.length) { picks.replaceChildren(); return void body.replaceChildren(h("p", { class: "lead" }, T("There are no two laps on the same track yet. Laps without cuts are kept from now on, and show up here by themselves."))); }
-    const track = tracks.find(t => t.key === key) || tracks.find(t => t.key === c.players?.track) || tracks[0];
-    const [a, b] = pickTwo(track, c.me, one, other);
+    if (needSessions() || [one, other].filter(isSession).some(x => loading.has(sidOf(x)))) return void body.replaceChildren(h("p", { class: "muted" }, T("Loading…")));
+    const loadedTrack = [...sessions.values()].find(Boolean)?.track;
+    const baseTracks = comparable(c.laps), allTracks = [...(c.laps || [])];
+    if (loadedTrack && !allTracks.some(t => t.key === loadedTrack)) {
+      const d = [...sessions.values()].find(x => x?.track === loadedTrack);
+      allTracks.push({ key: loadedTrack, track: d.trackTitle || loadedTrack, laps: [] });
+    }
+    const tracks = allTracks.filter(t => t.laps.length + sessionLapsFor(t.key).length > 1);
+    if (!tracks.length) { picks.replaceChildren(); quick.replaceChildren(); return void body.replaceChildren(h("p", { class: "lead" }, T("There are no two laps on the same track yet. Laps without cuts are kept from now on, and show up here by themselves."))); }
+    const track = tracks.find(t => t.key === key) || (loadedTrack && tracks.find(t => t.key === loadedTrack)) || baseTracks.find(t => t.key === c.players?.track) || tracks[0];
+    const sLaps = sessionLapsFor(track.key);
+    const [a, b] = pickTwo(track, c.me, one, other, sLaps);
+    if (!a || !b) { picks.replaceChildren(); quick.replaceChildren(); return void body.replaceChildren(h("p", { class: "lead" }, T("There are no two laps on the same track yet. Laps without cuts are kept from now on, and show up here by themselves."))); }
     [key, one, other] = [track.key, a.id, b.id];
     moved(hashOf(key, one, other).slice(1));
-    const k = JSON.stringify([tracks, one, other, c.me]);
-    if (k !== shown && !picks.contains(document.activeElement)) { shown = k; choose(tracks, track); }
+    const k = JSON.stringify([tracks.map(t => t.key), sLaps.map(l => l.id), one, other, c.me]);
+    if (k !== shown && !picks.contains(document.activeElement)) { shown = k; choose(tracks, track, sLaps, a, b); }
     load(track, a, b);
   };
 
-  function choose(tracks, track) {
-    const pick = (label, list, value, go, cls) => h("label", { class: cls }, h("span", {}, label), h("select", { onchange: e => { go(e.target.value); shown = ""; e.target.blur(); update(); } }, list.map(([v, text]) => h("option", { value: v, selected: v === value }, text))));
-    const names = track.laps.map(l => [l.id, `${lap(l.ms / 1000)} · ${l.name} · ${l.car}${l.kind === "last" ? ` · ${T("last lap, {0}", when.format(l.at * 1000))}` : ""}`]);
-    picks.replaceChildren(pick(T("Track"), tracks.map(t => [t.key, t.track]), track.key, v => { key = v; one = other = ""; }),
-      pick(T("This lap"), names, one, v => { if (v === other) other = one; one = v; }, "one"), pick(T("Against"), names, other, v => { if (v === one) one = other; other = v; }, "other"),
+  function choose(tracks, track, sLaps, a, b) {
+    const markNote = l => l.mark === "cut" ? ` (${T("cut")})` : l.mark === "pit" ? ` (${T("pits")})` : l.mark === "unknown" ? ` (${T("unconfirmed")})` : "";
+    const optText = l => l.fromSession
+      ? `${T("Lap {0}", l.n)} · ${lap(l.ms / 1000)} · ${l.name} · ${l.car}${markNote(l)}`
+      : `${lap(l.ms / 1000)} · ${l.name} · ${l.car}${l.kind === "last" ? ` · ${T("last lap, {0}", when.format(l.at * 1000))}` : ""}`;
+    const opts = list => list.map(l => h("option", { value: l.id, selected: l.id === value }, optText(l)));
+    let value = "";
+    const pickLap = (label, cur, go, cls) => {
+      value = cur;
+      const sel = h("select", { onchange: e => { go(e.target.value); shown = ""; e.target.blur(); update(); } });
+      if (sLaps.length && track.laps.length) sel.append(h("optgroup", { label: T("This session") }, opts(sLaps)), h("optgroup", { label: T("Best laps") }, opts(track.laps)));
+      else sel.append(...opts(sLaps.length ? sLaps : track.laps));
+      return h("label", { class: cls }, h("span", {}, label), sel);
+    };
+    const pickTrack = h("label", {}, h("span", {}, T("Track")), h("select", { onchange: e => { key = e.target.value; one = other = ""; shown = ""; e.target.blur(); update(); } }, tracks.map(t => h("option", { value: t.key, selected: t.key === track.key }, t.track))));
+    picks.replaceChildren(pickTrack,
+      pickLap(T("This lap"), one, v => { if (v === other) other = one; one = v; }, "one"),
+      pickLap(T("Against"), other, v => { if (v === one) one = other; other = v; }, "other"),
       h("button", { type: "button", class: "btn", onclick: () => { [one, other] = [other, one]; shown = ""; update(); } }, T("Swap")));
+    if (a.fromSession) {
+      const fastSess = sLaps.slice().sort((x, y) => (x.mark !== "clean") - (y.mark !== "clean") || x.ms - y.ms)[0];
+      const myBest = track.laps.find(l => l.kind === "best" && (a.who ? l.who === a.who : l.name === a.name));
+      const record = track.laps.find(l => l.kind === "best") || track.laps[0];
+      const presets = [[T("Fastest in session"), fastSess], [T("My best"), myBest], [T("Track record"), record]].filter(([, l]) => l && l.id !== a.id);
+      quick.replaceChildren(...presets.map(([label, l]) => h("button", { type: "button", class: "btn small", "aria-pressed": String(b.id === l.id), onclick: () => { other = l.id; shown = ""; update(); } }, label)));
+      quick.hidden = !presets.length;
+    } else {
+      quick.replaceChildren(); quick.hidden = true;
+    }
   }
 
   async function load(track, a, b) {
@@ -90,12 +151,14 @@ class Two {
     Object.assign(this, { c, d, a, b, T: c.T, n: d.gap.length - 1, part: null });
     const { T } = c, total = a.ms - b.ms, worst = d.parts.filter(p => p.ms >= 30).sort((x, y) => y.ms - x.ms).slice(0, 3);
     // two laps of one driver need another word than the name
-    this.names = a.who === b.who ? [a, b].map(l => l.kind === "last" ? T("last lap") : T("best lap")) : [a.name, b.name];
+    this.names = a.name === b.name ? [a, b].map(l => l.fromSession ? T("Lap {0}", l.n) : l.kind === "last" ? T("last lap") : T("best lap")) : [a.name, b.name];
+    const flagged = [a, b].some(l => l.mark === "cut" || l.mark === "pit");
     const says = !total ? T("Both laps took the same time.") : total > 0 ? T("{0} is {1} s behind {2}.", this.names[0], Math.abs(total / 1000).toFixed(3), this.names[1]) : T("{0} is {1} s ahead of {2}.", this.names[0], Math.abs(total / 1000).toFixed(3), this.names[1]);
     this.map = h("div", { class: "lapmap" }); this.whole = h("button", { type: "button", class: "btn", hidden: true, onclick: () => this.pick(null) }, T("Whole track")); this.list = h("ol", { class: "parts" });
     this.tip = h("p", { class: "lapnow num" }); this.legend = h("div", { class: "maplegend" }); this.chart = h("div", { class: "racechart" });
     this.el = h("div", {}, h("p", { class: "lapsum" }, h("strong", {}, says), worst.length > 0 && [" ", T("Most time is lost here: {0}.", worst.map(p => `${this.called(p)} (${signed(p.ms)})`).join(", "))]),
       a.car !== b.car && h("p", { class: "hint" }, T("The cars are not the same, so part of the difference is the car.")),
+      flagged && h("p", { class: "hint" }, T("One of these laps had a cut or went through the pits.")),
       h("div", { class: "lapgrid" }, h("section", { class: "mapbox" }, h("div", { class: "row spread maptop" }, this.legend, this.whole), this.map), h("section", {}, h("h2", {}, T("Corner by corner")), h("p", { class: "hint" }, T("Press one to see it from close by.")), this.list)),
       h("section", { class: "panel" }, h("div", { class: "row spread" }, h("h2", {}, T("Along the lap")), h("div", { class: "keys" }, this.key("one", this.names[0]), this.key("other", this.names[1]))), this.tip, this.chart,
         h("p", { class: "hint" }, [d.laps.every(l => l.brk) ? T("The server tells whether the brake is pressed, not how hard.") : T("This server does not tell the pedals. Braking is worked out from the speed."), " ", T("Positions come a few times a second, so a few metres or hundredths can be off.")])));

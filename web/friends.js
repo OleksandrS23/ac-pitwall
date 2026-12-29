@@ -235,17 +235,17 @@ function driversView() {
 
 function driverView(id) {
   const el = h("div", {}, h("p", { class: "muted" }, T("Loading…")));
-  let races = null, all = false, key = "";
+  let races = null, sessions = null, all = false, key = "";
   const update = () => {
     const p = players?.drivers.find(x => x.id === id);
     if (!players) return;
     if (!p) return el.replaceChildren(nothing(T("There is nothing about that driver here."), "#drivers", T("All drivers")));
     if (el.querySelector(".compare .popover:not([hidden])")) return;  // they are typing a name: draw it again after that
-    const k = JSON.stringify([kept, p, players.track, me, races, all, about.live(id)?.id, span, spanned[span]]);
-    if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } })); }
+    const k = JSON.stringify([kept, p, players.track, me, races, sessions, all, about.live(id)?.id, span, spanned[span]]);
+    if (k !== key) { key = k; el.replaceChildren(driverPage(about, p, races, { all, show: () => { all = true; update(); } }, sessions)); }
     el.querySelector("[data-seen]").replaceChildren(statusOf(about, p));
   };
-  const refresh = () => get("person/" + id).then(d => (races = d.races), () => (races ||= [])).then(update);
+  const refresh = () => get("person/" + id).then(d => { races = d.races; sessions = d.sessions || []; }, () => { races ||= []; sessions ||= []; }).then(update);
   return { el, update, refresh, ready: Promise.all([players || loadPlayers(), refresh()]) };
 }
 
@@ -296,7 +296,8 @@ function raceView(id) {
   const el = h("div", {}, h("p", { class: "muted" }, T("Loading…"))), back = h("a", { class: "up", href: "#races" }, T("All races"));
   let watched = null, gone = false;
   const page = name => { const p = known(name); return p ? "#drivers/" + p.id : null; };
-  const ready = get("archive/" + id).then(d => { if (!gone) { watched = new RaceView(unpack(d), { T, lang, me, page, actions: [shareButton(about)] }); el.replaceChildren(back, watched.el); } }, () => el.replaceChildren(nothing(T("That race is no longer there."), "#races", T("All races"))));
+  const compare = (trackKey, a, b) => site.stats && trackKey && a ? hashOf(trackKey, a, b || "") : null;
+  const ready = get("archive/" + id).then(d => { if (!gone) { watched = new RaceView(unpack(d), { T, lang, me, page, compare, actions: [shareButton(about)] }); el.replaceChildren(back, watched.el); } }, () => el.replaceChildren(nothing(T("That race is no longer there."), "#races", T("All races"))));
   return { el, ready, destroy: () => { gone = true; watched?.destroy(); } };
 }
 
@@ -434,7 +435,7 @@ const head = h("div", { class: "session" }), list = h("ol", { class: "timing" })
 
 /** The best laps on this very track, in the period picked there. */
 const hereBox = h("div", { class: "herelaps" }), herePick = h("select", { "aria-label": T("Period"), onchange: e => { hereSpan = e.target.value; remember("pitwall-friends-here", hereSpan); drawHere(); loadSpan(hereSpan).then(drawHere); } }, SPANS.map(k => h("option", { value: k, selected: k === hereSpan }, spanName(T, k)))),
-  hereLink = h("a", { class: "herelink", hidden: true }, T("Where the time goes")), here = h("section", { class: "here", hidden: true }, h("div", { class: "row spread" }, h("h2", {}, T("Best laps here")), herePick), hereLink, hereBox);
+  hereLink = h("a", { class: "btn small herelink", hidden: true }, T("Where the time goes")), here = h("section", { class: "here", hidden: true }, h("div", { class: "row spread" }, h("h2", {}, T("Best laps here")), herePick), hereLink, hereBox);
 function drawHere() {
   const data = hereSpan === "all" ? players : spanned[hereSpan], both = comparable(kept).find(t => t.key === players?.track), key = JSON.stringify([data, me, hereSpan, !!both]);
   here.hidden = !players?.track || !site?.stats;

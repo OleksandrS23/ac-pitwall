@@ -191,9 +191,9 @@ Pitwall writes down every race with people in it. You see them under **Past race
 ![A race that is over, with the replay on the map](replay.png)
 
 - **The replay:** where every car was, twice a second, on the same map as the live page. It is not the replay of the game: that one is recorded on the PC of each player, and the server never has it. Races longer than 4 hours keep all the laps, but the replay ends there.
-- **The rest:** the final result, best lap, usual pace (the middle one of the laps, without the first), places won, and the places and times lap by lap. Press a name to follow that driver.
+- **The rest:** the final result, best lap, usual pace (the middle one of the laps, without the first), places won, and the places and times lap by lap. Press a name to follow that driver. Practice and qualifying sessions before the race appear as tabs with every lap of the people who drove them, marked as clean, cut, pits or unconfirmed.
 - **Touches:** who touched whom and when, with a button to watch the moment. Only with the normal AssettoServer and the original server. AssettoServer-AI-Race does not tell Pitwall when they happen.
-- **How long:** 7 days to a year, or for ever. 30 days unless you change it. All of them together take at most 500 MB, and then the oldest go first. Half an hour with 24 cars is about 0.25 MB.
+- **How long:** 7 days to a year, or for ever. 30 days unless you change it. All of them together (with their sessions) take at most 500 MB, and then the oldest go first. Half an hour with 24 cars is about 0.25 MB for the replay, and about 7 KB per traced lap.
 - **What is missing:** a race that was stopped before the end, one with only bots, and one that was going on while Pitwall was started again. A track without a map has no replay.
 - Every race has a link of its own that you can send to your friends. Names are shown, never accounts.
 
@@ -219,7 +219,7 @@ The races you already had move there by themselves.
 
 Press a name under **Drivers**, on the leaderboard or in a past race.
 
-- **Totals, recent form, best lap on each track,** and every race. Press a race to see all of it.
+- **Totals, recent form, best lap on each track,** every race, and practice or qualifying sessions that did not end in a race (shown only to drivers who completed at least one lap in them, never under **Past races**). Press a race to see all of it.
 - **The period:** today, 7 days, 30 days, 6 months, a year, or all time. See below.
 - **Compare with:** type a name, or pick one. It puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
 - **Share** copies a link. Drivers, comparisons and races all have one.
@@ -228,7 +228,7 @@ The races come from the leaderboard and from the past races, when those are on. 
 
 ### Where the time goes
 
-Two laps of the same track next to each other: yours and the one of a friend, or your last lap and your best one. Open it from **Drivers**, from the page of a driver, from a comparison, or from the best laps next to the map.
+Two laps of the same track next to each other: yours and the one of a friend, or your last lap and your best one. Open it with the **Compare** button in a past race (on any lap of a person), on the page of a driver, in a comparison, or in the best laps next to the map. When comparing a lap from a session, you can jump straight to the fastest lap of that session, your own best or the track record.
 
 ![Two laps of the same track, with the places where time is lost](laps.png)
 
@@ -236,10 +236,10 @@ Two laps of the same track next to each other: yours and the one of a friend, or
 - **Corner by corner:** how much, and why: braking earlier or later, slower in the middle, later on the throttle. Press a corner to see both lines from close by.
 - **Along the lap:** the gap, the speed and the pedals. Move over the lines, and the map shows the place.
 - **Live too:** on the dashboard of a driver, the lap under way is painted on the map while they drive, against their own best lap or the fastest one of the others. The rest of the track keeps the colours of the lap before, darker. After each lap one line says how it went and where most was lost. Choose **nothing** to have the plain map.
-- **Which laps:** for each driver and car, the best one and the last one, of those without cuts. They are kept from the first start of this version on, while the friends' page and the statistics are on. Laps from before cannot be shown like this: only their times were kept.
+- **Which laps:** for each driver and car, the best one and the last one without cuts, plus every lap by a person in Practice, Qualifying and Race sessions (marked clean, cut, pits or unconfirmed). Bots are not traced. They are kept from the first start of this version on, while the friends' page and the statistics are on. With AssettoServer-AI-Race, laps with cuts in Practice and Qualifying are not sent by the server; in Race, when clean and cut laps are mixed together, the mark stays unconfirmed. Laps from before cannot be shown like this: only their times were kept.
 - **What the server tells:** AssettoServer-AI-Race tells how far the throttle is pressed, and only whether the brake is. The normal AssettoServer and the original server tell no pedals, so braking is worked out from the speed. Nobody installs anything.
 - **How exact:** the lap time is the one of the game. In between, positions come a few times a second, so a few metres or hundredths can be off.
-- **Where it is:** one small file for each track, in the folder `laps` of [the other disk](#on-another-disk), or else in the state folder. That disk is only written to once a day; the laps of today are in `laps.json`, in the state folder.
+- **Where it is:** best and last laps go to the folder `laps` of [the other disk](#on-another-disk) (or the state folder), written once a day from `laps.json`. Session laps go to the folder `sessions` (one small file per session, written when the session ends or the server stops), and share the retention limit of the past races.
 
 ### Getting better or worse
 

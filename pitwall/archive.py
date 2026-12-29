@@ -181,6 +181,8 @@ class Archive(threading.Thread):
         for p in self.own.glob("*.json.gz") if self.apart and self.writable else ():
             shutil.move(p, self.folder / p.name)
             self.known = None
+        if getattr(self.app, "laps", None):
+            self.app.laps.bring_sessions()
 
     def list(self):
         """What each race was, the newest first. Kept apart from the races, and made again from them when it is lost."""
@@ -231,16 +233,23 @@ class Archive(threading.Thread):
             except OSError:
                 self.known = None
                 raise BadRequest("That race is no longer there.") from None
+        if getattr(self.app, "laps", None):
+            self.app.laps.drop_race(ident)
 
     def tidy(self, now):
         """Old races go, and the oldest ones when all of them together take too much space."""
         with self.lock:
             days, room = self.settings()["days"], SPACE
+            live = set()
             for r in self.list():
                 room -= r["size"]
                 if days and r["at"] < now - days * 86400 or room < 0:
                     self._path(r["id"]).unlink(missing_ok=True)
                     self.known = None
+                else:
+                    live.add(r["id"])
+        if getattr(self.app, "laps", None):
+            self.app.laps.tidy_sessions(now, days, live, room)
 
     # ------------------------------------------------------------ writing down
 
@@ -275,7 +284,9 @@ class Archive(threading.Thread):
         if rec.zero is None or not any(not r.get("bot") for r in rows):
             return None
         ident, names = secrets.token_hex(4), {c["key"]: c["name"] for c in self.app.game.cars()}
-        race = {"pitwall": FORMAT, "id": ident, "at": round(now), **titles(self.app.game, *(last.get("preset") or self.app.game.current())), "length": rec.end, "step": STEP, "cars": rec.result(rows, names), "touches": rec.contacts(), "map": rec.outline}
+        preset_track, preset_cls = last.get("preset") or self.app.game.current()
+        sessions = self.app.laps.link_race(ident, preset_track, preset_cls, now, names) if getattr(self.app, "laps", None) else []
+        race = {"pitwall": FORMAT, "id": ident, "at": round(now), **titles(self.app.game, preset_track, preset_cls), "trackKey": preset_track, "length": rec.end, "step": STEP, "cars": rec.result(rows, names), "touches": rec.contacts(), "map": rec.outline, **({"sessions": sessions} if sessions else {})}
         with self.lock:
             self.folder.mkdir(mode=0o700, exist_ok=True)
             tmp = self.folder / f"{ident}.tmp"
