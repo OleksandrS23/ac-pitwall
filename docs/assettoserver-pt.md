@@ -9,7 +9,8 @@ A Pitwall também funciona com o [AssettoServer normal](https://github.com/compu
 | | |
 |---|---|
 | **Funciona igual** | Mapa em direto, tempos e voltas, sessão, tempo e hora, chat, expulsar, pistas, categorias, definições, corridas guardadas, regras só para uma corrida, mods, desfazer, e a página dos amigos com a votação, a classificação e o painel de cada piloto. |
-| **Não há** | Bots de corrida, safety car, estatísticas dos pilotos, setores, paragens nas boxes e ping. Vêm dos plugins do [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race). |
+| **Guardado pela Pitwall** | Estatísticas dos pilotos: corridas, vitórias, pódios, voltas, melhores voltas, distância e toques. |
+| **Não há** | Bots de corrida, safety car, setores, paragens nas boxes e ping. Vêm dos plugins do [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race). |
 | **Com reinício** | Mudar de pista ou de categoria reinicia sempre o servidor, por isso todos têm de voltar a entrar. |
 
 ## Pôr a funcionar
@@ -49,6 +50,7 @@ A Pitwall também funciona com o [AssettoServer normal](https://github.com/compu
 - O servidor só manda os dados a um programa. Outro que use `UDP_PLUGIN_ADDRESS`, como o stracker, deixa de os receber.
 - A versão 0.0.54 nunca sai de uma corrida sozinha. A Pitwall passa à sessão seguinte depois do tempo dos resultados.
 - O mapa vem do `ai/fast_lane.ai` da pasta da pista. Sem ele, não há mapa.
+- As estatísticas contam desde o primeiro arranque com a Pitwall, e só enquanto a Pitwall está ligada. Ficam em `stats/players.json`, na pasta de dados, e desligam-se em **Amigos**. Para começar do zero, muda o nome a esse ficheiro: aqui não é preciso parar o servidor. Uma corrida conta quando alguém a acaba, para quem deu pelo menos uma volta. Com um só piloto não há vitória.
 - Os lugares com trânsito (`AI=auto` ou `AI=fixed`) ficam como estão, mas a Pitwall não mostra esse trânsito.
 
 ## Opções

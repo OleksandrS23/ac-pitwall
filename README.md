@@ -70,7 +70,7 @@ They can also **join with one button**, **start the server** with the password o
 - Docker, ZimaOS or CasaOS on the same machine.
 - A private network such as [Tailscale](https://tailscale.com).
 
-The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) works too, without bots, safety car and statistics: [how to set it up](docs/assettoserver.md) ([em português](docs/assettoserver-pt.md)). The installer does not know it yet. The original server of the game does not work yet.
+The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) works too, without bots and safety car: [how to set it up](docs/assettoserver.md) ([em português](docs/assettoserver-pt.md)). The installer does not know it yet. The original server of the game does not work yet.
 
 ## Install
 

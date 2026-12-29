@@ -127,7 +127,7 @@ class App:
         self.auth = Auth(state)
         self.guard = Guard(guard_url)
         password = lambda: self.game.password(admin=True)  # noqa: E731
-        self.server = Plain(ac_url, password, self.game, self.restart) if self.game.plain else Server(ac_url, password)
+        self.server = Plain(ac_url, password, self.game, self.restart, keep=lambda: self.friends.load()["stats"]) if self.game.plain else Server(ac_url, password)
         self.dirty_file = Path(state) / "changed-at"
         self.safety_file = Path(state) / "safety-car"
         self.lock = threading.RLock()

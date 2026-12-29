@@ -1,4 +1,5 @@
 """The normal AssettoServer, with a pretend one that speaks its protocols."""
+import json
 import os
 import socket
 import struct
@@ -14,9 +15,11 @@ from fake_plain import NONE, FakePlain, free_port, until  # noqa: E402
 from pitwall import files, league, plain  # noqa: E402
 from pitwall.app import App  # noqa: E402
 from pitwall.drivers import tidy  # noqa: E402
+from pitwall.feed import Feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
 from pitwall.plain_files import is_plain  # noqa: E402
 from pitwall.remote import Offline  # noqa: E402
+from pitwall.stats import Stats  # noqa: E402
 
 CONFIG = """; my own server
 [SERVER]
@@ -170,6 +173,70 @@ class Laps(unittest.TestCase):
         self.assertEqual((r.done, r.last), (0, None))
 
 
+class Counting(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file, self.on = Path(self.tmp.name) / "stats/players.json", True
+        self.s = Stats(self.file, lambda: self.on)
+        self.ana = {"guid": ANA, "name": "Ana", "model": "a", "fin": True}
+
+    def read(self):
+        return json.loads(self.file.read_text())
+
+    def test_it_adds_to_what_is_there(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps({ANA: {"Name": "Old", "Km": 10.5, "Laps": 4, "Other": 1, "Tracks": {"oval|a": {"Best": {"Ms": 50000}, "Weeks": {"1": 2}, "Laps": 4, "CleanLaps": 4}}}, RUI: {"Name": "Rui", "Laps": 1}}))
+        self.s.lap(self.ana, "oval", 51000, 0), self.s.lap(self.ana, "oval", 40000, 2), self.s.drove(self.ana, 2)
+        self.s.save(100)
+        d = self.read()
+        self.assertEqual([d[ANA][k] for k in ("Name", "Km", "Laps", "CleanLaps", "Cuts", "Other")], ["Ana", 12.5, 6, 1, 2, 1])
+        self.assertEqual((d[ANA]["Tracks"]["oval|a"], d[RUI]), ({"Best": {"Ms": 50000}, "Weeks": {"1": 2}, "Laps": 6, "CleanLaps": 5}, {"Name": "Rui", "Laps": 1}))
+        self.s.lap(self.ana, "oval", 49000, 0)
+        self.s.save(105)  # not every second
+        self.assertEqual(self.read(), d)
+        self.s.save(111)
+        self.assertEqual(self.read()[ANA]["Tracks"]["oval|a"]["Best"]["Ms"], 49000)
+        self.file.unlink()  # start again
+        self.s.drove(self.ana, 1), self.s.save(130)
+        self.assertEqual(self.read()[ANA]["Laps"], 0)
+
+    def test_alone_turned_off_and_broken(self):
+        self.on = False
+        self.s.race([self.ana]), self.s.save(1)
+        self.assertFalse(self.file.exists())
+        self.on = True
+        self.s.save(50)
+        self.assertFalse(self.file.exists())  # nor later
+        self.file.parent.mkdir()
+        self.file.write_text("{half")
+        self.s.race([self.ana]), self.s.save(51)
+        self.assertEqual([self.read()[ANA][k] for k in ("Races", "Finishes", "Wins", "Podiums")], [1, 1, 0, 0])
+        self.assertEqual((self.file.parent / "players-broken.json").read_text(), "{half")
+
+    def test_a_folder_that_cannot_be_written(self):
+        self.file.parent.write_text("")
+        self.s.drove(self.ana, 1)
+        self.assertRaises(OSError, self.s.save, 1)
+        self.s.save(2)  # waits a while
+        self.file.parent.unlink()
+        self.s.save(62)
+        self.assertEqual(self.read()[ANA]["Km"], 1)  # and nothing got lost
+
+    def test_distance_and_old_touches(self):
+        r = plain.Race(self.s)
+        r.join(0, "Ana", ANA, "a", "s", 0)
+        for ts in (0, 100, 200, 60000, 60100):  # nothing for a minute, and it did not drive on meanwhile
+            r.move(0, 0, 0, 30, 0, 40, 3, 6000, .5, ts)
+        self.assertAlmostEqual(self.s.new[ANA]["km"], .015)
+        for now in (10, 11, 12.5, 14, 20):  # one long scrape, and another touch
+            r.hit(0, True, now)
+        self.s.save(1)
+        self.assertEqual(self.read()[ANA]["WallContacts"], 2)
+        self.s.drove(self.ana, 600), self.s.save(20)
+        self.assertEqual((round(self.read()[ANA]["RecentKm"]), round(self.read()[ANA]["RecentIncidents"], 1)), (300, 1.0))
+
+
 class Server(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -294,6 +361,25 @@ class Server(unittest.TestCase):
         race = self.app.league.load()["races"][0]
         self.assertEqual((race["track"], race["class"], [(r["name"], r["gap"], r["account"]) for r in race["rows"]]), ("Oval Ring", "Main", [("Rui", "", RUI), ("Ana", "+1.500", ANA)]))
         self.assertEqual([p for _, _, p in league.score(race, self.app.friends.load())][1], 18)
+
+    def test_the_statistics(self):
+        self.restart()
+        self.app.friends.save({"on": True, "stats": True})
+        self.app.post_action({"action": "next"})
+        for i, (n, g) in enumerate((("Ana", ANA), ("Rui", RUI))):
+            self.fake.join(i, n, g)
+        self.fake.hit(0, 1), self.fake.hit(0, 1), self.fake.hit(0), self.fake.hit(7)
+        self.fake.lap(0, 61000, [(0, 61000, 1, 0), (1, 0, 0, 0)])
+        self.fake.lap(1, 60000, [(1, 121000, 2, 1), (0, 122500, 2, 1)], cuts=1)
+        self.assertTrue(until(lambda: all(c["fin"] for c in self.app.server.race.cars.values()) and len(self.app.server.race.cars) == 2))
+        self.fake.session(0)
+        file = self.root / "stats/players.json"
+        self.assertTrue(until(lambda: file.is_file() and json.loads(file.read_text())[RUI].get("Wins")))
+        d = json.loads(file.read_text())
+        self.assertEqual([d[ANA][k] for k in ("Name", "Races", "Finishes", "Wins", "Podiums", "Laps", "CleanLaps", "CarContacts", "WallContacts")], ["Ana", 1, 1, 0, 1, 1, 1, 1, 1])
+        self.assertEqual((list(d[ANA]["Tracks"]), d[ANA]["Tracks"]["oval|a"]["Best"]["Ms"], d[RUI]["Tracks"]["oval|b"]["Best"]), (["oval|a"], 61000, None))
+        out = Feed(self.app).drivers()
+        self.assertEqual((out["track"], [(p["name"], p["wins"], p["times"][0]["track"]) for p in out["drivers"]]), ("oval", [("Rui", 1, "Oval Ring"), ("Ana", 0, "Oval Ring")]))
 
     def test_sessions_of_an_older_version(self):
         self.fake.old = True

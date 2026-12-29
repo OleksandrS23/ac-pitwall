@@ -123,6 +123,9 @@ class FakePlain:
     def move(self, ident, at, x=0.0, z=0.0, vx=0.0, vz=0.0, gear=3, rpm=6000):
         self.send(struct.pack("<BBffffffBHf", 0x35, ident, x, 0, z, vx, 0, vz, gear, rpm, at))
 
+    def hit(self, ident, other=None, speed=30.0):
+        self.send(bytes([0x82, 0x0B if other is None else 0x0A, ident]) + (b"" if other is None else bytes([other])) + struct.pack("<7f", speed, *[0.0] * 6))
+
     def lap(self, ident, ms, board, cuts=0):
         self.send(struct.pack("<BBIBB", 0x49, ident, ms, cuts, len(board)) + b"".join(struct.pack("<BIHB", *b) for b in board) + struct.pack("<f", .97))
 

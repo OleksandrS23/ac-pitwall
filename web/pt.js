@@ -798,6 +798,7 @@ export default {
  "Installed version": "Versão instalada",
  "Statistics of the drivers": "Estatísticas dos pilotos",
  "Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.": "Corridas, vitórias, melhores voltas e distância de quem já correu aqui. As contas nunca aparecem.",
+ "While it is off, Pitwall does not count either.": "Enquanto estiver desligado, a Pitwall também não conta.",
  "Pick a class, or write the name of a new one.": "Escolhe uma categoria, ou escreve o nome de uma nova.",
  "There is already a class with that name.": "Já há uma categoria com esse nome.",
  "The name needs letters or numbers.": "O nome precisa de letras ou números.",

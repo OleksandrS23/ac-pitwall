@@ -100,7 +100,7 @@ let game = null;          // tracks and classes
 let schema = null;
 let timer = 0, polling = false, dirty = () => false;
 
-/** The normal AssettoServer has no race bots, no safety car and no statistics. */
+/** The normal AssettoServer has no race bots and no safety car. */
 const plain = () => !!schema?.plain;
 const botsText = n => plain() && !n ? "" : plural(n, "bot", "bots");
 
@@ -1068,7 +1068,7 @@ async function friendsPage(page) {
       field(on, T("Turned on"), T("While it is off, whoever opens it only sees that it is closed.")),
       field(title, T("Name of the page")),
       field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
-      !plain() && field(stats, T("Statistics of the drivers"), T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.")),
+      field(stats, T("Statistics of the drivers"), [T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown."), plain() && T("While it is off, Pitwall does not count either.")].filter(Boolean).join(" ")),
       field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
       field(start, T("Friends can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
       field(idle, T("Stop the server when it is empty"), plain() ? T("It also applies when you started it yourself.") : T("With only bots on it, or nobody. It also applies when you started it yourself.")),

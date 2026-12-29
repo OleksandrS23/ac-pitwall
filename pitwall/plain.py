@@ -15,6 +15,7 @@ import urllib.parse
 
 from .files import BadRequest
 from .remote import Offline, Server, _call
+from .stats import Stats
 
 PORT = 12000        # where Pitwall listens. Only the server has to reach it: this port is never published
 ANSWERS = 4         # seconds without a sign of life until the server counts as not connected
@@ -22,6 +23,7 @@ TYPES = {0: "Booking", 1: "Practice", 2: "Qualifying", 3: "Race"}
 WEATHERS = ("Clear FewClouds ScatteredClouds BrokenClouds OvercastClouds Fog Mist LightDrizzle Drizzle HeavyDrizzle LightRain Rain HeavyRain LightThunderstorm Thunderstorm "
             "HeavyThunderstorm LightSnow Snow HeavySnow LightSleet Sleet HeavySleet Smoke Haze Sand Dust Squalls Tornado Hurricane Cold Hot Windy Hail").split()
 NO_TIME = 900_000_000  # the server's way to say that there is no lap yet is 999999999
+SCRAPE = 2             # seconds without a touch until the next one is another
 PER_LAP = 50           # points of a lap where the time is noted, for the gaps
 
 
@@ -64,8 +66,8 @@ def lap_text(ms):
 class Race:
     """Follows the cars and the sessions from the packets. Nothing in here talks to anybody."""
 
-    def __init__(self):
-        self.lock = threading.RLock()
+    def __init__(self, stats=None):
+        self.lock, self.stats = threading.RLock(), stats
         self.done, self.last = 0, None  # races driven to the end, and the result of the newest one
         self.clear()
 
@@ -102,7 +104,7 @@ class Race:
                 c.update(name=name, model=model, skin=skin)
                 return
             self.leave(ident)
-            self.cars[ident] = {"id": ident, "name": name, "guid": guid, "model": model, "skin": skin, "since": now, "ts": None, "x": None, "z": None, "vx": 0, "vz": 0, "speed": 0, "gear": 1, "rpm": 0, "at": 0, **self._fresh(0)}
+            self.cars[ident] = {"id": ident, "name": name, "guid": guid, "model": model, "skin": skin, "since": now, "ts": None, "x": None, "z": None, "vx": 0, "vz": 0, "speed": 0, "gear": 1, "rpm": 0, "at": 0, "hit": {}, **self._fresh(0)}
             back = next((x for x in self.left if x["guid"] == guid), None)
             if back:  # the server starts them again from zero, unless they get the slot that still has their laps: the next lap tells
                 self.left.remove(back)
@@ -125,7 +127,10 @@ class Race:
                 c["turn"] += 1
             elif c["at"] < 0.2 and at > 0.8:
                 c["turn"] -= 1
-            c.update(x=x, z=z, vx=vx, vz=vz, gear=gear, rpm=rpm, at=at, ts=ts, speed=round(math.sqrt(vx * vx + vy * vy + vz * vz) * 3.6))
+            speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+            if self.stats and c["ts"] is not None and 0 < ts - c["ts"] <= 1000 and 1 < speed < 150:  # by the speed: a car put back to the pits did not drive there
+                self.stats.drove(c, speed * (ts - c["ts"]) / 1e6)
+            c.update(x=x, z=z, vx=vx, vz=vz, gear=gear, rpm=rpm, at=at, ts=ts, speed=round(speed * 3.6))
             if self.race and not c["fin"]:
                 mark = int((c["turn"] + at) * PER_LAP)
                 if mark not in c["passed"]:
@@ -133,12 +138,23 @@ class Race:
                     c["passed"].pop(mark - 2 * PER_LAP, None)
             return True
 
+    def hit(self, ident, wall, now):
+        """The game tells again and again while two cars rub. That is one touch."""
+        with self.lock:
+            c = self.cars.get(ident)
+            if c and self.stats and now - c["hit"].get(wall, -99) > SCRAPE:
+                self.stats.hit(c, wall)
+            if c:
+                c["hit"][wall] = now
+
     def lap(self, ident, ms, cuts, board, now=0):
         """A lap of one car, with the standings of everybody: [(id, time, laps, finished)]. Like the server, a lap with cuts only counts in a race."""
         with self.lock:
             c = self.cars.get(ident)
             if c and (self.race or not cuts):
                 c["last"], c["best"] = ms, min(ms, c["best"] or ms)
+            if c and self.stats and self.session.get("track"):
+                self.stats.lap(c, self.session["track"], ms, cuts)
             here = {**{x["id"]: x for x in self.left}, **self.cars}  # a slot keeps the laps of who left, until somebody else takes it
             for ident_, t, laps, fin in board:
                 x = here.get(ident_)
@@ -195,6 +211,8 @@ class Race:
         rows = sorted((c for c in everybody if c["laps"]), key=lambda c: (-c["laps"], c["total"]))
         gap = lambda c: "" if c is rows[0] else f"+{rows[0]['laps'] - c['laps']} Rd." if c["laps"] < rows[0]["laps"] else f"+{(c['total'] - rows[0]['total']) / 1000:.3f}"  # noqa: E731
         self.done, self.last = self.done + 1, {"at": str(round(time.time(), 1)), "rows": [{"name": c["name"], "bot": False, "laps": c["laps"], "gap": gap(c), "best": lap_text(c["best"])} for c in rows]}
+        if self.stats:
+            self.stats.race(rows)
 
 
 # ---------------------------------------------------------------- the track, from the line that comes with it
@@ -271,9 +289,11 @@ def rcon(host, port, password, text, timeout=4):
 class Plain(Server):
     """Takes the questions that Pitwall has for AssettoServer-AI-Race."""
 
-    def __init__(self, url, password, game, restart, port=None):
+    def __init__(self, url, password, game, restart, port=None, keep=lambda: True):
         super().__init__(url, password)
-        self.game, self.restart, self.race = game, restart, Race()
+        self.game, self.restart = game, restart
+        self.stats = Stats(game.store.root / "stats/players.json", keep)
+        self.race = Race(self.stats)
         self.host = urllib.parse.urlsplit(url).hostname
         self.sock, self.port = None, int(os.environ.get("PLUGIN_PORT", PORT)) if port is None else port
         self.heard, self.alone, self.begun, self.peer = -99.0, None, None, (-99.0, None)
@@ -364,11 +384,12 @@ class Plain(Server):
             self.send(0xCC, struct.pack("<h", -1))
         elif code == 0x3B:
             _, index, _, _ = p.get("BBBB")
-            p.wide(), p.text(), p.text()
+            p.wide()
+            track, layout = p.text().rpartition("/")[2], p.text()  # "csp/2651/../spa" asks for a version of Custom Shaders Patch
             name, kind = p.text(), p.get("B")
             minutes, laps, wait = p.get("HHH")
             done, new, self.turned = race.done, self.turned, False
-            race.begin({"index": index, "kind": kind, "name": name, "time": minutes, "laps": laps, "wait": wait}, now, new)
+            race.begin({"index": index, "kind": kind, "name": name, "time": minutes, "laps": laps, "wait": wait, "track": track + ("-" + layout if layout else "")}, now, new)
             if race.done > done:  # a vote may change the track right after
                 race.last["preset"] = self.game.current()
             if new:
@@ -385,6 +406,10 @@ class Plain(Server):
             ident, x, _, z, vx, vy, vz, gear, rpm, at = p.get("BffffffBHf")
             if all(map(math.isfinite, (x, z, vx, vy, vz, at))):
                 race.move(ident, x, z, vx, vy, vz, gear, rpm, at, round(now * 1000))
+        elif code == 0x82:
+            kind, ident = p.get("BB")
+            if kind in (0x0A, 0x0B):
+                race.hit(ident, kind == 0x0B, now)
         elif code == 0x49:
             ident, ms, cuts, count = p.get("BIBB")
             race.lap(ident, ms, cuts, [p.get("BIHB") for _ in range(count)], now)
@@ -400,6 +425,10 @@ class Plain(Server):
                 self.alone = None
             except Exception as e:
                 print("plain:", type(e).__name__, e, flush=True)
+            try:
+                self.stats.save(time.monotonic())
+            except OSError as e:
+                print("stats:", e, flush=True)
             time.sleep(1)
 
     def look(self, now):
