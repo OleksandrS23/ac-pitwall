@@ -102,6 +102,8 @@ let timer = 0, polling = false, dirty = () => false;
 
 /** The normal AssettoServer has no race bots and no safety car. */
 const plain = () => !!schema?.plain;
+/** The server that comes with the game: nothing about time and weather changes while it runs. */
+const original = () => !!schema?.original;
 const botsText = n => plain() && !n ? "" : plural(n, "bot", "bots");
 
 const PAGES = [
@@ -307,12 +309,12 @@ async function livePage(page) {
     h("div", { class: "row" }, send(T("Next session"), () => ({ action: "next" })), send(T("Restart session"), () => ({ action: "restart" }))),
     h("div", { class: "quick" },
       !plain() && [h("label", { htmlFor: "sc" }, T("Safety car (km/h)")), scSpeed, scButton],
-      h("label", { htmlFor: "tod" }, T("Time on track")), time, send(T("Change"), () => ({ action: "time", text: time.value })),
+      !original() && [h("label", { htmlFor: "tod" }, T("Time on track")), time, send(T("Change"), () => ({ action: "time", text: time.value })),
       h("label", { htmlFor: "sky" }, T("Sky")), sky, send(T("Change"), () => ({ action: "cspweather", text: sky.value, a: 30 })),
-      h("label", { htmlFor: "rain" }, T("Rain")), rain, send(T("Change"), () => ({ action: "rain", a: rain.value / 100, b: rain.value / 100, c: rain.value / 150 })),
+      h("label", { htmlFor: "rain" }, T("Rain")), rain, send(T("Change"), () => ({ action: "rain", a: rain.value / 100, b: rain.value / 100, c: rain.value / 150 }))],
       h("label", { htmlFor: "chat" }, "Chat"), chat, button(T("Send"), async b => { if (await act(b, () => api("action", { action: "chat", text: chat.value }))) chat.value = ""; })),
     !plain() && h("p", { class: "hint" }, T("Safety car: no car appears on track. The bots drop to that speed and stop overtaking, in any session, until you call it in.")),
-    h("p", { class: "hint" }, T("This changes at once and is lost when the server restarts. To keep it, use Settings.")));
+    !original() && h("p", { class: "hint" }, T("This changes at once and is lost when the server restarts. To keep it, use Settings.")));
 
   page.replaceChildren(h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, session, h("div", { class: "fps" }, h("label", { htmlFor: "fps" }, T("Map")), speed)), h("div", { class: "canvas" }, canvas, empty)), h("section", { class: "board" }, side, list)), controls);
 
@@ -356,7 +358,7 @@ async function livePage(page) {
           empty.textContent = game?.tracks.find(x => x.key === d.current.track)?.ai === false ? T("This track has no AI line, so there is no map.") : T("Preparing the map…");
         }
       }
-      if (!weatherReady) {
+      if (!weatherReady && !original()) {
         weatherReady = true;
         api("weather").then(types => sky.replaceChildren(...types.map(t => h("option", { value: t, selected: t === s.weather.type }, SKY[t] || t)))).catch(() => { weatherReady = false; });
         time.value = s.weather.time; rain.value = Math.round(s.weather.rain * 100);
@@ -1107,7 +1109,7 @@ async function advancedPage(page) {
   const past = h("ul", { class: "history" }, history.length ? history.map(x => h("li", {}, h("span", {}, h("strong", {}, said(x.label)), h("small", {}, `${when.format(x.at * 1000)} · ${x.files.join(", ")}`)),
     button(T("Undo"), async b => { if (await ask(T("Undo this change?"), T("The files go back to how they were before “{0}”. Anything you changed in them since is lost too.", said(x.label)), T("Undo")) && await act(b, () => api("undo", { id: x.id }))) { await loadGame(); poll(); advancedPage(page); } }))) : h("li", {}, T("Nothing changed yet.")));
 
-  const out = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Server reply") }), cmd = h("input", { type: "text", id: "cmd", placeholder: plain() ? T("For example: settime 20:00") : T("For example: bots"), autocapitalize: "off", autocomplete: "off", spellcheck: false });
+  const out = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Server reply") }), cmd = h("input", { type: "text", id: "cmd", placeholder: original() ? T("For example: ballast 0 30") : plain() ? T("For example: settime 20:00") : T("For example: bots"), autocapitalize: "off", autocomplete: "off", spellcheck: false });
   const run = async e => { e.preventDefault(); const r = await act(e.submitter, () => api("action", { action: "command", text: cmd.value })); if (r) { out.textContent += `> ${cmd.value}\n${said(r.output)}\n\n`; out.scrollTop = out.scrollHeight; cmd.select(); } };
 
   const log = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Log") });

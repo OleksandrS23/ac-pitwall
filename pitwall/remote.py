@@ -13,12 +13,14 @@ class Offline(Exception):
     """The game server or the guard does not answer."""
 
 
-def _call(url, data=None, headers=None, timeout=5):
+def _call(url, data=None, headers=None, timeout=5, loose=False):
+    """loose: for a server that does not promise that every name in its answer is clean text."""
     body = None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(url, body, {"Content-Type": "application/json", **(headers or {})})
     try:
         with _open(req, timeout=timeout) as r:
-            return json.loads(r.read() or b"null")
+            raw = r.read() or b"null"
+            return json.loads(raw.decode("utf-8", "replace"), strict=False) if loose else json.loads(raw)
     except urllib.error.HTTPError:
         raise
     except (OSError, ValueError) as e:

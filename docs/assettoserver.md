@@ -81,7 +81,7 @@ In the environment of the `pitwall` container. Normally none is needed.
 
 | | |
 |---|---|
-| `AC_SERVER` | `assettoserver` or `ai-race`. Without it, Pitwall sees from the files which server it is. Needed when you change from one to the other with the same folder. |
+| `AC_SERVER` | `assettoserver`, `ai-race` or [`acserver`](acserver.md). Without it, Pitwall sees from the files which server it is. Needed when you change from one to the other with the same folder. |
 | `PLUGIN_ADDRESS` | Address and port where the server reaches Pitwall, like `172.20.0.5:12000`. It has to be an IP address. |
 | `PLUGIN_PORT` | The port where Pitwall listens, 12000. |
 

@@ -430,7 +430,7 @@ class Web(Page):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "game", "feed", "files", "mods", "plain", "plain_files", "remote", "schema"):
+        for name in ("app", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))

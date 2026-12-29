@@ -46,6 +46,7 @@ def _json_field(raw, key):
 class Game:
     BASE = "cfg/server_cfg.ini"  # what every race starts from
     plain = False                # the normal AssettoServer: see plain_files.py
+    original = False             # the server that comes with the game, which is plain too: see original.py
 
     def __init__(self, store):
         self.store = store
@@ -576,9 +577,9 @@ class Game:
             layers.append(ini_read(self.store.read(f"presets/tracks/{track}/server_cfg.ini")))
         if cls:
             layers.append(ini_read(self.store.read(self._scope_file("class", cls))))
-        out = {}
+        out, known = {}, self.fields()
         for ident in schema.RULES:
-            f, value, below = schema.SERVER_FIELDS[ident], None, None
+            f, value, below = known[ident], None, None
             for ini in layers:
                 below = value
                 if f["section"].startswith("WEATHER_") and self._has_weather(ini):
@@ -618,8 +619,9 @@ class Game:
 
     def _with(self, text, scope, values, track=""):
         """A server_cfg.ini with these settings in it. None takes one out."""
+        known = self.fields()
         for ident, value in values.items():
-            f = schema.SERVER_FIELDS.get(ident)
+            f = known.get(ident)
             if not f or f.get("file"):
                 raise BadRequest("Unknown setting.")
             if value is None:

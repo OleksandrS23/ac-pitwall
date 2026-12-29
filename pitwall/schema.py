@@ -15,6 +15,9 @@ SKY = [["3_clear", "Server default"]] + [[f"3_clear_type={n}", name] for n, name
     (21, "Mist"), (20, "Fog"), (3, "Light drizzle"), (4, "Drizzle"), (5, "Heavy drizzle"),
     (6, "Light rain"), (7, "Rain"), (8, "Heavy rain"), (0, "Light thunderstorm"), (1, "Thunderstorm"), (2, "Heavy thunderstorm"),
     (9, "Light snow"), (10, "Snow"), (11, "Heavy snow"), (31, "Strong wind"))]
+# the same ones, after the first, as the running server calls them
+SKY_NAMES = ("Clear FewClouds ScatteredClouds BrokenClouds OvercastClouds Mist Fog LightDrizzle Drizzle HeavyDrizzle LightRain Rain HeavyRain LightThunderstorm Thunderstorm "
+             "HeavyThunderstorm LightSnow Snow HeavySnow Windy").split()
 LANG = [["en", "English"], ["de", "German"]]
 
 
