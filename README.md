@@ -4,6 +4,8 @@
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
+> **It needs [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The normal AssettoServer and the original server of the game do not work yet. No server? [This guide](docs/private-server.md) sets up everything.
+
 ![The live page: track map with every car, times and quick controls](docs/live.png)
 
 *All pictures are of the demo, with invented tracks, cars and drivers.*
@@ -82,7 +84,8 @@ With AssettoServer-AI-Race already running in Docker:
    sudo mkdir -p /DATA/AppData/pitwall/state
    sudo chown 999:1000 /DATA/AppData/pitwall/state
    ```
-3. Copy [`docker-compose.yml`](docker-compose.yml) and change the lines marked with `<--`.
+   `ls -ln` in the server's `cfg` folder shows the two numbers of that user. Put the same ones here and in the next step.
+3. Copy [`docker-compose.yml`](docker-compose.yml) and change the lines marked with `<--`. `/DATA/AppData` is where ZimaOS and CasaOS keep their apps: on any other Linux, use the folders you have.
 4. Start it.
    - **ZimaOS or CasaOS:** **+ → Install a customized app**, and paste it as YAML / Docker Compose.
    - **Anywhere else:** `docker compose up -d`

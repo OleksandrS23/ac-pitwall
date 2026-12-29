@@ -12,7 +12,7 @@ Já tens o [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer
 - Um PC com o Assetto Corsa instalado. O servidor precisa de alguns ficheiros dos carros e das pistas, e esses vêm do teu jogo.
 - [Tailscale](https://tailscale.com) no servidor e no teu telemóvel ou PC. A Pitwall só abre por aí.
 
-Os comandos dos passos 1 e 2 correm no servidor: por SSH ou no terminal dele.
+Os comandos dos passos 1 e 2 correm no servidor: por SSH ou no terminal dele. `/DATA/AppData` é onde o ZimaOS e o CasaOS guardam as apps. Noutro Linux funciona tal como está, ou usa uma pasta tua: nesse caso muda-a em todo o lado, nos comandos e no ficheiro do passo 4.
 
 ## 1. Criar as pastas
 
@@ -87,7 +87,7 @@ No Content Manager: **Drive → Online**, junta `<endereço>:8081` e entra com a
 | A Pitwall não abre | O Tailscale tem de estar ligado no aparelho que estás a usar, e o endereço no ficheiro tem de ser o do servidor. |
 | Uma categoria diz que faltam carros | Copia esses carros do jogo, como no passo 3. |
 | Os bots não andam numa pista | Não tem linha de IA, ou é antiga. A página **Pistas** diz quais. |
-| Uma corrida por tempo continua minutos depois de o vencedor acabar, e ele não fica em primeiro no resultado | É um erro desta versão do servidor do jogo: todos menos o vencedor fazem mais uma volta. As corridas por voltas acabam bem: usa **Voltas da corrida** em vez de **Tempo da corrida**. |
+| Uma corrida por tempo continua minutos depois de o vencedor acabar, e ele não fica em primeiro no resultado | É um erro do servidor do jogo, corrigido no `start.sh` mais recente. Vai buscá-lo outra vez com a linha `curl` do passo 1 e reinicia o servidor: ele volta a compilar-se uma vez. |
 | Um amigo é expulso ao entrar | O carro ou a pista dele é outra versão. Todos precisam dos mesmos ficheiros. |
 
 **Mods:** larga o ficheiro do carro ou da pista, tal como veio do site, na página **Mods**. Quem jogar instala-o também no próprio jogo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.

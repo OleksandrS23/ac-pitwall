@@ -12,7 +12,7 @@ Already have [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServ
 - A PC with Assetto Corsa installed. The server needs some files of the cars and tracks, and those come from your own game.
 - [Tailscale](https://tailscale.com) on the server and on your phone or PC. Pitwall opens only there.
 
-The commands of steps 1 and 2 run on the server: over SSH, or in its terminal.
+The commands of steps 1 and 2 run on the server: over SSH, or in its terminal. `/DATA/AppData` is where ZimaOS and CasaOS keep their apps. On any other Linux it works as it is, or use a folder of yours: then change it everywhere, in the commands and in the file of step 4.
 
 ## 1. Create the folders
 
@@ -87,7 +87,7 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 | Pitwall does not open | Tailscale must be on in the device you are using, and the address in the file must be the server's. |
 | A class says cars are missing | Copy those cars from the game, as in step 3. |
 | The bots do not move on a track | It has no AI line, or an old one. The **Tracks** page says which. |
-| A race by time goes on for minutes after the winner finished, and the winner is not first in the result | A mistake in this version of the game server: everybody but the winner drives one more lap. Races by laps end well: set **Race laps** instead of **Race time**. |
+| A race by time goes on for minutes after the winner finished, and the winner is not first in the result | A mistake of the game server, corrected by the newest `start.sh`. Get it again with the `curl` line of step 1 and restart the server: it builds itself once more. |
 | A friend is thrown out on joining | Their car or track is another version. Everybody needs the same files. |
 
 **Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.

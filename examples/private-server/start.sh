@@ -7,16 +7,29 @@ SRC="/server/src-$COMMIT"
 case "$(uname -m)" in aarch64|arm64) RID=linux-arm64 ;; *) RID=linux-x64 ;; esac
 OUT="$SRC/out-$RID"
 
-if [ ! -f "$OUT/.ok" ]; then
+if [ ! -f "$OUT/.ok-2" ]; then  # the number goes up when the build changes, so that it is made again
   echo "Building the server. This happens once and takes a few minutes..."
   rm -rf "$SRC"; mkdir -p "$SRC"
   curl -fsSL "https://github.com/ProfessorTee/AssettoServer-AI-Race/archive/$COMMIT.tar.gz" -o /tmp/src.tar.gz
   tar -xzf /tmp/src.tar.gz -C "$SRC" --strip-components=1
   cd "$SRC"
+  # Races by time: once the winner has finished, everybody else finishes with the lap they are on. Without this
+  # they drive one more lap and pass the winner in the result.
+  F=AssettoServer/Server/SessionManager.cs
+  if grep -q '^            if (CurrentSession\.SessionOverFlag)$' "$F"; then
+    sed -i '/^            if (CurrentSession\.SessionOverFlag)$/i\
+            if (CurrentSession is { Configuration: { Type: SessionType.Race, IsTimedRace: true }, LeaderHasCompletedLastLap: true })\
+            {\
+                entryCarResult.HasCompletedLastLap = true;\
+            }' "$F"
+    echo "Races by time corrected."
+  else
+    echo "This version of the server is another one: the correction of the races by time was left out."
+  fi
   for p in AssettoServer BotDriverPlugin WebPortalPlugin ServerToolsPlugin; do
     dotnet publish "$p/$p.csproj" -c Release -r "$RID" --no-self-contained -nologo -v q -p:MinVerVersionOverride=0.0.55-bots
   done
-  touch "$OUT/.ok"
+  touch "$OUT/.ok-2"
   echo "Built."
 fi
 

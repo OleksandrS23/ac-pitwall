@@ -258,7 +258,9 @@ class Game:
         out = []
         base = self.root / "content/tracks"
         for tr in sorted(p for p in base.iterdir() if p.is_dir() and p.name != "csp") if base.is_dir() else []:
-            layouts = [x.name for x in sorted(tr.iterdir()) if x.is_dir() and x.name not in ("ai", "data", "ui") and ((x / "ai").is_dir() or (x / "data/surfaces.ini").is_file())] or [""]
+            layouts = [x.name for x in sorted(tr.iterdir()) if x.is_dir() and x.name not in ("ai", "data", "ui") and ((x / "ai").is_dir() or (x / "data/surfaces.ini").is_file())]
+            if not layouts or (tr / "data/surfaces.ini").is_file():
+                layouts.insert(0, "")  # some tracks have a main layout next to the folders of the others
             for lay in layouts:
                 if (tr.name, lay) in known:
                     continue

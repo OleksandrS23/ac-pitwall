@@ -352,6 +352,15 @@ class Web(Page):
         self.assertIn("multi-gp", yaml_list((self.root / "rotation.yml").read_text(), "Tracks"))
         self.assertEqual(self.post("track", folder="../..", config="", title="x")[0], 400)
 
+    def test_a_new_track_with_a_main_layout_and_others(self):
+        for p in ("data", "curto/data", "curto/ai"):
+            (self.root / "content/tracks/duas" / p).mkdir(parents=True)
+        for p in ("data", "curto/data"):
+            (self.root / "content/tracks/duas" / p / "surfaces.ini").write_text("[SURFACE_0]")
+        self.assertEqual([t["config"] for t in self.get("game")["newTracks"] if t["folder"] == "duas"], ["", "curto"])
+        self.assertEqual(self.post("track", folder="duas", config="", title="Duas")[1]["key"], "duas")
+        self.assertEqual([t["config"] for t in self.get("game")["newTracks"] if t["folder"] == "duas"], ["curto"])
+
     # ---- bots
 
     def test_bots(self):
