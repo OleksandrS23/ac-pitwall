@@ -18,6 +18,7 @@ services:
     volumes:
       - /DATA/AppData/pitwall/state:/state  # must exist and belong to the user above
       - /DATA/AppData/assetto-corsa/data:/data  # <-- the folder that holds cfg, presets and content
+      # - /media/your-disk/pitwall-races:/archive  # the past races on another disk: docs/friends.md
     networks: [web, guard]
     depends_on: [pitwall-guard]
     read_only: true

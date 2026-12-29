@@ -369,6 +369,7 @@ class Server(unittest.TestCase):
         for i, (n, g) in enumerate((("Ana", ANA), ("Rui", RUI))):
             self.fake.join(i, n, g)
         self.fake.hit(0, 1), self.fake.hit(0, 1), self.fake.hit(0), self.fake.hit(7)
+        self.assertTrue(until(lambda: [x[1:] for x in self.app.try_ask("/api/admin/state")["touches"]] == [("Ana", "Rui"), ("Ana", None)]))  # for the replay
         self.fake.lap(0, 61000, [(0, 61000, 1, 0), (1, 0, 0, 0)])
         self.fake.lap(1, 60000, [(1, 121000, 2, 1), (0, 122500, 2, 1)], cuts=1)
         self.assertTrue(until(lambda: all(c["fin"] for c in self.app.server.race.cars.values()) and len(self.app.server.race.cars) == 2))

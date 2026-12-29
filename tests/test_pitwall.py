@@ -1,4 +1,5 @@
 import ast
+import gzip
 import http.client
 import json
 import math
@@ -15,9 +16,10 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from fake_server import Fake  # noqa: E402
+from fake_server import Fake, race  # noqa: E402
 from pitwall import drivers, files, friends, guard, schema  # noqa: E402
 from pitwall.vote import Closed  # noqa: E402
+from pitwall.archive import Archive  # noqa: E402
 from pitwall.app import App, host_ok, make_handler  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
@@ -412,7 +414,7 @@ class Web(Page):
         code = Path(__file__).parent.parent
         pt = json.loads((code / "web/pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
         same = {"ABS", "DRS", "Hz", "", "min", "s", "m", "km/h", "%", "± %", "×", "°", "°C"}
-        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (code / "web/app.js").read_text(encoding="utf-8")))
+        used = set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', "".join((code / "web" / f).read_text(encoding="utf-8") for f in ("app.js", "races.js"))))
         for f in [*schema.SERVER_FIELDS.values(), *schema.BOT_FIELDS.values(), *schema.TRAITS]:
             used |= {f["label"], f.get("help") or "", f.get("unit") or "", *(o[1] for o in f.get("options", []))}
         used |= {g["title"] for g in schema.SERVER + schema.BOTS}
@@ -430,7 +432,7 @@ class Web(Page):
             elif isinstance(node, ast.Dict):
                 for v in node.values:
                     yield from texts(v)
-        for name in ("app", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
+        for name in ("app", "archive", "game", "feed", "files", "mods", "original", "plain", "plain_files", "remote", "schema"):
             for node in ast.walk(ast.parse((code / f"pitwall/{name}.py").read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "BadRequest" and node.args:
                     used |= set(texts(node.args[0]))
@@ -447,7 +449,7 @@ class Web(Page):
     def test_the_friends_page_is_translated(self):
         web = Path(__file__).parent.parent / "web"
         pt = json.loads((web / "friends-pt.js").read_text(encoding="utf-8").split("export default ", 1)[1].rstrip().rstrip(";"))
-        used = {t for f in ("friends.js", "driver.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
+        used = {t for f in ("friends.js", "driver.js", "races.js") for t in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"', (web / f).read_text(encoding="utf-8"))}
         used |= {"That is not the code.", "Too many wrong codes. Wait 15 minutes.", "Not available."}
         self.assertEqual(sorted(used - set(pt)), [])
 
@@ -1019,6 +1021,124 @@ class FriendsPage(Page):
         self.assertEqual(self.post("league-remove", id=raw[0]["id"])[0], 200)
         self.assertEqual(self.post("league-remove", id=raw[0]["id"])[0], 400)
         self.assertEqual(table("2026-12"), {})
+
+    GRID = [("Ana", "111"), ("AI-X", None), ("Rui", "222"), ("AI-Y", None)]
+
+    def drive(self, now=None, **more):
+        """A race from the grid to the flag. Its id in the archive."""
+        now, out = time.time() if now is None else now, None
+        for t, state in race(self.fake, self.GRID, **more):
+            out = self.app.archive.look(state, now + t) or out
+        return out
+
+    def test_a_race_is_kept(self):
+        a = self.app.archive
+        ident = self.drive(touches=[(20, "Ana", "Rui"), (20.5, "Rui", "Ana"), (30, "Rui", None)])
+        d = json.loads(gzip.decompress(a.read(ident)))
+        states = race(self.fake, self.GRID)
+        self.assertEqual([c["name"] for c in d["cars"]], [r["name"] for r in states[-1][1]["lastRace"]["rows"]])
+        self.assertEqual((d["track"], d["class"], [c["grid"] for c in sorted(d["cars"], key=lambda c: c["grid"])]), ("Alg", "GT", [1, 2, 3, 4]))
+        for c in d["cars"]:
+            self.assertEqual([x["n"] for x in c["history"]], [1, 2, 3, 4, 5])
+            self.assertEqual(min(x["ms"] for x in c["history"]), c["best"])
+            self.assertAlmostEqual(c["history"][-1]["t"], sum(x["ms"] for x in c["history"]), delta=900)
+        self.assertEqual([c["history"][-1]["pos"] for c in d["cars"]], [1, 2, 3, 4])
+        self.assertEqual([(x["who"], x["other"]) for x in d["touches"]], [("Ana", "Rui"), ("Rui", None)])
+        self.assertEqual(d["map"]["available"], True)
+        ana, first = next(c for c in d["cars"] if c["name"] == "Ana"), {round(t, 1): next(c for c in s["cars"] if c["name"] == "Ana") for t, s in states}
+        (start, x, z, *moves), = ana["path"]  # one piece: never away
+        self.assertEqual(start, 0)  # from the lights on
+        for k in range(1, 401):
+            x, z = x + moves[2 * k - 2], z + moves[2 * k - 1]
+            if (start + k) % 4 == 0:  # every 2 s there is a real position at the same moment
+                real = first[(start + k) / 2]
+                self.assertLess(math.hypot(x / 10 - real["x"], z / 10 - real["z"]), .2)
+        self.assertNotIn(b"111", json.dumps([{k: v for k, v in c.items() if k not in ("path", "history", "places")} for c in d["cars"]]).encode())
+        self.assertNotIn("guid", json.dumps(d))
+        self.assertEqual([(r["id"], r["winner"], r["laps"], r["of"], r["replay"]) for r in self.get("archive")["races"]], [(ident, d["cars"][0]["name"], 5, 4, True)])
+        self.assertEqual(self.ask("GET", "/api/archive/" + ident), (200, a.read(ident)))  # as it is on the disk: the browser unpacks it
+        self.assertIsNone(a.look(states[-1][1], time.time()))  # the same result again
+        self.assertIsNone(a.rec)
+        self.cookie, cookie = "", self.cookie
+        self.assertEqual(self.ask("GET", "/api/archive/" + ident)[0], 401)
+        self.cookie = cookie
+        (a.folder / "list.json").write_text("[")  # it is made again
+        a.known = None
+        self.assertEqual(self.get("archive")["races"][0]["id"], ident)
+        self.assertEqual(self.post("archive-remove", id=ident)[0], 200)
+        for wrong in (ident, "../results", "x"):
+            self.assertEqual(self.post("archive-remove", id=wrong)[0], 400)
+            self.assertEqual(self.ask("GET", "/api/archive/" + wrong)[0], 400)
+
+    def test_what_is_not_a_race(self):
+        a, states = self.app.archive, race(self.fake, self.GRID)
+        for t, s in states[:200]:
+            a.look(s, t)
+        self.assertIsNotNone(a.rec)
+        practice = {"session": {"type": "Practice"}, "cars": states[0][1]["cars"], "lastRace": None}
+        a.look(practice, 100)
+        a.look(practice, 120)  # stopped halfway: there is no result
+        self.assertIsNone(a.rec)
+        for t, s in states[:200]:  # started again halfway: the second one counts from its own start
+            a.look(s, 200 + t)
+        for n, (t, s) in enumerate(states):
+            ident = a.look(s, 300 + t + (30 if n > 1 else 0))
+        self.assertEqual(json.loads(gzip.decompress(a.read(ident)))["cars"][0]["history"][0]["n"], 1)
+        self.assertLess(json.loads(gzip.decompress(a.read(ident)))["length"], (states[-1][0] + 1) * 1000)
+        for t, s in race(self.fake, [("AI-X", None), ("AI-Y", None)], at="22:00"):
+            self.assertIsNone(a.look(s, 900 + t))  # only bots
+        self.assertIsNone(a.rec)
+
+    def test_the_result_comes_after_the_session(self):
+        a, states = self.app.archive, race(self.fake, self.GRID)
+        for t, s in states[:-1]:
+            a.look(s, t)
+        after = {"session": {"type": "Practice"}, "cars": [], "lastRace": None}
+        self.assertIsNone(a.look(after, 400))
+        self.assertIsNotNone(a.look({**after, "lastRace": states[-1][1]["lastRace"]}, 404))
+
+    def test_races_go_after_some_days(self):
+        now, a = time.time(), self.app.archive
+        old, new = self.drive(now - 40 * 86400, at="1"), self.drive(now, at="2")
+        self.assertEqual([r["id"] for r in a.list()], [new])  # 30 days unless changed
+        self.assertFalse((a.folder / f"{old}.json.gz").exists())
+        self.assertEqual(self.post("archive", on=True, days=5)[0], 400)
+        self.assertEqual(self.post("archive", on=True, days=0)[0], 200)
+        self.drive(now - 400 * 86400, at="3")
+        self.assertEqual(len(a.list()), 2)
+        self.assertEqual(self.post("archive", on=True, days=7)[0], 200)
+        self.assertEqual([r["id"] for r in a.list()], [new])
+
+    def test_the_races_on_another_disk(self):
+        old, disk = self.drive(at="1"), Path(self.tmp.name) / "disk"
+        disk.mkdir()
+        self.assertFalse(self.get("archive")["apart"])
+        self.app.archive = a = Archive(self.app, Path(self.tmp.name), disk)
+        a.bring()  # what was there before goes along
+        new = self.drive(at="2")
+        self.assertEqual((sorted(p.name for p in disk.glob("*.gz")), list(a.own.glob("*.gz"))), (sorted([old + ".json.gz", new + ".json.gz"]), []))
+        d = self.get("archive")
+        self.assertEqual((d["apart"], d["writable"], {r["id"] for r in d["races"]}), (True, True, {old, new}))
+        (disk / f"{old}.json.gz").unlink()  # by hand
+        self.assertEqual(self.ask("GET", "/api/archive/" + old)[0], 400)
+        self.assertEqual([r["id"] for r in self.get("archive")["races"]], [new])
+
+    def test_friends_see_the_races(self):
+        self.turn_on()
+        ident = self.drive()
+
+        def fresh(path):
+            self.site.kept.clear()
+            return self.visit(path)
+        self.assertEqual((fresh("/api/archive")[0], fresh("/api/archive/" + ident)[0], json.loads(fresh("/api/site")[1])["archive"]), (404, 404, False))  # off until it is turned on
+        self.assertEqual(self.post("archive", on=True, days=30, friends=True)[0], 200)
+        self.assertTrue(json.loads(fresh("/api/site")[1])["archive"])
+        self.assertEqual(json.loads(fresh("/api/archive")[1])[0]["id"], ident)
+        self.assertEqual(fresh("/api/archive/" + ident), (200, self.app.archive.read(ident)))
+        for wrong in ("00000000", "x", "..%2fresults"):
+            self.assertEqual(fresh("/api/archive/" + wrong)[0], 404)
+        self.turn_on(all=True)
+        self.assertEqual((fresh("/api/archive")[0], fresh("/api/archive/" + ident)[0]), (403, 403))
 
     def test_vote_for_the_next_race(self):
         v, race, quali = self.app.vote, {"type": "Race"}, {"type": "Qualifying"}

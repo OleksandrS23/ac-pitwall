@@ -270,7 +270,7 @@ def make_feed(app):
         server_version, sys_version, timeout = "pitwall", "", 30
 
         def do_GET(self):
-            work = {"/config": lambda: app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
+            work = {"/config": lambda: {**app.friends.public(urllib.parse.urlsplit(app.server.url).port or 9601), "archive": app.archive.settings()["friends"]}, "/live": feed.live, "/cars": feed.cars, "/map": feed.map, "/drivers": feed.drivers, "/vote": app.vote.public, "/races": app.vote.every}.get(self.path)
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
@@ -280,12 +280,17 @@ def make_feed(app):
             league = re.fullmatch(r"/league/(" + PERIOD.pattern + ")", self.path)
             if league and app.friends.load()["league"]:
                 work = lambda: app.league.table(league[1])  # noqa: E731
+            past = re.fullmatch(r"/archive(?:/([0-9a-f]{8}))?", self.path)
+            if past and app.archive.settings()["friends"]:
+                work = (lambda: {"file": base64.b64encode(app.archive.read(past[1])).decode()}) if past[1] else app.archive.list  # noqa: E731
             try:
                 if not work or self.path != "/config" and not app.friends.load()["on"]:
                     return self.reply(404, {"error": "Not found."})
                 self.reply(200, work())
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            except BadRequest:
+                self.reply(404, {"error": "Not found."})
             except Exception as e:
                 print("feed:", type(e).__name__, e, flush=True)
                 self.reply(500, {"error": "Not available."})

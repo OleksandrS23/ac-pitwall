@@ -124,3 +124,39 @@ class Fake:
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
         Thread(target=srv.serve_forever, daemon=True).start()
         return srv, f"http://127.0.0.1:{srv.server_port}"
+
+
+def race(fake, grid, laps=5, lap=60, every=.4, wait=2, touches=None, at="20:10", start=1_000_000):
+    """A whole race, one answer of /api/admin/state after the other: [(seconds, state)], the last one with the result.
+    grid: [(name, account or None for a bot)]. Every car has a pace of its own, so there is some passing."""
+    def gone(i, t):
+        if t <= 0:
+            return -.002 * (i + 1)
+        return -.002 * (i + 1) * (1 - min(1, t / 5)) + t / (lap * (1 + .004 * ((i * 7 + 3) % 5))) + .004 * math.sin(t / lap * 2.3 + i * 1.9)
+
+    def when(i, n):
+        lo, hi = 0, 99 * lap
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if gone(i, mid) < n else (lo, mid)
+        return lo
+    ends = {(i, n): when(i, n) for i in range(len(grid)) for n in range(1, laps + 1)}
+    took = lambda i, n: round(ends[i, n] - (ends[i, n - 1] if n > 1 else 0), 3)  # noqa: E731
+    text = lambda s: f"{int(s // 60)}:{s % 60:06.3f}"  # noqa: E731
+    order, out, t = sorted(range(len(grid)), key=lambda i: ends[i, laps]), [], -wait
+    while True:
+        cars = []
+        for i, (name, guid) in enumerate(grid):
+            done = sum(ends[i, n] <= t for n in range(1, laps + 1))
+            x, z = fake.pos(gone(i, t) % 1)
+            cars.append({"id": i, "ts": start + round(t * 1000), "name": name, "model": "vento_gt3", "bot": guid is None, "x": x, "z": z, "vx": 0, "vz": 0, "laps": done, "last": took(i, done) if done else None,
+                         "best": min((took(i, n) for n in range(1, done + 1)), default=None), "inPit": False, "finished": done == laps, "way": gone(i, t), **({"guid": guid} if guid else {})})
+        cars.sort(key=lambda c: (-c["laps"], ends[c["id"], laps]) if c["finished"] else (-c["laps"], -c["way"]))
+        cars = [{**c, "pos": n + 1} for n, c in enumerate(cars)]
+        over = all(c["finished"] for c in cars)
+        rows = [{"name": grid[i][0], "bot": grid[i][1] is None, "laps": laps, "gap": "" if i == order[0] else f"+{ends[i, laps] - ends[order[0], laps]:.3f}", "best": text(min(took(i, n) for n in range(1, laps + 1)))} for i in order]
+        out.append((t, {"session": {"type": "Race", "raceStarted": t >= 0, "laps": laps}, "cars": cars, "lastRace": {"at": at, "rows": rows} if over else None,
+                        **({} if touches is None else {"touches": [(start + round(s * 1000), a, b) for s, a, b in touches if s <= t]})}))
+        if over:
+            return out
+        t = round(t + every, 3)

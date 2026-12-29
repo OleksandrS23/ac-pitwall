@@ -19,6 +19,7 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 | Sacar mods | Só com o teu código |
 | Ligar o servidor | Só se o permitires, e com a password do jogo |
 | Votar na próxima corrida | Só se o permitires, com o teu código |
+| Ver as corridas feitas | Só se o permitires |
 | Mudar as definições, ou vê-las, e ver o chat ou as passwords | Não |
 
 Corre num contentor só dela (`pitwall-friends`). Esse contentor não tem nenhuma password do jogo, nem nenhum ficheiro dele. Recebe da Pitwall o que a página mostra. Só pode passar duas coisas, um voto e um pedido para ligar o servidor, e quem decide é a Pitwall. **A Pitwall continua privada: nunca ponhas a porta 8095 na internet.**
@@ -163,6 +164,35 @@ Liga em **Amigos → Classificação**. A página ganha um separador com os pont
 Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página só mostra nomes, nunca contas.
 
 **Para começar do zero:** para o servidor, muda o nome a esse ficheiro e volta a ligar. As estatísticas dos pilotos são outro ficheiro, `stats/players.json`, na pasta de dados do servidor, e recomeçam da mesma maneira. O servidor tem de estar parado, porque volta a escrevê-las quando se desliga.
+
+## Corridas feitas
+
+A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. Liga lá **Os teus amigos podem vê-las** e a página dos amigos ganha o mesmo separador.
+
+![Uma corrida acabada, com o replay no mapa](replay.png)
+
+- **O replay:** onde estava cada carro, duas vezes por segundo, no mesmo mapa do direto. Não é o replay do jogo: esse é gravado no PC de cada jogador, e o servidor nunca o tem. Corridas com mais de 4 horas guardam todas as voltas, mas o replay acaba aí.
+- **O resto:** o resultado final, a melhor volta, o ritmo habitual (a volta do meio, sem contar a primeira), os lugares ganhos, e as posições e os tempos volta a volta. Carrega num nome para seguir esse piloto.
+- **Toques:** quem tocou em quem e quando, com um botão para ver o momento. Só com o AssettoServer normal e o servidor original. O AssettoServer-AI-Race não diz à Pitwall quando acontecem.
+- **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas ocupam no máximo 500 MB, e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB.
+- **O que falta:** uma corrida parada antes do fim, uma só com bots, e uma que estava a decorrer quando a Pitwall reiniciou. Uma pista sem mapa não tem replay.
+- Cada corrida tem um link próprio, que podes mandar aos teus amigos. Aparecem nomes, nunca contas.
+
+### Noutro disco
+
+As corridas vão para a pasta de estado da Pitwall, a não ser que lhe dês uma pasta noutro disco. O disco pode adormecer: só acorda quando uma corrida acaba, quando alguém abre uma, e uma vez quando a Pitwall arranca.
+
+1. Cria a pasta, com o dono igual ao `user:` do teu `docker-compose.yml`:
+   ```
+   sudo mkdir -p /media/o-teu-disco/pitwall-corridas
+   sudo chown 999:1000 /media/o-teu-disco/pitwall-corridas
+   ```
+2. Junta-a ao serviço `pitwall`, em `volumes`, e volta a guardar a app:
+   ```yaml
+      - /media/o-teu-disco/pitwall-corridas:/archive
+   ```
+
+As corridas que já tinhas passam para lá sozinhas.
 
 ## Tudo sobre um piloto
 

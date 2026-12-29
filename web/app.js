@@ -1,6 +1,7 @@
 import { TrackMap } from "/map.js";
 import pt from "/pt.js";
 import { h, lap, clock, plural } from "/ui.js";
+import { RaceView, raceList, unpack } from "/races.js";
 
 // ---------------------------------------------------------------- language
 
@@ -108,7 +109,7 @@ const botsText = n => plain() && !n ? "" : plural(n, "bot", "bots");
 
 const PAGES = [
   ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
-  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["friends", T("Friends"), friendsPage], ["advanced", T("Advanced"), advancedPage],
+  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["past", T("Past races"), pastPage], ["friends", T("Friends"), friendsPage], ["advanced", T("Advanced"), advancedPage],
 ];
 
 const titleOf = (list, key) => list?.find(x => x.key === key)?.title || key || "?";
@@ -1025,6 +1026,45 @@ async function modsPage(page) {
 }
 
 // ---------------------------------------------------------------- advanced
+
+// ---------------------------------------------------------------- the races so far
+
+async function pastPage(page) {
+  const d = await api("archive");
+  let view = null;
+  const close = () => { view?.destroy(); view = null; };
+  const drop = (r, then) => button(T("Delete"), async b => { if (await ask(T("Delete this race?"), T("The replay and the laps are gone for good. The points of the leaderboard stay."), T("Delete"), true) && await act(b, () => api("archive-remove", { id: r.id }))) then(); }, "quiet");
+
+  const on = h("input", { type: "checkbox", class: "switch", role: "switch", id: "a-on", checked: d.on }), show = h("input", { type: "checkbox", class: "switch", role: "switch", id: "a-friends", checked: d.friends });
+  const days = h("select", { id: "a-days" }, [7, 14, 30, 90, 180, 365, 0].map(n => h("option", { value: n, selected: n === d.days }, n ? T("{0} days", n) : T("For ever"))));
+  const values = () => ({ on: on.checked, days: Number(days.value), friends: show.checked }), base = JSON.stringify(values());
+  const field = (input, label, help) => h("div", { class: "field" + (input.type === "checkbox" ? " bool" : "") }, h("div", {}, h("label", { htmlFor: input.id }, label), h("small", {}, help)), h("div", { class: "input" }, input));
+  const again = () => { dirty = () => false; close(); pastPage(page); };
+  const megabytes = n => `${(n / 1e6).toFixed(1).replace(".", lang === "pt" ? "," : ".")} MB`;
+
+  const home = () => {
+    close();
+    dirty = () => JSON.stringify(values()) !== base;
+    page.replaceChildren(h("h1", {}, T("Past races")), h("p", { class: "lead" }, T("Every race with people in it: the result, lap by lap, and a replay on the map.")),
+      raceList({ T, lang, races: d.races, empty: d.on ? T("No races yet. The next one with people in it shows up here when it ends.") : T("No races yet, and new ones are not being kept."), extra: r => drop(r, again),
+        open: r => button(T("Open"), async b => {
+          const race = await act(b, () => api("archive/" + r.id));
+          if (!race || shown !== "past") return;
+          close();
+          view = new RaceView(unpack(race), { T, lang, actions: [drop(r, again), button(T("Back"), home)] });
+          page.replaceChildren(view.el); scrollTo(0, 0);
+        }, "main") }),
+      d.writable ? "" : h("p", { class: "error" }, T("Pitwall cannot write in the folder of the races, so new ones are lost. Check who owns it.")),
+      h("section", { class: "panel gap" }, h("h2", {}, T("What is kept")),
+        field(on, T("Keep the races"), T("Written down while the race goes on, so Pitwall has to be on from the start to the end.")),
+        field(days, T("Keep them for"), d.races.length ? T("Older ones are deleted, as soon as you save too. Now: {0}, at most 500 MB.", megabytes(d.races.reduce((n, r) => n + r.size, 0))) : T("Older ones are deleted, as soon as you save too. All together at most 500 MB.")),
+        h("p", { class: "hint gap" }, d.apart ? T("They are in a folder of their own, the one you gave as /archive.") : T("They are on the same disk as Pitwall. To use another one, give Pitwall a folder there as /archive in docker-compose.yml.")),
+        d.page && field(show, T("Your friends can see them"), T("Their page gets a tab with these races.")),
+        h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("archive", values()))) again(); }, "main"))));
+  };
+  home();
+  return { leave: close };
+}
 
 // ---------------------------------------------------------------- friends
 
