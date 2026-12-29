@@ -214,7 +214,7 @@ export function driverPage(c, person, every, more, sessions = null) {
       })),
     h("section", {}, h("h2", {}, T("Driving")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
     times.length > 0 && h("section", {}, h("h2", {}, T("Track by track")), h("div", { class: "table laps" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Best lap"), !ever && T("Before"), T("To the best here"), T("Among everybody"), T("Laps"), traced && h("span", { class: "hide" }, T("Where the time goes"))].filter(Boolean).map(x => h("th", {}, x)))),
-      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), !ever && h("td", { class: "num" }, earlier(t)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps || "–"), traced && h("td", { class: "num" }, link(t) && h("a", { class: "btn small", href: link(t) }, T("Compare"))))))))))]);
+      h("tbody", {}, times.map(t => h("tr", {}, h("td", {}, t.track, h("small", {}, t.car)), h("td", { class: "num" }, lap(t.ms && t.ms / 1000)), !ever && h("td", { class: "num" }, earlier(t)), h("td", { class: "num" }, behind(t)), h("td", { class: "num" }, t.ms && t.ms === bestOf(p, t.key) ? rankOf(all, p, t.key) + "." : "–"), h("td", { class: "num" }, t.laps || "–"), traced && h("td", { class: "num" }, link(t) && h("a", { class: "btn small", href: link(t) }, T("Compare")))))))))]);
 }
 
 /** Two drivers side by side. races: those of each one, null while they are on their way. */
