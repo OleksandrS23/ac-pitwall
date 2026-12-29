@@ -1440,6 +1440,14 @@ class FriendsPage(Page):
         self.turn_on(stats=False, league=True)
         self.assertEqual(person(ids["Ana"]), 404)
 
+    def test_the_first_seconds_after_the_computer_starts(self):
+        real, start = time.monotonic, time.monotonic()
+        time.monotonic = lambda: real() - start + 1  # the clock counts from the start of the computer
+        try:
+            self.assertEqual(len(Feed(self.app)._names()), 4)
+        finally:
+            time.monotonic = real
+
     def test_what_comes_next(self):
         feed, f = Feed(self.app), self.fake
         titles, classes = {"alg": "Alg", "est": "Est"}, {"gt": "GT", "drift": "Drift"}

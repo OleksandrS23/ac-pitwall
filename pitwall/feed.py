@@ -192,7 +192,7 @@ class Feed:
     def _once(self, key, seconds, work):
         with self.lock:
             at, value = self.kept.get(key, (0, None))
-            if time.monotonic() - at > seconds:
+            if not at or time.monotonic() - at > seconds:
                 value = work()
                 self.kept[key] = (time.monotonic(), value)
             return value
