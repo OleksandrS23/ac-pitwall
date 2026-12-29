@@ -4,7 +4,7 @@ import threading
 import time
 import urllib.error
 
-from .remote import Offline, _call
+from .remote import Offline
 
 STEP = 15  # seconds between two looks
 TRIES, BLOCK = 60, 900  # wrong passwords from everybody together. The friends' page has a stricter limit for each address
@@ -37,7 +37,7 @@ class Power(threading.Thread):
         with self.app.lock:
             if self.app.guard.status()["running"]:
                 return False
-            self.app.guard.do("start")
+            self.app.run_server("start")
         self.since = None
         print("power: started from the friends' page", flush=True)
         return True
@@ -45,8 +45,7 @@ class Power(threading.Thread):
     def people(self):
         """How many are connected, also those who are still loading the track. None when the server does not say."""
         try:
-            cars = _call(self.app.server.url + "/JSON%7C0", timeout=4)["Cars"]
-            return sum(bool(c["IsConnected"]) for c in cars)
+            return self.app.server.people()
         except (Offline, urllib.error.HTTPError, KeyError, TypeError):
             return None
 
@@ -61,7 +60,7 @@ class Power(threading.Thread):
         if self.left == 0:
             self.since = self.left = None
             with self.app.lock:
-                self.app.guard.do("stop")
+                self.app.run_server("stop")
             print(f"power: stopped after {minutes} minutes without anybody", flush=True)
 
     def run(self):

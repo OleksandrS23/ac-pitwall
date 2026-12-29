@@ -42,6 +42,7 @@ export class TrackMap {
    * always a position before and one after, and the road between them can be worked out. every = ms between two updates.
    */
   setCars(list, every = 1000) {
+    list = list.filter(c => c.x != null);  // somebody who is still loading is nowhere yet
     const now = performance.now(), seen = new Set();
     const newest = Math.max(...list.map(c => c.ts || 0));
     if (newest > 0) {

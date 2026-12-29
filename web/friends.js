@@ -318,7 +318,7 @@ function race() {
     join.hidden = !on || !site.join;
     if (site.join) join.href = site.join;
     const cars = onTrack = d.cars || [], people = cars.filter(c => !c.bot).length, bots = cars.length - people;
-    say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : d.starting ? T("The server is starting…") : T("The server is off"));
+    say(on ? "on" : "off", `${d.track} · ${d.class}`, on ? `${plural(people, T("person"), T("people"))}${bots ? ", " + plural(bots, "bot", "bots") : ""}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : d.starting ? T("The server is starting…") : T("The server is off"));
     if (!on) {
       mapFor = null; map.setTrack(null); list.replaceChildren(); head.replaceChildren(h("strong", {}, T("Nobody is racing now")));
       empty.textContent = T("The map appears by itself when the server is on.");

@@ -44,6 +44,9 @@ def _json_field(raw, key):
 
 
 class Game:
+    BASE = "cfg/server_cfg.ini"  # what every race starts from
+    plain = False                # the normal AssettoServer: see plain_files.py
+
     def __init__(self, store):
         self.store = store
         self.root = store.root
@@ -140,7 +143,7 @@ class Game:
         for key in self._folders("tracks"):
             cfg = ini_read(self.store.read(f"presets/tracks/{key}/server_cfg.ini"))
             srv = cfg.get("SERVER", {})
-            folder, config = srv.get("TRACK", ""), srv.get("CONFIG_TRACK", "")
+            folder, config = srv.get("TRACK", "").rpartition("/")[2], srv.get("CONFIG_TRACK", "")  # without csp/2144/../ in front, which asks for a CSP version
             ui = self._ui(self.root / "content/tracks" / folder / "ui" / config / "ui_track.json")
             boxes = re.match(r"\d+", cfg.get("PRESET", {}).get("PIT_BOXES") or _json_field(ui, "pitboxes"))
             out.append({
@@ -199,7 +202,7 @@ class Game:
 
     def total_slots(self):
         """MAX_CLIENTS of the base: people and bots together, whatever the class has."""
-        v = ini_read(self.store.read("cfg/server_cfg.ini")).get("SERVER", {}).get("MAX_CLIENTS", "")
+        v = ini_read(self.store.read(self.BASE)).get("SERVER", {}).get("MAX_CLIENTS", "")
         return int(v) if v.isdigit() and int(v) else 60
 
     def cars(self):
@@ -227,7 +230,7 @@ class Game:
             raise BadRequest(f"The files of the track {t['title']} are missing.")
         if c["missing"]:
             raise BadRequest(f"{c['title']}: cars missing: {', '.join(c['missing'])}.")
-        if c["bots"] and not t["ai"]:
+        if c["bots"] and not t["ai"] and not self.plain:
             raise BadRequest(f"{t['title']} has no AI line. Pick a class without bots.")
         return t, c
 
@@ -252,6 +255,11 @@ class Game:
 
     # ------------------------------------------------------------ new tracks
 
+    @staticmethod
+    def _track_key(folder, layout):
+        name = folder.removeprefix("ks_") + (f"-{layout.removeprefix('layout_')}" if layout else "")
+        return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+
     def new_tracks(self):
         known = {(t["folder"], t["config"]) for t in self.tracks()}
         taken = set(self._folders("tracks"))
@@ -265,8 +273,7 @@ class Game:
                 if (tr.name, lay) in known:
                     continue
                 ui = self._ui(tr / "ui" / lay / "ui_track.json")
-                name = tr.name.removeprefix("ks_") + (f"-{lay.removeprefix('layout_')}" if lay else "")
-                key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+                key = self._track_key(tr.name, lay)
                 boxes = re.match(r"\d+", _json_field(ui, "pitboxes"))
                 out.append({"folder": tr.name, "config": lay, "key": key, "title": _json_field(ui, "name") or key,
                             "boxes": int(boxes[0]) if boxes else None, "ai": self._ai_state(tr.name, lay), "taken": key in taken})
@@ -283,7 +290,7 @@ class Game:
         counted = f"PIT_BOXES={pits}\n" if pits else ""
         self.store.write({
             f"presets/tracks/{t['key']}/server_cfg.ini": f"[SERVER]\nTRACK={folder}\nCONFIG_TRACK={config}\n{limit}\n[PRESET]\nTRACK_TITLE={title}\n{counted}",
-            "rotation.yml": yaml_list_add(self.store.read("rotation.yml"), "Tracks", t["key"]) if t["ai"] == "ok" else self.store.read("rotation.yml"),
+            "rotation.yml": yaml_list_add(self.store.read("rotation.yml"), "Tracks", t["key"]) if t["ai"] == "ok" or self.plain else self.store.read("rotation.yml"),
         }, f"New track: {title}")
         return t["key"]
 
@@ -361,6 +368,11 @@ class Game:
             text = ini_set(text, name, "SKIN", skin)
         self.store.write({f"presets/classes/{key}/entry_list.ini": text}, f"Liveries: {key}")
 
+    @staticmethod
+    def _own(slot):
+        """What else somebody wrote in a slot, like the GUID it is kept for."""
+        return {k: v for k, v in slot.items() if k.upper() not in ("MODEL", "SKIN", "AI")}
+
     def _with_cars(self, entries, cfg, cars):
         """An entry list and a server_cfg.ini with other cars and slots. Liveries, ballast and restrictor stay with their cars."""
         known = {c["key"] for c in self.cars()}
@@ -374,14 +386,15 @@ class Game:
             raise BadRequest("The maximum is 60 slots.")
         old = [c for n, c in ini_read(entries).items() if n.upper().startswith("CAR_")]
         keep = {c["MODEL"]: {k: v for k, v in c.items() if k in ("BALLAST", "RESTRICTOR")} for c in reversed(old) if c.get("MODEL")}
+        kind = next((c["AI"] for c in old if c.get("AI", "").lower() in ("fixed", "auto")), "fixed")
         skins, used, out = self._skins(), Counter(), []
         for i in range(people + bots):
             m = models[(i if i < people else i - people) % len(models)]
             pool = skins.get(m) or [""]
             same = i < len(old) and old[i].get("MODEL") == m  # this slot keeps the livery somebody picked for it
-            car = {"MODEL": m, "SKIN": old[i].get("SKIN", "") if same else pool[used[m] % len(pool)], **keep.get(m, {})}
+            car = {"MODEL": m, "SKIN": old[i].get("SKIN", "") if same else pool[used[m] % len(pool)], **keep.get(m, {}), **(self._own(old[i]) if same else {})}
             if i >= people:
-                car["AI"] = "fixed"
+                car["AI"] = kind
             used[m] += 1
             out.append(f"[CAR_{i}]\n" + "".join(f"{k}={v}\n" for k, v in car.items()))
         return "\n".join(out), ini_set(cfg, "SERVER", "CARS", ";".join(models))
@@ -488,9 +501,16 @@ class Game:
 
     # ------------------------------------------------------------ settings
 
+    def schema(self):
+        """The groups of settings that this server has."""
+        return schema.SERVER
+
+    def fields(self):
+        return {f"{f['section']}.{f['key']}": f for g in self.schema() for f in g["fields"]}
+
     def _layer_files(self):
         track, cls = self.preset()
-        out = [("base", "cfg/server_cfg.ini")]
+        out = [("base", self.BASE)]
         if track and track != "default":
             out.append(("track", f"presets/tracks/{track}/server_cfg.ini"))
         if cls:
@@ -499,7 +519,7 @@ class Game:
 
     def _scope_file(self, scope, key):
         if scope == "base":
-            return "cfg/server_cfg.ini"
+            return self.BASE
         if scope == "track" and key in self._folders("tracks"):
             return f"presets/tracks/{key}/server_cfg.ini"
         if scope == "class" and (key in self._folders("classes") or key in ONCE):
@@ -520,10 +540,10 @@ class Game:
         file = self._scope_file(scope, key)
         own = ini_read(self.store.read(file))
         yml = {}
-        base = own if scope == "base" else ini_read(self.store.read("cfg/server_cfg.ini"))
+        base = own if scope == "base" else ini_read(self.store.read(self.BASE))
         layers = [(name, ini_read(self.store.read(f))) for name, f in self._layer_files()]
         out = {}
-        for ident, f in schema.SERVER_FIELDS.items():
+        for ident, f in self.fields().items():
             if f.get("file"):
                 if f["type"] == "long":
                     v = self.store.read(f["file"]).lstrip("\ufeff").rstrip()
@@ -551,7 +571,7 @@ class Game:
 
     def rules(self, track, cls):
         """What a race on this track with this class is driven by. own: set by the class itself (or, without one, in the base)."""
-        layers = [ini_read(self.store.read("cfg/server_cfg.ini"))]
+        layers = [ini_read(self.store.read(self.BASE))]
         if track in self._folders("tracks"):
             layers.append(ini_read(self.store.read(f"presets/tracks/{track}/server_cfg.ini")))
         if cls:
@@ -611,7 +631,7 @@ class Game:
             if f["section"].startswith("WEATHER_") and scope != "base" and not self._has_weather(ini_read(text)):
                 # the server drops all weather below, so the block has to be complete
                 below = ini_read(self.store.read(f"presets/tracks/{track}/server_cfg.ini")) if track in self._folders("tracks") else {}
-                below = below if self._has_weather(below) else ini_read(self.store.read("cfg/server_cfg.ini"))
+                below = below if self._has_weather(below) else ini_read(self.store.read(self.BASE))
                 for k, v in below.get(f["section"], {}).items():
                     text = ini_set(text, f["section"], k, v)
             text = ini_set(text, f["section"], f["key"], value)
@@ -626,9 +646,9 @@ class Game:
     def save_settings(self, scope, key, values, track=""):
         file = self._scope_file(scope, key)
         text = self.store.read(file)
-        others, inside = {}, {}
+        others, inside, fields = {}, {}, self.fields()
         for ident, value in values.items():
-            f = schema.SERVER_FIELDS.get(ident)
+            f = fields.get(ident)
             if not f:
                 raise BadRequest("Unknown setting.")
             if f.get("file"):
