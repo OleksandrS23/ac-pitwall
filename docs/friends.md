@@ -199,6 +199,7 @@ Below the race is a list of everybody who raced on the server, which also works 
 ## How the downloads work
 
 - When you install a mod on the **Mods** page, you choose what your friends get: **the file**, **only a link** to the site of the author, or **nothing**. With the file, it shows up on their page by itself.
+- Some cars come with their data in an open folder, and the game server refuses those. Pitwall packs it (`data.acd`) and leaves a new zip here, with `(Pitwall)` in the name. **Everybody has to use that one, you too:** with the file of the author nobody can join with that car.
 - They are on a tab of their own, **Mods to download**, with the number of the ones still missing.
 - Each mod is a download of its own, so nobody has to get everything again because of a new one. The page marks what each friend has. That is kept in their browser: another browser starts from zero.
 - Files you put in the folder yourself (zip, rar, 7z, txt, pdf) appear under **Friends**, hidden, until you show them. That is good for packs you already had.

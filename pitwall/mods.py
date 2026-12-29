@@ -12,8 +12,10 @@ import struct
 import subprocess
 import threading
 import time
+import zipfile
 from pathlib import Path, PurePosixPath
 
+from . import acd
 from .files import BadRequest, ini_read
 
 try:
@@ -25,6 +27,7 @@ GB = 1024 ** 3
 MAX_FILE = 6 * GB       # the archive
 SPARE = 3 * GB          # always left free on the disk
 MAX_PART = 16 * 1024 ** 2
+MAX_DATA = 24 * 1024 ** 2  # an open data folder, which is packed in memory
 KEEP = 5                # installs that can be undone
 STALE = 6 * 3600        # an upload nobody finished
 FOLDER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ .\-]{0,79}")
@@ -150,14 +153,19 @@ class Tree:
         return found
 
 
+def is_open(tree, folder):
+    """The data of the car is in a folder, as its author works on it, and not packed in data.acd."""
+    return not tree.has(folder, "data.acd") and tree.has(folder, "data/car.ini")
+
+
 def wanted(tree, kind, folder):
     """What a server uses of a mod. The rest (pictures of the track, sounds, programs) is only for the players' PCs."""
-    out = {}
+    out, loose = {}, kind == "car" and is_open(tree, folder)
     for p, size in tree.under(folder).items():
         rel = p[len(folder):].lstrip("/")
         parts, low = rel.split("/"), rel.lower()
         if kind == "car":
-            if low in ("data.acd", "collider.kn5", "ui/ui_car.json") or (parts[0] == "skins" and len(parts) == 3 and parts[2].lower() in ("preview.jpg", "ui_skin.json")):
+            if low in ("data.acd", "collider.kn5", "ui/ui_car.json") or (parts[0] == "skins" and len(parts) == 3 and parts[2].lower() in ("preview.jpg", "ui_skin.json")) or (loose and parts[0] == "data" and len(parts) == 2):
                 out[p] = size
         elif low.endswith(TRACK_FILES) and parts[0].lower() not in NOT_FOR_THE_SERVER:
             out[p] = size
@@ -352,8 +360,8 @@ class Mods:
         skins = tree.subs(f"{folder}/skins".lstrip("/"))
         if tree.files.get(f"{folder}/data.acd".lstrip("/")):
             say("ok", "Has its data file (data.acd), which the server compares with everybody's.")
-        elif tree.has(folder, "data/car.ini"):
-            say("bad", "The data of the car is in an open folder and not in data.acd, so the server cannot check that everybody has the same.")
+        elif is_open(tree, folder):
+            self._pack(item, here, say)
         else:
             say("bad", "The data file (data.acd) is missing. This may be only an update or liveries for a car.")
         if models:
@@ -367,6 +375,20 @@ class Mods:
             say("warn", "It has no sound of its own.")
         if tree.has(folder, "extension/ext_config.ini"):
             say("warn", "It uses Custom Shaders Patch. Everybody needs it to see the car as it should be.")
+
+    def _pack(self, item, here, say):
+        """The server refuses a car without data.acd. Make it, if the players can get the same one from here."""
+        files = [p for p in (here / "data").iterdir() if p.is_file()]
+        if not self.can_keep:
+            return say("bad", "The data of the car is in an open folder and not in data.acd, which the server asks for. Pitwall can make it, but then everybody needs the file from here: set up the friends' page with its folder for the downloads first.")
+        if sum(p.stat().st_size for p in files) > MAX_DATA:
+            return say("bad", "The data of the car is in an open folder and it is too large to pack.")
+        made = acd.pack(item["folder"], {p.name: p.read_bytes() for p in files})
+        (here / "data.acd").write_bytes(made)
+        shutil.rmtree(here / "data")
+        item["packed"], item["size"] = True, sum(p.stat().st_size for p in here.rglob("*") if p.is_file())
+        say("ok", "The data of the car came in an open folder. Pitwall packed it in data.acd, which the server asks for.")
+        say("warn", "Everybody, you too, needs the file from your friends' page. With the one of the author nobody can join with this car.")
 
     def _track(self, tree, item):
         folder, say = item["path"], lambda level, text: item["checks"].append(note(level, text))
@@ -423,19 +445,40 @@ class Mods:
 
     # ------------------------------------------------------------ installing
 
-    def _keep_file(self, name):
-        """Copy the file as it came to the friends' folder. Returns its name there. It is another disk or mount, so it is a real copy, made aside and renamed at the end."""
+    def _keep_file(self, name, packed=()):
+        """Copy the file as it came to the friends' folder. Returns its name there. It is another disk or mount, so it is a real copy, made aside and renamed at the end.
+        packed: the cars whose data.acd was made here. It goes in the copy, which is then a zip with a name of its own."""
         name = re.sub(r"[^\w .()\-]", "_", name).strip(". ") or "mod"
-        folder = self.friends.folder
+        source, folder = self._work / "file", self.friends.folder
+        plain = name.lower().endswith(".zip")
+        if packed:
+            name = name.rsplit(".", 1)[0] + " (Pitwall).zip"
         part = folder / f".{name}.part"
         try:
-            shutil.copyfile(self._work / "file", part)
+            if packed and not plain:
+                subprocess.run([_tool(), "-c", "-f", str(part), "--format", "zip", "@" + str(source)], capture_output=True, env=_env(), timeout=3600, check=True)
+            else:
+                shutil.copyfile(source, part)
+            if packed:
+                self._put_data(part, packed)
             os.replace(part, folder / name)
             return name
-        except OSError as e:
+        except (OSError, subprocess.SubprocessError, zipfile.BadZipFile, ValueError) as e:
             part.unlink(missing_ok=True)
             print("mod: could not keep the file for the friends:", e, flush=True)
             return ""
+
+    def _put_data(self, file, items):
+        with zipfile.ZipFile(file, "a", zipfile.ZIP_DEFLATED) as z:
+            names = z.namelist()
+            for x in items:
+                inside = f"{x['path']}/data/car.ini"
+                there = next((n for n in names if n.removeprefix("./") == inside), None)
+                if not there:
+                    raise ValueError(f"{x['folder']} is not where it was")
+                info = zipfile.ZipInfo(there.removesuffix("data/car.ini") + "data.acd", (2020, 1, 1, 0, 0, 0))
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                z.writestr(info, (self._work / "out" / x["path"] / "data.acd").read_bytes())
 
     def install(self, ident, picks, offer="", url=""):
         """offer: what the friends get to see, "file", "link" (with the url of the author) or nothing.
@@ -452,6 +495,13 @@ class Mods:
                 raise BadRequest("One of the mods you picked is not complete.")
             if len({(x["kind"], x["folder"].lower()) for x, _ in chosen}) != len(chosen):
                 raise BadRequest("Two of the mods you picked have the same name. Pick one.")
+            packed, ready = [x for x, _ in chosen if x.get("packed")], ""
+            if packed:
+                if offer != "file":
+                    raise BadRequest("Pitwall packed this car, so your friends need the file from here. Pick the file to download.")
+                ready = self._keep_file(job["name"], packed)
+                if not ready:
+                    raise BadRequest("The file for your friends could not be made, and without it nobody could join. Nothing was installed.")
             stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
             keep, done = self.old / stamp, []
             keep.mkdir(parents=True)
@@ -496,7 +546,7 @@ class Mods:
             if offer == "link":
                 self.friends.add(title, url=url, mods=mods)
             elif offer == "file" and self.can_keep:
-                file = self._keep_file(job["name"])
+                file = ready or self._keep_file(job["name"])
                 if file:
                     self.friends.add(title, file=file, mods=mods)
                 kept = bool(file)

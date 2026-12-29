@@ -27,7 +27,7 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 | **Bots** | How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
 | **Classes** | Groups of cars with rules of their own, general rules for all the others, and the livery of each slot picked from its picture. |
 | **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
-| **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. It installs only when you say so, and the last 5 can be undone. |
+| **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
 
 ![Settings in categories](docs/settings.png)

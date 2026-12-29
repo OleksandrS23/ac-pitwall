@@ -958,7 +958,8 @@ async function modsPage(page) {
 
   function report(job) {
     const picks = new Map(job.items.filter(x => x.pick).map(x => [x.key, true])), names = {};
-    const offers = [can.share && ["file", T("The file, to download from there")], ["link", T("Only a link to the site of the author")], ["", T("Nothing")]].filter(Boolean);
+    const packed = job.items.some(x => x.packed);
+    const offers = [can.share && ["file", T("The file, to download from there")], !packed && ["link", T("Only a link to the site of the author")], !packed && ["", T("Nothing")]].filter(Boolean);
     const url = h("input", { type: "url", id: "m-url", placeholder: "https://", maxLength: 500, "aria-label": T("Link of the author") });
     let offer = offers[0][0] === "file" ? "file" : "";
     const radios = offers.map(([v, label]) => h("label", { class: "row keep" }, h("input", { type: "radio", name: "offer", value: v, checked: v === offer, onchange: () => { offer = v; url.hidden = v !== "link"; } }), label));
@@ -986,7 +987,7 @@ async function modsPage(page) {
     const good = job.items.some(x => x.ok);
     top.replaceChildren(h("section", { class: job.items.length > 1 ? "" : "one" }, h("h2", {}, job.name), h("div", { class: "cards mods" }, cards),
       job.programs.length > 0 && h("p", { class: "warn" }, T("It brings programs: {0}. Pitwall does not copy them. Do not open them on your PC unless you trust who made them.", job.programs.join(", "))),
-      h("p", { class: "hint" }, T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
+      h("p", { class: "hint" }, packed ? T("The file with everything goes to Mods to download on your friends' page. Install it on your PC too.") : T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
       good && can.friends && h("fieldset", { class: "offer" }, h("legend", {}, T("What your friends see on their page")), radios, url,
         can.share && h("p", { class: "hint" }, T("Some authors do not allow their files to be shared again. For those, use the link."))),
       h("div", { class: "row end" }, button(good ? T("Cancel") : T("Try another file"), async b => { await act(b, () => api("mod-discard", { id: job.id })); refresh(); }), good && install)));

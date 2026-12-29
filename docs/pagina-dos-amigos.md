@@ -201,6 +201,7 @@ Por baixo da corrida há uma lista de quem já correu no servidor, que também f
 ## Como funcionam os downloads
 
 - Quando instalas um mod na página **Mods**, escolhes o que os amigos recebem: **o ficheiro**, **só um link** para o site do autor, ou **nada**. Com o ficheiro, aparece sozinho na página deles.
+- Alguns carros trazem os dados numa pasta aberta, e o server do jogo recusa-os. O Pitwall empacota-os (`data.acd`) e deixa aqui um zip novo, com `(Pitwall)` no nome. **Todos têm de usar esse, tu incluído:** com o ficheiro do autor ninguém consegue entrar com esse carro.
 - Estão num separador só deles, **Mods para sacar**, com o número dos que ainda faltam.
 - Cada mod é um download próprio, por isso ninguém tem de sacar tudo outra vez por causa de um novo. A página marca o que cada amigo já tem. Isso fica no browser dele: noutro browser começa do zero.
 - Os ficheiros que puseres à mão na pasta (zip, rar, 7z, txt, pdf) aparecem em **Amigos**, escondidos, até os mostrares. Dá jeito para packs que já tinhas.

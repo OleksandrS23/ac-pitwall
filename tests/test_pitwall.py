@@ -688,6 +688,39 @@ class ModsPage(Page):
         self.assertEqual(self.post("mod-install", id=self.send("nada.zip", data)["id"], **pick)[0], 200)
         self.assertEqual((len(self.get("friends")["items"]), len(list(share.iterdir()))), (2, 1))
 
+    def test_an_open_data_folder_is_packed(self):
+        import subprocess
+        import zipfile
+        from pitwall import acd, mods
+        # keys of cars of the game, checked against their own files
+        self.assertEqual([acd.key(n).decode() for n, _ in [('abarth500', '7-248-6-221-246-250-21-49'), ('ks_audi_r8_lms_2016', '188-223-101-50-214-240-16-55')]], [x for _, x in [('abarth500', '7-248-6-221-246-250-21-49'), ('ks_audi_r8_lms_2016', '188-223-101-50-214-240-16-55')]])
+        data = {"car.ini": b"[HEADER]\r\nVERSION=1\r\n" * 9, "power.lut": bytes(range(256)), "empty.ini": b""}
+        files = {p: x for p, x in CAR.items() if not p.endswith("data.acd")} | {f"content/cars/novo/data/{n}": x for n, x in data.items()}
+        job = self.send("aberto.zip", zipped(files))
+        self.assertFalse(job["items"][0]["ok"])  # there is nowhere to leave the file everybody will need
+        share = self.shared()
+        self.assertEqual(self.post("mod-install", id=self.send("aberto.zip", zipped(files))["id"], picks=[{"key": 0}], offer="link", url="https://example.com/car")[0], 400)
+        for kind in ("zip", "7z"):
+            blob = zipped(files)
+            if kind == "7z":
+                (share / "in.zip").write_bytes(blob)
+                subprocess.run([mods._tool(), "-c", "-f", share / "o.7z", "--format", "7zip", f"@{share / 'in.zip'}"], check=True)
+                blob = (share / "o.7z").read_bytes()
+                for p in share.iterdir():
+                    p.unlink()
+            job = self.send("aberto." + kind, blob)
+            self.assertTrue(job["items"][0]["packed"])
+            self.assertEqual(self.post("mod-install", id=job["id"], picks=[{"key": 0}], offer="file")[0], 200)
+            here = self.root / "content/cars/novo"
+            made = (here / "data.acd").read_bytes()
+            self.assertEqual((acd.unpack("novo", made), (here / "data").exists()), (data, False))
+            self.assertEqual([p.name for p in share.iterdir()], ["aberto (Pitwall).zip"])
+            with zipfile.ZipFile(share / "aberto (Pitwall).zip") as z:
+                self.assertIsNone(z.testzip())
+                self.assertEqual(z.read("content/cars/novo/data.acd"), made)
+                self.assertEqual(z.read("content/cars/novo/skins/red/livery.dds"), b"dds")
+
+
 
 class Rules(Page):
     def rule(self, ident, track="alg", cls="gt"):
