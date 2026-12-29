@@ -61,6 +61,12 @@ export class TrackMap {
     for (const id of this.cars.keys()) if (!seen.has(id)) this.cars.delete(id);
   }
 
+  /** Where to draw a car now. null: not on track. A replay has its own way (races.js). */
+  place(c) {
+    const end = c.path[c.path.length - 1];
+    return this.still ? [end.x, end.z] : TrackMap.at(c.path, performance.now() - (this.late || 0) - this.behind);
+  }
+
   /** Where a car is at the server time t. */
   static at(path, t) {
     let i = path.length - 1;
@@ -157,8 +163,9 @@ export class TrackMap {
     // the leader and the people are drawn last, on top of the others
     const order = [...this.cars.values()].sort((a, b) => (a.bot ? 0 : 1) - (b.bot ? 0 : 1) || b.pos - a.pos);
     for (const c of order) {
-      const end = c.path[c.path.length - 1];
-      [c.x, c.z] = this.still ? [end.x, end.z] : TrackMap.at(c.path, performance.now() - (this.late || 0) - this.behind);
+      const spot = this.place(c);
+      if (!spot) { c.x = c.z = NaN; continue; }
+      [c.x, c.z] = spot;
       const [x, y] = this.point(c.x, c.z), on = c.id === this.selected, r = c.bot ? 9 : 11;
       g.globalAlpha = c.inPit && !on ? 0.5 : 1;
       if (on) { g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.strokeStyle = "#ffd60a"; g.lineWidth = 2; g.stroke(); }

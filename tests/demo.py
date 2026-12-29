@@ -14,7 +14,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from fake_server import Fake  # noqa: E402
+from fake_server import Fake, race  # noqa: E402
 from pitwall import friends  # noqa: E402
 from pitwall.app import App, make_handler  # noqa: E402
 from pitwall.feed import make_feed  # noqa: E402
@@ -150,6 +150,13 @@ if __name__ == "__main__":
             app.league.names.update(names)
             app.game.current = lambda c=("gt3", "karts", "gt3-casual")[n % 3]: ("costa-norte", c)
             app.league.look({"lastRace": {"at": str(n), "rows": [{"name": g, "bot": a is None, "laps": 10, "gap": "", "best": f"1:4{i}.{n:03}"} for i, (g, a) in enumerate(grid)]}}, time.time() - (13 - n) * 5 * 86400)
+        for n in range(0 if os.environ.get("NEW") else 3):  # races to look at again
+            app.game.current = lambda c=("gt3", "gt3-casual", "gt3")[n]: ("costa-norte", c)
+            grid = names[n % 2:] + [(b, None) for b in bots + ["AI-Luca Moretti", "AI-Kenji Mori", "AI-Sven Olsen"]]
+            grid = grid[n:] + grid[:n]
+            for t, state in race(fake, grid, 8 + n, 100, at=str(n), touches=[(140, "Ana Duarte", "Rui Prata"), (371, "Marta Reis", None)] if n == 2 else None):
+                app.archive.look(state, time.time() - (3 - n) * 2 * 86400 + t)
+        app.archive.save_settings({"on": True, "days": 30, "friends": True})
         app.game.__dict__.pop("current", None)
         threading.Thread(target=drive, args=(page, fake), daemon=True).start()
         print(f"http://127.0.0.1:{port} (create any password)\nhttp://127.0.0.1:{port + 1} (for the friends, with the code demo-code)", flush=True)

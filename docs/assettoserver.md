@@ -8,7 +8,7 @@ Pitwall also works with the [normal AssettoServer](https://github.com/compujucke
 
 | | |
 |---|---|
-| **Works the same** | Live map, times and laps, session, weather and time, chat, kick, tracks, classes, settings, saved races, rules for one race, mods, undo, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
+| **Works the same** | Live map, times and laps, session, weather and time, chat, kick, tracks, classes, settings, saved races, rules for one race, mods, undo, past races with their replay, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
 | **Kept by Pitwall** | Statistics of the drivers: races, wins, podiums, laps, best laps, distance and touches. |
 | **Not there** | Race bots, safety car, sectors, pit stops and ping. They come from the plugins of [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race). |
 | **With a restart** | Every change of track or class restarts the server, so everybody has to join again. |

@@ -3,6 +3,7 @@ import { TrackMap } from "/map.js";
 import pt from "/friends-pt.js";
 import { DriverCard } from "/driver.js";
 import { h, lap, clock, plural } from "/ui.js";
+import { RaceView, raceList, unpack } from "/races.js";
 
 const LANGS = { en: "English", pt: "Português" };
 const recall = (key, other) => { try { return localStorage.getItem(key) ?? other; } catch { return other; } };
@@ -151,6 +152,36 @@ async function loadBoard(fresh) {
       : h("p", { class: "lead" }, T("No races with people in this period yet. Finish one and the points show up here.")),
     b && h("section", {}, h("h2", {}, T("Last races")), h("ul", { class: "results" }, b.races.map(r => h("li", {}, h("div", {}, h("strong", {}, `${r.track} · ${r.class}`), h("small", {}, `${at.format(r.at * 1000)} · ${T("won by {0}", r.winner)}`)),
       h("div", { class: "got" }, r.people.map(p => h("span", {}, `${p.place}. ${p.name} `, h("strong", {}, "+" + p.points))))))))));
+}
+
+// ---------------------------------------------------------------- the races so far
+
+const past = h("div"), onPast = () => /^#races(\/|$)/.test(location.hash);
+let watched = null, pastKey = "", pastTurn = 0;
+const closeRace = () => { watched?.destroy(); watched = null; };
+
+/** #races is the list and #races/<id> one race, so that the link of a race can be sent to somebody. */
+async function drawPast() {
+  const id = location.hash.split("/")[1] || "", key = "at " + id;
+  if (key === pastKey) return;
+  pastKey = key; closeRace();
+  const turn = ++pastTurn, back = () => h("a", { class: "btn", href: "#races" }, T("All races"));
+  past.replaceChildren(h("p", { class: "muted" }, T("Loading…")));
+  try {
+    if (id) {
+      const race = unpack(await get("archive/" + id));
+      if (turn !== pastTurn) return;
+      watched = new RaceView(race, { T, lang, me, actions: [back()] });
+      return past.replaceChildren(watched.el);
+    }
+    const races = await get("archive");
+    if (turn !== pastTurn) return;
+    past.replaceChildren(raceList({ T, lang, races, open: r => h("a", { class: "btn main", href: "#races/" + r.id }, T("Open")), empty: T("No races yet. The next one with people in it shows up here when it ends.") }));
+  } catch {
+    if (turn !== pastTurn) return;
+    pastKey = "";
+    past.replaceChildren(h("p", { class: "lead" }, id ? T("That race is no longer there.") : T("No connection. Try again.")), id ? back() : h("button", { type: "button", class: "btn", onclick: drawPast }, T("Try again")));
+  }
 }
 
 // ---------------------------------------------------------------- the vote
@@ -377,14 +408,15 @@ const live = h("div"), rest = h("div"), note = h("div"), racing = h("div", { cla
 
 /** Two pages, the race and the downloads. The race stays alive behind the other one. */
 function tabs() {
-  const open = site.on && !site.shut, mods = open && site.downloads && location.hash === "#mods", votes = open && site.vote && location.hash === "#vote", league = open && site.league && location.hash === "#league";
+  const open = site.on && !site.shut, mods = open && site.downloads && location.hash === "#mods", votes = open && site.vote && location.hash === "#vote", league = open && site.league && location.hash === "#league", races = open && site.archive && onPast();
   const fresh = open && site.downloads && site.in ? site.items.filter(x => !have.has(stamp(x))).length : 0;
-  const pages = open ? [["#race", T("Race"), !mods && !votes && !league], site.vote && ["#vote", T("Vote"), votes], site.league && ["#league", T("Leaderboard"), league], site.downloads && ["#mods", T("Mods to download"), mods]].filter(Boolean) : [];
+  const pages = open ? [["#race", T("Race"), !mods && !votes && !league && !races], site.vote && ["#vote", T("Vote"), votes], site.league && ["#league", T("Leaderboard"), league], site.archive && ["#races", T("Past races"), races], site.downloads && ["#mods", T("Mods to download"), mods]].filter(Boolean) : [];
   nav.hidden = pages.length < 2;
   nav.replaceChildren(...(pages.length > 1 ? pages.map(([href, label, on]) =>
     h("a", { href, "aria-current": on ? "page" : null }, label, href === "#mods" && fresh > 0 && h("span", { class: "mark", title: T("Missing on this device") }, fresh))) : []));
-  racing.hidden = mods || votes || league; voting.hidden = !votes; board.hidden = !league; rest.hidden = open && !mods;
+  racing.hidden = mods || votes || league || races; past.hidden = !races; voting.hidden = !votes; board.hidden = !league; rest.hidden = open && !mods;
   if (league) loadBoard();
+  if (races) drawPast(); else { pastTurn++; pastKey = ""; closeRace(); past.replaceChildren(); }
   if (votes) { state = ""; drawVote(); loadVote(); }
 }
 addEventListener("hashchange", () => { if (site) { tabs(); scrollTo(0, 0); } });
@@ -413,5 +445,5 @@ async function loadSite() {
   if (JSON.stringify(d) !== JSON.stringify(site) && !(typing && !d.in)) { site = d; draw(); loadPlayers(); }
   next = setTimeout(loadSite, site.on ? 30000 : 10000);
 }
-main.replaceChildren(racing, voting, board, rest);
+main.replaceChildren(racing, voting, board, past, rest);
 loadSite();

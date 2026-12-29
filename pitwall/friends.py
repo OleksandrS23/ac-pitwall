@@ -22,9 +22,9 @@ from pathlib import Path
 from .remote import Offline, _call
 from .web import SAFE, WEB, Replies
 
-PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
+PAGES = {"/": "friends.html", "/friends.js": "friends.js", "/friends-pt.js": "friends-pt.js", "/driver.js": "driver.js", "/ui.js": "ui.js", "/map.js": "map.js", "/races.js": "races.js", "/style.css": "style.css", "/icon.svg": "icon.svg",
          "/fonts/barlow-400.woff2": "fonts/barlow-400.woff2", "/fonts/barlow-600.woff2": "fonts/barlow-600.woff2", "/fonts/barlow-condensed-600.woff2": "fonts/barlow-condensed-600.woff2"}
-KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
+KEEP = {"config": 2, "live": 1, "vote": 1, "races": 10, "league": 10, "archive": 10, "cars": 0.1, "map": 5, "drivers": 10, "driver": 0.15, "picture": 60}  # seconds an answer serves everybody
 TRIES, BLOCK, ALL_TRIES = 8, 900, 200
 # what a car may report, everything else is dropped
 OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "waterTemperature", "oilTemperature", "gas", "brake", "clutch", "steer", "steerLock", "rpm", "rpmLimiter", "turboBoost", "absMode", "absModes",
@@ -46,7 +46,7 @@ class Site:
     def __init__(self, feed, folder, downloads=6):
         self.feed, self.folder = feed.rstrip("/"), Path(folder)
         self.kept, self.locks = {}, {}
-        self.slots = threading.BoundedSemaphore(downloads)
+        self.slots, self.races = threading.BoundedSemaphore(downloads), threading.BoundedSemaphore(6)
         self.fails, self.lock = {}, threading.Lock()
         self.reports, self.found = {}, {}  # slot: when, and what the car said about itself
 
@@ -63,10 +63,10 @@ class Site:
                 self.kept[path] = (time.monotonic(), value)
             return value
 
-    def image(self, path):
+    def image(self, path, key="image"):
         """Not kept here: there are many, and the browser keeps them."""
         try:
-            return base64.b64decode((_call(self.feed + path, timeout=5) or {}).get("image") or "")
+            return base64.b64decode((_call(self.feed + path, timeout=5) or {}).get(key) or "")
         except (Offline, urllib.error.HTTPError):
             return b""
 
@@ -223,7 +223,7 @@ def make_handler(site):
             if path == "/api/site":
                 shut = conf["on"] and conf["all"] and not known
                 return self.reply(200, {"on": conf["on"], "lost": bool(conf.get("lost")), "in": known, "shut": shut, "title": conf.get("title", ""), "downloads": conf.get("downloads", False) and not shut,
-                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "start": bool(conf["on"] and not shut and conf.get("start")), "idle": conf.get("idle", 0), "vote": bool(conf["on"] and not shut and conf.get("vote")), "league": bool(conf["on"] and not shut and conf.get("league")), "mayVote": bool(not conf.get("code") or known), "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
+                                        "note": "" if shut else conf.get("note", ""), "stats": conf.get("stats", False) and not shut, "start": bool(conf["on"] and not shut and conf.get("start")), "idle": conf.get("idle", 0), "vote": bool(conf["on"] and not shut and conf.get("vote")), "league": bool(conf["on"] and not shut and conf.get("league")), "archive": bool(conf["on"] and not shut and conf.get("archive")), "mayVote": bool(not conf.get("code") or known), "join": site.join(conf) if conf["on"] and not shut else "", "items": conf["items"] if conf["on"] and known else [], "count": 0 if shut else len(conf.get("items", []))})
             if not conf["on"] or conf["all"] and not known:
                 return self.reply(403, {"error": "Not available."})
             if path in ("/api/live", "/api/cars", "/api/map"):
@@ -239,6 +239,17 @@ def make_handler(site):
             if re.fullmatch(r"/api/league/(20\d\d(-(0[1-9]|1[0-2]))?|all)", path):
                 value = site.ask(path[4:])
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
+            if path == "/api/archive":
+                value = site.ask("/archive")
+                return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)
+            if re.fullmatch(r"/api/archive/[0-9a-f]{8}", path):
+                if not site.races.acquire(timeout=10):  # each one is a few MB, and this container is small
+                    return self.reply(503, {"error": "Not available."})
+                try:
+                    race = site.image(path[4:], "file")
+                    return self.reply(200, race, extra=(("Content-Encoding", "gzip"),)) if race else self.reply(404, {"error": "Not found."})
+                finally:
+                    site.races.release()
             if path == "/api/drivers" or re.fullmatch(r"/api/driver/\d{1,3}", path):
                 value = site.ask("/drivers") if path == "/api/drivers" else site.driver(int(path[12:]))
                 return self.reply(404, {"error": "Not found."}) if value is None else self.reply(200, value)

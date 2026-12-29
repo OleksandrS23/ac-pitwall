@@ -35,6 +35,18 @@ def _ms(text):
     return ((int(m[1] or 0) * 60 + int(m[2])) * 60 + int(m[3])) * 1000 + int(m[4]) if m else None
 
 
+def sign_of(last):
+    """Tells one result of the server from the next. None without any."""
+    rows = (last or {}).get("rows")
+    return hashlib.sha256(json.dumps([last.get("at"), rows], sort_keys=True).encode()).hexdigest()[:16] if rows else None
+
+
+def titles(game, track, cls):
+    """The names of a race, as they are when it ends."""
+    c = next((c for c in game.classes() if c["key"] == cls), {})
+    return {"track": {t["key"]: t["title"] for t in game.tracks()}.get(track, track), "class": c.get("title") or cls, "kind": c.get("group") or OTHER}
+
+
 def score(race, d):
     """[(row, place, points)] of the people in a race. Whoever did less than half the laps of the winner gets nothing."""
     alone = d["against"] == "people"
@@ -85,10 +97,9 @@ class League(threading.Thread):
             if not c.get("bot") and c.get("guid") and c.get("name"):
                 self.names[c["name"]] = str(c["guid"])
         last = state.get("lastRace") or {}
-        rows = last.get("rows") or []
-        if not rows:
+        rows, sign = last.get("rows") or [], sign_of(last)
+        if not sign:
             return False
-        sign = hashlib.sha256(json.dumps([last.get("at"), rows], sort_keys=True).encode()).hexdigest()[:16]
         with self.lock:
             d = self.load()
             if d["last"] == sign:
@@ -96,9 +107,7 @@ class League(threading.Thread):
             d["last"] = sign
             people = any(not r.get("bot") for r in rows)
             if people:
-                track, cls = last.get("preset") or self.app.game.current()
-                titles, c = {t["key"]: t["title"] for t in self.app.game.tracks()}, next((c for c in self.app.game.classes() if c["key"] == cls), {})
-                d["races"] = d["races"][-KEEP + 1:] + [{"id": secrets.token_hex(4), "at": round(now), "track": titles.get(track, track), "class": c.get("title") or cls, "kind": c.get("group") or OTHER, "rows": [
+                d["races"] = d["races"][-KEEP + 1:] + [{"id": secrets.token_hex(4), "at": round(now), **titles(self.app.game, *(last.get("preset") or self.app.game.current())), "rows": [
                     {**{k: r.get(k) for k in ("name", "laps", "gap", "best")}, "bot": bool(r.get("bot")), **({} if r.get("bot") else {"account": self._account(r.get("name"))})} for r in rows]}]
             save_private(self.file, d)
         return people

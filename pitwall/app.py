@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import schema
+from .archive import Archive
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
 from .game import ONCE, GROUP_ORDER, Game
@@ -122,7 +123,7 @@ class Auth:
 
 
 class App:
-    def __init__(self, data, state, ac_url, guard_url, share=None, friends=False):
+    def __init__(self, data, state, ac_url, guard_url, share=None, friends=False, archive=None):
         self.store = Store(data, Path(state) / "backups")
         self.game = (OriginalGame if is_original(self.store.root) else PlainGame if is_plain(self.store.root) else Game)(self.store)
         self.auth = Auth(state)
@@ -135,6 +136,7 @@ class App:
         self.friends = Friends(Path(state), Path(share) if share else None, friends)
         self.mods = Mods(self.game, self.changed, self.friends)
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
+        self.archive = Archive(self, Path(state), Path(archive) if archive else None)
 
     # ------------------------------------------------------------ helpers
 
@@ -447,6 +449,19 @@ class App:
         self.mods.undo(str(d.get("id", "")))
         return {"message": "Undone. The server's folder is as it was before."}
 
+    # ------------------------------------------------------------ the races so far
+
+    def get_archive(self, q):
+        return {**self.archive.settings(), "page": self.friends.active, "apart": self.archive.apart, "writable": self.archive.writable, "races": self.archive.list()}
+
+    def post_archive(self, d):
+        self.archive.save_settings(d)
+        return {"message": "Saved."}
+
+    def post_archive_remove(self, d):
+        self.archive.remove(str(d.get("id", "")))
+        return {"message": "Race deleted."}
+
     # ------------------------------------------------------------ the friends' page
 
     def get_friends(self, q):
@@ -567,6 +582,8 @@ def make_handler(app):
                 q = dict(urllib.parse.parse_qsl(url.query))
                 image = app.game.preview(q.get("car", ""), q.get("skin", ""))
                 return self.reply(200, image, "image/jpeg") if image else self.reply(404, {"error": "Not found."})
+            if url.path.startswith("/api/archive/"):
+                return self.reply(200, app.archive.read(url.path[13:]), extra=(("Content-Encoding", "gzip"),))
             work = getattr(app, "get_" + url.path[5:], None) if re.fullmatch(r"/api/[a-z_]+", url.path) else None
             if not work:
                 return self.reply(404, {"error": "Not found."})
@@ -632,7 +649,7 @@ def main():
     data, state = os.environ.get("AC_DATA", "/data"), os.environ.get("PITWALL_STATE", "/state")
     port, feed = int(os.environ.get("PORT", "8095")), os.environ.get("FEED_PORT", "")
     Path(state).mkdir(parents=True, exist_ok=True)
-    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"), bool(feed))
+    app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"), bool(feed), os.environ.get("PITWALL_ARCHIVE", "/archive"))
     if feed:  # only what the friends may see, for their container: this port is never published
         threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(feed)), make_feed(app)).serve_forever, daemon=True).start()
     if app.game.plain:
@@ -640,6 +657,7 @@ def main():
     app.power.start()
     app.vote.start()
     app.league.start()
+    app.archive.start()
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 

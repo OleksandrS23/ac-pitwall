@@ -85,6 +85,7 @@ class Race:
         """The server started again."""
         with self.lock:
             self.session, self.since, self.cars, self.left = {}, None, {}, []
+            self.touches = []             # of this session: (ms, name, name of the other car or None for a wall)
             self.flag = self.home = None  # when the winner finished, and when everybody had
 
     @property
@@ -97,7 +98,7 @@ class Race:
             other = self.session and (s["index"], s["kind"]) != (self.session["index"], self.session["kind"])
             if new or other:
                 self._finish()
-                self.left, self.since, self.flag, self.home = [], now, None, None
+                self.left, self.since, self.flag, self.home, self.touches = [], now, None, None, []
                 for c in self.cars.values():
                     c.update(self._fresh(c["at"]))
             self.session = s
@@ -148,12 +149,15 @@ class Race:
                     c["passed"].pop(mark - 2 * PER_LAP, None)
             return True
 
-    def hit(self, ident, wall, now):
+    def hit(self, ident, wall, now, other=None):
         """The game tells again and again while two cars rub. That is one touch."""
         with self.lock:
             c = self.cars.get(ident)
-            if c and self.stats and now - c["hit"].get(wall, -99) > SCRAPE:
-                self.stats.hit(c, wall)
+            if c and now - c["hit"].get(wall, -99) > SCRAPE:
+                if self.stats:
+                    self.stats.hit(c, wall)
+                if len(self.touches) < 2000 and (wall or other in self.cars):
+                    self.touches.append((round(now * 1000), c["name"], None if wall else self.cars[other]["name"]))
             if c:
                 c["hit"][wall] = now
 
@@ -421,7 +425,7 @@ class Plain(Server):
         elif code == 0x82:
             kind, ident = p.get("BB")
             if kind in (0x0A, 0x0B):
-                race.hit(ident, kind == 0x0B, now)
+                race.hit(ident, kind == 0x0B, now, p.get("B") if kind == 0x0A and len(data) > p.at else None)
         elif code == 0x49:
             ident, ms, cuts, count = p.get("BIBB")
             race.lap(ident, ms, cuts, [p.get("BIHB") for _ in range(count)], now)
@@ -537,7 +541,7 @@ class Plain(Server):
             cars = [{"id": i, "name": c["DriverName"], "model": c["Model"], "bot": False, "kind": "player", "x": None, "z": None, "speed": 0, "laps": 0, "best": None, "last": None, "inPit": False, "pos": n} for n, (i, c) in enumerate(self._people().items(), 1)]
         clock = (46800 + (d.get("timeofday") or 0) * 225) % 86400  # the angle of the sun: 0 is 13:00, and 16 is an hour
         sky = d.get("currentWeatherId")
-        return {"server": d.get("name"), "track": self.game.current()[0], "session": {**s, "raceStarted": s["started"]}, "cars": cars, "lastRace": r.last,
+        return {"server": d.get("name"), "track": self.game.current()[0], "session": {**s, "raceStarted": s["started"]}, "cars": cars, "lastRace": r.last, "touches": list(r.touches),
                 "weather": {"type": sky if sky in WEATHERS else "None", "ambient": d.get("ambientTemperature") or 0, "road": d.get("roadTemperature") or 0, "rain": 0, "wetness": 0, "water": 0,
                             "grip": (d.get("grip") or 0) / 100, "time": f"{clock // 3600:02}:{clock % 3600 // 60:02}"}}
 

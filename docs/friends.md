@@ -19,6 +19,7 @@ It is optional, and off until you turn it on.
 | Download mods | Only with your code |
 | Start the server | Only if you turn it on, and with the password of the game |
 | Vote on the next race | Only if you turn it on, with your code |
+| See past races | Only if you turn it on |
 | Change your settings, or see them, the chat or the passwords | No |
 
 It runs in a container of its own (`pitwall-friends`). That container has no password of the game, and none of its files. From Pitwall it gets what the page shows. It can pass on two things, a vote and a wish to start the server, and Pitwall decides. **Pitwall itself stays private: never put port 8095 on the internet.**
@@ -161,6 +162,35 @@ Turn it on under **Friends → Leaderboard**. The page gets a tab with the point
 - **Take a race out** under **Last races** in Pitwall, for example a test.
 
 The results are in `results.json`, in the state folder of Pitwall. The page only shows names, never accounts. [How to start again](../README.md#where-things-are-kept).
+
+## Past races
+
+Pitwall writes down every race with people in it. You see them under **Past races**. Turn on **Your friends can see them** there, and the friends' page gets the same tab.
+
+![A race that is over, with the replay on the map](replay.png)
+
+- **The replay:** where every car was, twice a second, on the same map as the live page. It is not the replay of the game: that one is recorded on the PC of each player, and the server never has it. Races longer than 4 hours keep all the laps, but the replay ends there.
+- **The rest:** the final result, best lap, usual pace (the middle one of the laps, without the first), places won, and the places and times lap by lap. Press a name to follow that driver.
+- **Touches:** who touched whom and when, with a button to watch the moment. Only with the normal AssettoServer and the original server. AssettoServer-AI-Race does not tell Pitwall when they happen.
+- **How long:** 7 days to a year, or for ever. 30 days unless you change it. All of them together take at most 500 MB, and then the oldest go first. Half an hour with 24 cars is about 0.25 MB.
+- **What is missing:** a race that was stopped before the end, one with only bots, and one that was going on while Pitwall was started again. A track without a map has no replay.
+- Every race has a link of its own that you can send to your friends. Names are shown, never accounts.
+
+### On another disk
+
+The races go to the state folder of Pitwall, unless you give it a folder on another disk. The disk may sleep: it only wakes up when a race ends, when somebody opens one, and once when Pitwall starts.
+
+1. Make the folder, with the `user:` of your `docker-compose.yml` as its owner:
+   ```
+   sudo mkdir -p /media/your-disk/pitwall-races
+   sudo chown 999:1000 /media/your-disk/pitwall-races
+   ```
+2. Add it to the `pitwall` service, under `volumes`, and save the app again:
+   ```yaml
+      - /media/your-disk/pitwall-races:/archive
+   ```
+
+The races you already had move there by themselves.
 
 ## Everything about a driver
 

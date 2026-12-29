@@ -29,6 +29,7 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 | **Bots** | How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
 | **Classes** | Groups of cars with rules of their own, general rules for all the others, and the livery of each slot picked from its picture. |
 | **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
+| **Past races** | How each race ended, lap by lap, with a replay on the map. Kept for as long as you choose. |
 | **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
 
@@ -59,6 +60,12 @@ A dashboard that fills a second monitor: gaps, sectors, lap by lap, and optional
 A table for each kind of race, with your own list of points.
 
 ![The leaderboard](docs/leaderboard.png)
+
+### Watch a race again
+
+The result, the places lap by lap, and every car on the map again, at up to 16 times the speed. [How it works](docs/friends.md#past-races).
+
+![A race that is over, with the replay on the map](docs/replay.png)
 
 They can also **join with one button**, **start the server** with the password of the game, and **download the mods** they are missing. When nobody is left, the server can stop by itself.
 
@@ -114,6 +121,7 @@ It asks a few questions, in English or Portuguese, and suggests the answers. It 
 |---|---|
 | Races, wins, laps and best laps of each driver | `stats/players.json`, in the data folder of the server |
 | The races that count for the leaderboard | `results.json`, in the state folder of Pitwall |
+| The past races, with their replays | the folder you give as `/archive`, or `races` in the state folder. How long they stay is in `archive.json` |
 | The settings and the downloads of the friends' page | `friends.json`, in the state folder |
 | Your password | `auth.json`, in the state folder |
 
