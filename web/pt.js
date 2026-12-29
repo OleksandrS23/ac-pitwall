@@ -797,7 +797,7 @@ export default {
  "While it is off, whoever opens it only sees that it is closed.": "Enquanto está desligada, quem a abrir só vê que está fechada.",
  "Name of the page": "Nome da página",
  "Message to your friends": "Mensagem para os amigos",
- "Everybody who opens the page can read it, so do not write the password of the server here.": "Quem abrir a página pode lê-la, por isso não escrevas aqui a password do server.",
+ "It opens in a corner, and everybody can choose not to see it again. Another text opens again. Everybody who opens the page can read it, so do not write the password of the server here.": "Aparece num canto, e cada pessoa pode escolher não a ver mais. Um texto novo volta a aparecer. Quem abrir a página pode lê-la, por isso não escrevas aqui a password do server.",
  "Downloads": "Downloads",
  "They always need the code below.": "Pedem sempre o código aqui em baixo.",
  "Code for your friends": "Código para os amigos",

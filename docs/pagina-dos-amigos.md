@@ -83,7 +83,7 @@ Guarda a app outra vez (ZimaOS, CasaOS), ou corre `docker compose up -d`.
 
 Na Pitwall, abre **Amigos**:
 
-- **Ligada**, o nome da página e uma mensagem, por exemplo quando correm.
+- **Ligada**, o nome da página e uma mensagem, por exemplo quando correm. Aparece num canto. Quem carregar em **Não mostrar mais** só a volta a ver quando mudares o texto, ou no **i** do topo.
 - **Downloads**, e o código para dares aos amigos. Se o deixares vazio, a Pitwall inventa um.
 - **Pedir o código também para ver a corrida**, se não quiseres que a veja quem tiver o endereço.
 
@@ -166,7 +166,7 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 
 ## Classificação
 
-Liga em **Amigos → Classificação**. A página ganha um separador com os pontos de cada **mês**, de cada **ano** e de **sempre**, e os três primeiros num pódio. Se os teus amigos não puderem ver as corridas feitas, as últimas aparecem por baixo.
+Liga em **Amigos → Classificação**. A página ganha um separador com os pontos dos últimos dias, de cada **mês**, de cada **ano** e de **sempre**, e os três primeiros num pódio. Uma seta diz quantos lugares alguém ganhou ou perdeu desde [o período anterior](#a-melhorar-ou-a-piorar). Se os teus amigos não puderem ver as corridas feitas, as últimas aparecem por baixo.
 
 ![A classificação](leaderboard.png)
 
@@ -184,7 +184,7 @@ Liga em **Amigos → Classificação**. A página ganha um separador com os pont
 
 Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página só mostra nomes, nunca contas.
 
-**Para começar do zero:** para o servidor, muda o nome a esse ficheiro e volta a ligar. As estatísticas dos pilotos são outro ficheiro, `stats/players.json`, na pasta de dados do servidor, e recomeçam da mesma maneira. O servidor tem de estar parado, porque volta a escrevê-las quando se desliga.
+**Para começar do zero:** para o servidor, muda o nome a esse ficheiro e volta a ligar. As estatísticas dos pilotos são outro ficheiro, `stats/players.json`, na pasta de dados do servidor, e recomeçam da mesma maneira. Para os números por dia, para a Pitwall e muda o nome a `diary.json` e à pasta `diary`. O servidor tem de estar parado, porque volta a escrevê-las quando se desliga.
 
 ## Corridas feitas
 
@@ -222,10 +222,21 @@ As corridas que já tinhas passam para lá sozinhas.
 Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
 
 - **Totais, forma recente, melhor volta em cada pista** e todas as corridas. Carrega numa corrida para a veres toda.
+- **O período:** hoje, 7 dias, 30 dias, 6 meses, um ano, ou sempre. Vê abaixo.
 - **Comparar com:** escreve um nome, ou escolhe-o. Põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
 - **Partilhar** copia um link. Pilotos, comparações e corridas têm todos um.
 
 As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Amigos**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.
+
+### A melhorar ou a piorar
+
+Escolhe um período nas páginas dos pilotos, ao comparar dois, na classificação ou nos recordes por pista. Tudo na página passa a ser só desses dias, e o browser lembra-se da escolha. Os resultados antigos deixam de esconder o que alguém já aprendeu.
+
+- **Comparado com o período anterior:** 7 dias com os 7 dias antes, 30 com 30, etc. Os dois têm sempre o mesmo número de dias, por isso uma semana que acabou de começar não fica a perder.
+- **Na página de um piloto:** ritmo, voltas sem cortes, toques por 100 km, segurança e lugar médio, cada um melhor ou pior do que antes. O ritmo só compara melhores voltas na mesma pista com o mesmo carro.
+- **Melhores voltas aqui:** enquanto uma pista está ao vivo, as voltas mais rápidas dela ficam ao lado do mapa, com um período próprio.
+- **Desde quando:** as voltas e a distância contam-se por dia desde o primeiro arranque desta versão. De antes, a Pitwall aproveita as melhores voltas que têm data e as corridas da classificação. O AssettoServer-AI-Race tem a melhor volta de cada uma das últimas 8 semanas. Enquanto não houver dois períodos completos, a página diz isso e não mostra os totais de antes.
+- **Onde está:** um ficheiro pequeno por mês, na pasta `diary` do [outro disco](#noutro-disco), ou então na pasta de estado. Fica para sempre. Nesse disco só se escreve uma vez por dia; o dia que está a decorrer fica em `diary.json`, na pasta de estado.
 
 ## Tudo sobre um carro em pista
 

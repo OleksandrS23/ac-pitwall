@@ -232,7 +232,7 @@ export class DriverCard {
     if (!p) return this.past.replaceChildren();
     this.about.href = "#drivers/" + p.id;
     const facts = [isFinite(bestOf(p, all.track)) && [T("Best lap on this track"), `${lap(bestOf(p, all.track) / 1000)} · ${rankOf(all, p, all.track)}.`], [T("Races"), p.races], [T("Wins"), p.wins], [T("Podiums"), p.podiums], [T("Laps"), p.laps],
-      [T("Without cuts"), (p.laps ? Math.round(p.clean / p.laps * 100) : 0) + "%"], [T("Distance"), `${p.km} km`], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : T("after 20 km")], [T("Hits with cars"), p.contacts], [T("Hits with walls"), p.walls]].filter(Boolean);
+      [T("Without cuts"), (p.known ? Math.round(p.clean / p.known * 100) : 0) + "%"], [T("Distance"), `${p.km} km`], [T("Safety"), p.safety ? `${p.safety.class} ${p.safety.points}` : T("after 20 km")], [T("Hits with cars"), p.contacts], [T("Hits with walls"), p.walls]].filter(Boolean);
     this.past.replaceChildren(h("h3", {}, T("On this server so far")), h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "num" }, v)))));
   }
 }

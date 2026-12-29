@@ -20,6 +20,7 @@ from fake_server import Fake, race  # noqa: E402
 from pitwall import drivers, files, friends, guard, schema  # noqa: E402
 from pitwall.vote import Closed  # noqa: E402
 from pitwall.archive import Archive  # noqa: E402
+from pitwall.diary import Diary, SPANS, window  # noqa: E402
 from pitwall.app import ACCENTS, App, host_ok, make_handler  # noqa: E402
 from pitwall.feed import Feed, make_feed  # noqa: E402
 from pitwall.files import BadRequest, ini_read, yaml_list, yaml_read  # noqa: E402
@@ -1501,6 +1502,188 @@ class FriendsPage(Page):
         self.site.feed = "http://127.0.0.1:1"
         d = json.loads(self.visit("/api/site")[1])
         self.assertEqual((d["on"], d["lost"]), (False, True))
+
+
+class Days(FriendsPage):
+    """What every driver did by day (diary.py), and what the friends see of it."""
+    NOON = time.mktime((2026, 12, 29, 12, 0, 0, 0, 0, -1))
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.root / "stats/players.json"
+        self.file.parent.mkdir(exist_ok=True)
+        self.app.friends.save({"on": True, "stats": True, "league": True})
+        self.players, self.turn = {}, 0
+
+    def ago(self, days, hour=0):
+        return self.NOON - days * 86400 + hour * 3600
+
+    def tell(self, account="111", name="Ana", track="alg|a", laps=0, clean=0, best=None, at=None, weeks=None, seen=None, **more):
+        """The server adds this to its statistics."""
+        utc = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.1234567Z", time.gmtime(t))  # noqa: E731
+        p = self.players.setdefault(account, {"Name": name, "Tracks": {}})
+        t = p["Tracks"].setdefault(track, {"Best": None, "Weeks": {}, "Laps": 0, "CleanLaps": 0})
+        p["LastSeen"] = utc(seen or at or self.NOON)
+        for d, k, n in ((p, "Laps", laps), (p, "CleanLaps", clean), (t, "Laps", laps), (t, "CleanLaps", clean), *((p, k, n) for k, n in more.items())):
+            d[k] = d.get(k, 0) + n
+        if best:
+            t["Best"] = {"Ms": best, "Date": utc(at)}
+        t["Weeks"] |= {k: {"Ms": ms, "Date": utc(when)} for k, (ms, when) in (weeks or {}).items()}
+        self.turn += 1
+        self.file.write_text(json.dumps(self.players) + " " * self.turn)  # always another size
+
+    def look(self, now, diary=None, laps=None, last=None, guid="111"):
+        state = laps is not None and {"cars": [{"name": "Ana", "guid": guid, "model": "a", "bot": False, "laps": laps, "last": last}, {"name": "AI", "bot": True, "laps": 9, "last": 50}]}
+        (diary or self.app.diary).look(state or None, now)
+
+    def period(self, span, now, diary=None):
+        people = drivers.profiles(self.file, "salt", {}, {})
+        d = (diary or self.app.diary).profiles(span, people, "salt", {"alg": "Algarve"}, {"a": "Car A"}, now)
+        return d, {p["name"]: p for p in d["drivers"]}
+
+    def test_this_week_and_the_one_before(self):
+        self.look(self.ago(20))  # nobody drove yet
+        for days, laps, clean, km, hits in ((8, 10, 5, 50, 4), (3, 10, 9, 40, 1), (0, 4, 4, 10, 0)):
+            self.tell(laps=laps, clean=clean, Km=km, CarContacts=hits, Races=1, Wins=int(days == 3), at=self.ago(days))
+            self.look(self.ago(days))
+            self.look(self.ago(days))  # nothing new
+        d, p = self.period("week", self.NOON)
+        ana, was = p["Ana"], p["Ana"]["was"]
+        self.assertEqual((ana["laps"], ana["clean"], ana["km"], ana["contacts"], ana["races"], ana["wins"]), (14, 13, 50, 1, 2, 1))
+        self.assertEqual((was["laps"], was["clean"], was["km"], was["contacts"], was["races"], was["wins"]), (10, 5, 50, 4, 1, 0))
+        self.assertEqual((ana["times"][0]["track"], ana["times"][0]["car"], ana["times"][0]["laps"], d["whole"]), ("Algarve", "Car A", 14, True))
+        self.assertEqual(self.period("day", self.NOON)[1]["Ana"]["laps"], 4)
+        self.assertIsNone(self.period("day", self.NOON)[1]["Ana"]["was"])  # not here yesterday
+        self.assertEqual(self.period("month", self.NOON)[1]["Ana"]["laps"], 24)
+        self.assertFalse(self.period("month", self.NOON)[0]["whole"])  # it began less than two months ago
+        self.assertNotIn("111", json.dumps(d))
+
+    def test_both_periods_have_the_same_days(self):
+        self.assertEqual(window("week", self.NOON), ("2026-12-23", "2026-12-16", "2026-12-29"))
+        self.assertEqual(window("day", self.NOON), ("2026-12-29", "2026-12-28", "2026-12-29"))
+        for span, n in SPANS.items():
+            first, before, _ = (time.mktime(time.strptime(x, "%Y-%m-%d")) for x in window(span, self.NOON))
+            self.assertEqual(round((first - before) / 86400), n)
+
+    def test_only_laps_without_cuts_are_a_time(self):
+        self.look(self.NOON, laps=0)
+        best = lambda: self.period("day", self.NOON)[1]["Ana"]["times"][0]["ms"]  # noqa: E731
+        self.look(self.NOON + 60, laps=1, last=99.5)
+        self.assertEqual(self.period("day", self.NOON)[1], {})  # the file does not know it yet
+        self.tell(laps=1, clean=0)
+        self.look(self.NOON + 80, laps=1, last=99.5)
+        self.assertIsNone(best())  # it had cuts
+        self.look(self.NOON + 160, laps=2, last=101.25)
+        self.tell(laps=1, clean=1)
+        self.look(self.NOON + 180, laps=2, last=101.25)
+        self.assertEqual(best(), 101250)
+        self.look(self.NOON + 260, laps=3, last=98)
+        self.look(self.NOON + 360, laps=4, last=97)
+        self.tell(laps=2, clean=1)  # one of the two, and nobody knows which
+        self.look(self.NOON + 380, laps=4, last=97)
+        self.assertEqual(best(), 101250)
+        self.look(self.NOON + 460, laps=5, last=100)
+        self.tell(laps=2, clean=1)  # outside a race one with cuts is not in the live data: the one that is there counts
+        self.look(self.NOON + 480, laps=5, last=100)
+        self.assertEqual(best(), 100000)
+
+    def test_what_is_known_from_before(self):
+        """The first look takes along the laps with a date, and the races of the leaderboard."""
+        self.tell(laps=300, clean=250, Km=900, Races=40, best=90000, at=self.ago(100), weeks={"2026-W52": (91000, self.ago(2)), "2026-W51": (92000, self.ago(10)), "x": (None, self.ago(1))})
+        self.app.league.file.write_text(json.dumps({"last": "", "races": [{"id": "a", "at": self.ago(3), "track": "Alg", "class": "GT", "rows": [{"name": "Ana", "laps": 8, "best": "1:30.000", "bot": False, "account": "111"}, {"name": "AI", "laps": 8, "best": "", "bot": True}]}]}))
+        self.look(self.NOON)
+        d, p = self.period("week", self.NOON)
+        ana = p["Ana"]
+        self.assertEqual((ana["times"][0]["ms"], ana["was"]["times"][0]["ms"], ana["races"], ana["wins"], ana["laps"], ana["known"], ana["km"]), (91000, 92000, 1, 1, 8, 0, 0))
+        self.assertEqual((d["whole"], d["since"]), (False, "2026-12-29"))
+        self.assertEqual(self.period("half", self.NOON)[1]["Ana"]["times"][0]["ms"], 90000)
+
+    def test_it_goes_to_the_other_disk_once_a_day(self):
+        disk, state = Path(self.tmp.name) / "disk", Path(self.tmp.name) / "s2"
+        disk.mkdir()
+        state.mkdir()
+        new = lambda folder=disk: Diary(self.app, state, folder)  # noqa: E731
+        a = new(None)  # before there was another disk
+        self.look(self.ago(40), a)
+        self.tell(laps=3, at=self.ago(33))
+        self.look(self.ago(33), a)
+        self.look(self.ago(32), a)
+        self.assertEqual([p.name for p in (state / "diary").iterdir()], ["2026-11.json"])
+        b = new()
+        self.look(self.ago(2), b)
+        self.assertEqual(([p.name for p in (disk / "diary").iterdir()], list((state / "diary").iterdir())), (["2026-11.json"], []))
+        self.tell(laps=5, at=self.ago(1))
+        self.look(self.ago(1), b)
+        self.assertEqual(len(list((disk / "diary").iterdir())), 1)  # today is not over
+        c = new()  # started again in the middle of the day
+        self.tell(laps=1, at=self.ago(1, 1))
+        self.look(self.ago(1, 1), c)
+        self.look(self.NOON, c)
+        self.assertEqual(sorted(p.name for p in (disk / "diary").iterdir()), ["2026-11.json", "2026-12.json"])
+        self.assertEqual(json.loads((state / "diary.json").read_text())["days"], {})
+        self.assertEqual(self.period("half", self.NOON, new())[1]["Ana"]["laps"], 9)
+        self.assertEqual((disk / "diary/2026-12.json").stat().st_mode & 0o777, 0o600)
+        (disk / "diary/2026-12.json").write_text("{broken")
+        self.assertEqual(self.period("half", self.NOON, new())[1]["Ana"]["laps"], 3)
+        self.assertTrue((disk / "diary/2026-12.broken").exists())
+
+    def test_nobody_looked_for_a_while(self):
+        self.tell(laps=5)
+        self.look(self.ago(5))
+        self.tell(laps=2, at=self.ago(3))  # Pitwall was off
+        self.look(self.NOON)
+        self.assertEqual(self.period("day", self.ago(3))[1]["Ana"]["laps"], 2)
+        self.assertEqual(self.period("day", self.NOON)[1], {})
+
+    def test_the_statistics_start_again(self):
+        self.tell(laps=50, Km=100)
+        self.look(self.ago(1))
+        self.players = {}
+        self.tell(laps=2, Km=7)
+        self.look(self.NOON)
+        self.assertEqual((self.period("day", self.NOON)[1]["Ana"]["laps"], self.period("day", self.NOON)[1]["Ana"]["km"]), (2, 7))
+        self.app.friends.save({"on": True, "stats": False})
+        self.tell(laps=9)
+        self.look(self.NOON + 60)
+        self.app.friends.save({"on": True, "stats": True})
+        self.tell(laps=1)
+        self.look(self.NOON + 120)
+        self.assertEqual(self.period("day", self.NOON)[1]["Ana"]["laps"], 3)  # the nine were not counted
+
+    def test_the_page_gets_it(self):
+        now = time.time()
+        self.look(now - 86400 * 3)
+        self.tell("76561190000000001", laps=4, clean=3, at=now)
+        self.look(now)
+        code, raw = self.visit("/api/drivers/week")
+        d = json.loads(raw)
+        self.assertEqual((code, d["drivers"][0]["name"], d["drivers"][0]["laps"], d["drivers"][0]["known"]), (200, "Ana", 4, 4))
+        self.assertEqual(d["drivers"][0]["id"], json.loads(self.visit("/api/drivers")[1])["drivers"][0]["id"])
+        self.assertNotIn(b"7656", raw)  # never the account
+        for wrong in ("decade", "week/", "../config", "all"):
+            self.assertEqual(self.visit("/api/drivers/" + wrong)[0], 404, wrong)
+        self.app.friends.save({"on": True, "stats": False})
+        self.site.kept.clear()
+        self.assertEqual(json.loads(self.visit("/api/drivers/week")[1])["drivers"], [])
+        self.app.friends.save({"on": True, "all": True, "code": "corrida7"})
+        self.site.kept.clear()
+        self.assertEqual(self.visit("/api/drivers/week")[0], 403)
+
+    def test_points_of_the_last_days(self):
+        row = lambda n, a: {"name": n, "laps": 5, "best": "1:30.000", "bot": False, "account": a}  # noqa: E731
+        ana, rui, eva = row("Ana", "111"), row("Rui", "222"), row("Eva", "333")
+        races = [(9, [ana, rui]), (2, [rui, ana]), (1, [rui, eva, ana])]
+        self.app.league.file.write_text(json.dumps({"last": "", "races": [{"id": str(n), "at": self.ago(days), "track": "Alg", "class": "GT", "rows": rows} for n, (days, rows) in enumerate(races)]}))
+        table = lambda period: [(p["name"], p["races"], p["was"]) for b in self.app.league.table(period, self.NOON)["boards"] for p in b["table"]]  # noqa: E731
+        self.assertEqual(table("week"), [("Rui", 2, 2), ("Ana", 2, 1), ("Eva", 1, None)])
+        self.assertEqual(table("day"), [])
+        self.assertEqual([p[2] for p in table("all")], [None] * 3)
+        self.assertEqual(table("2026-12")[0], ("Rui", 3, None))
+        self.assertEqual(self.app.league._split([{"at": self.NOON}], "2027-01", self.NOON)[1], [{"at": self.NOON}])  # December comes before January
+
+
+for _name in [n for n in dir(FriendsPage) if n.startswith("test_")]:
+    setattr(Days, _name, None)  # only what they share, not the tests of the page once more
 
 
 class Drivers(unittest.TestCase):

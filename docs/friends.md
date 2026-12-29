@@ -83,7 +83,7 @@ Save the app again (ZimaOS, CasaOS), or run `docker compose up -d`.
 
 In Pitwall, open **Friends**:
 
-- **Turned on**, the name of the page and a message, for example when you race.
+- **Turned on**, the name of the page and a message, for example when you race. It opens in a corner. Whoever presses **Do not show again** only sees it again when you change the text, or with the **i** at the top.
 - **Downloads**, and the code to give to your friends. Leave it empty and Pitwall makes one up.
 - **Ask for the code to see the race too**, if not everybody with the address should see it.
 
@@ -166,7 +166,7 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 
 ## Leaderboard
 
-Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of every **month**, of every **year** and of **all time**, and the first three on a podium. When your friends cannot see the past races, the last ones are below.
+Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of the last days, of every **month**, of every **year** and of **all time**, and the first three on a podium. An arrow says how many places somebody won or lost since [the period before](#getting-better-or-worse). When your friends cannot see the past races, the last ones are below.
 
 ![The leaderboard](leaderboard.png)
 
@@ -220,10 +220,21 @@ The races you already had move there by themselves.
 Press a name under **Drivers**, on the leaderboard or in a past race.
 
 - **Totals, recent form, best lap on each track,** and every race. Press a race to see all of it.
+- **The period:** today, 7 days, 30 days, 6 months, a year, or all time. See below.
 - **Compare with:** type a name, or pick one. It puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
 - **Share** copies a link. Drivers, comparisons and races all have one.
 
 The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Friends**, and then there are no driver pages. Steam accounts are never shown.
+
+### Getting better or worse
+
+Pick a period on the pages of the drivers, when you compare two of them, on the leaderboard or in the track records. Everything on the page is then only from those days, and the browser remembers your choice. Old results no longer hide what somebody has learned.
+
+- **Compared with the period before:** 7 days with the 7 days before them, 30 with 30, and so on. Both always have the same number of days, so a week that has just begun is not at a disadvantage.
+- **On the page of a driver:** pace, laps without cuts, hits per 100 km, safety and the usual place, each one better or worse than before. The pace only compares best laps on the same track with the same car.
+- **Best laps here:** while a track is on, its fastest laps are next to the map, with a period of their own.
+- **From when on:** laps and distance are counted by day from the first start of this version. Of the time before, Pitwall takes along the best laps that have a date and the races of the leaderboard. AssettoServer-AI-Race has the best lap of each of the last 8 weeks. Until two whole periods are there, the page says so and leaves the totals before out.
+- **Where it is:** one small file for each month, in the folder `diary` of [the other disk](#on-another-disk), or else in the state folder. It is kept for good. That disk is only written to once a day; the day that goes on is in `diary.json`, in the state folder.
 
 ## Everything about a car on track
 

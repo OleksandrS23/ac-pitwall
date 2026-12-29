@@ -15,6 +15,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
+from .diary import SPANS
 from .drivers import Follower, alias, profiles
 from .files import BadRequest, yaml_read
 from .league import PERIOD, POINTS, parse_points
@@ -257,6 +258,14 @@ class Feed:
         return {"track": t and t["folder"] + ("-" + t["config"] if t["config"] else ""),
                 "drivers": profiles(self.app.store.root / "stats/players.json", d["salt"], titles, {k: c["name"] for k, c in cars.items()})}
 
+    def period(self, span):
+        """The drivers in the last days only, and in as many days before those."""
+        d, all_ = self.app.friends.load(), self.drivers()
+        if not d["stats"] or not d["salt"]:
+            return {**all_, "from": 0, "before": 0, "since": "", "whole": False}
+        _, _, cars, titles = self._names()
+        return {"track": all_["track"], **self._once("period " + span, 5, lambda: self.app.diary.profiles(span, all_["drivers"], d["salt"], titles, {k: c["name"] for k, c in cars.items()}, time.time()))}
+
     def person(self, who):
         """The races of one driver, the newest first: from the points, and from the past races when the friends may see those.
         id leads to the past race, for as long as that one is kept."""
@@ -264,7 +273,7 @@ class Feed:
         name = next((p["name"] for p in self.drivers()["drivers"] if p["id"] == who), None)
         if name is None:
             return None
-        out = [{**r, "id": None} for r in self.app.league.races_of(who)[:200]] if d["league"] else []
+        out = [{**r, "id": None} for r in self.app.league.races_of(who)[:1000]] if d["league"] else []
         for past in self.app.archive.list() if self.app.archive.settings()["friends"] else ():
             # the two are written down on their own, a few seconds apart
             same = min((r for r in out if not r["id"] and (r["track"], r["class"]) == (past["track"], past["class"]) and abs(r["at"] - past["at"]) < 90), key=lambda r: abs(r["at"] - past["at"]), default=None)
@@ -304,6 +313,9 @@ def make_feed(app):
             one = re.fullmatch(r"/(driver|picture)/(\d{1,3})", self.path)
             if one:
                 work = lambda: getattr(feed, one[1])(int(one[2]))  # noqa: E731
+            span = re.fullmatch(rf"/drivers/({'|'.join(SPANS)})", self.path)
+            if span:
+                work = lambda: feed.period(span[1])  # noqa: E731
             person = re.fullmatch(r"/person/([0-9a-f]{12})", self.path)
             if person:
                 work = lambda: feed.person(person[1])  # noqa: E731

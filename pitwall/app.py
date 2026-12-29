@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import schema
 from .archive import Archive
+from .diary import Diary
 from .blocked import Blocked
 from .feed import Friends, make_feed, new_code
 from .files import BadRequest, Store
@@ -141,6 +142,7 @@ class App:
         self.mods = Mods(self.game, self.changed, self.friends)
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
         self.archive = Archive(self, Path(state), Path(archive) if archive else None)
+        self.diary = Diary(self, Path(state), Path(archive) if archive else None)
         self.blocked = Blocked(self, Path(state))
 
     # ------------------------------------------------------------ helpers
@@ -687,6 +689,7 @@ def main():
     app.vote.start()
     app.league.start()
     app.archive.start()
+    app.diary.start()
     print(f"Pitwall on port {port}", flush=True)
     ThreadingHTTPServer((os.environ.get("BIND", "0.0.0.0"), port), make_handler(app)).serve_forever()
 

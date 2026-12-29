@@ -1112,7 +1112,7 @@ async function friendsPage(page) {
     h("section", { class: "panel" }, h("h2", {}, T("The page")),
       field(on, T("Turned on"), T("While it is off, whoever opens it only sees that it is closed.")),
       field(title, T("Name of the page")),
-      field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
+      field(note, T("Message to your friends"), T("It opens in a corner, and everybody can choose not to see it again. Another text opens again. Everybody who opens the page can read it, so do not write the password of the server here."), true),
       field(stats, T("Statistics of the drivers"), [T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown."), plain() && T("While it is off, Pitwall does not count either.")].filter(Boolean).join(" ")),
       field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
       field(start, T("Friends can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
