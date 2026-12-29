@@ -321,8 +321,8 @@ class Feed:
                 same["id"] = past["id"]
             elif place:
                 out.append({"at": past["at"], "track": past["track"], "class": past["class"], "of": past["of"], "place": place, "points": None, "best": None, "id": past["id"]})
-        _, classes, cars, titles = self._names()
-        sessions = self.app.laps.sessions_of(name, titles, classes, {k: c["name"] for k, c in cars.items()}) if d["stats"] else []
+        _, classes, _, titles = self._names()
+        sessions = self.app.laps.sessions_of(name, titles, classes) if d["stats"] else []
         return {"races": sorted(out, key=lambda r: -r["at"]), "sessions": sessions}
 
     def picture(self, ident):

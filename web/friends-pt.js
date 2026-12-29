@@ -425,6 +425,8 @@ export default {
  "No laps in this session.": "Sem voltas nesta sessão.",
  "Practice and sessions": "Treinos e sessões",
  "Sessions without a finished race, kept only for the drivers who completed a lap.": "Sessões sem corrida terminada, guardadas apenas para os pilotos que fizeram pelo menos uma volta.",
+ "No sessions kept.": "Não há sessões guardadas.",
+ "No sessions in this period.": "Não há sessões neste período.",
  "Fastest in session": "Mais rápida da sessão",
  "My best": "A minha melhor",
  "Track record": "Recorde da pista",

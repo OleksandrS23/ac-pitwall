@@ -308,6 +308,12 @@ if __name__ == "__main__":
                     elif ln == 3:
                         app.laps.marked_cut(name, f"costa-norte|{model}", ms)
             app.laps.end_session(time.time() - 3500)
+            for n in range(1, 12):  # and older ones of Ana, more than her page shows at once
+                for ln in range(1, 3 + n % 3):
+                    ms = 101000 + n * 90 + ln * 210
+                    pts, length = driven(line, [(.3, .05, .88)], ms=ms)
+                    app.laps.drove(("Ana Duarte", "vento_gt3", False), {"n": ln, "ms": ms, "pit": False}, pts, length, outline, {"track": "costa-norte", "kind": "Qualifying" if n % 4 == 0 else "Practice"})
+                app.laps.end_session(time.time() - n * 2 * 86400)
         app.archive.save_settings({"on": True, "days": 30, "friends": True})
         if not os.environ.get("NEW"):
             diary(app)

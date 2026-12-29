@@ -392,6 +392,37 @@ class Sessions(Days):
         remaining = {s["id"] for s in self.app.laps.sessions_list()}
         self.assertEqual(remaining, {unlinked_sid})
 
+    def test_the_list_of_a_driver_opens_no_session(self):
+        """However many sessions are kept, the page of a driver asks for all of them every half a minute."""
+        self.app.friends.save({"on": True, "stats": True})
+        self.drove_lap("Ana Duarte", "vento_gt3", 90_000, n=1, track="algarve")
+        self.drove_lap("Ana Duarte", "vento_gt3", 92_000, n=2, track="algarve")
+        self.drove_lap("Rui Prata", "vento_gt3", 91_000, n=1, track="algarve")
+        for name, ms, mark in (("Ana Duarte", 90_000, "cut"), ("Ana Duarte", 92_000, "clean"), ("Rui Prata", 91_000, "clean")):
+            self.app.laps._mark_session_lap(name, "vento_gt3", "algarve", ms, mark)
+        first = self.app.laps.end_session(time.time() - 100)
+        self.drove_lap("Ana Duarte", "vento_gt3", 93_000, n=1, track="algarve")
+        second = self.app.laps.end_session(time.time())
+        store = laps.Laps(self.app, self.app.laps.sessions_own.parent)
+        opened, really = [], store._open_session
+        store._open_session = lambda sid: opened.append(sid) or really(sid)
+        mine = store.sessions_of("Ana Duarte", {"algarve": "Algarve"}, {"gt3": "GT3"})
+        self.assertEqual([s["id"] for s in mine], [second, first])
+        self.assertEqual(opened, [])
+        self.assertEqual({k: mine[1][k] for k in ("kind", "track", "trackKey", "laps", "best", "bestId", "fastestId")},  # a lap with a cut is never the best one
+                         {"kind": "Practice", "track": "Algarve", "trackKey": "algarve", "laps": 2, "best": 92_000, "bestId": f"{first}-1", "fastestId": f"{first}-2"})
+        self.assertEqual([s["id"] for s in store.sessions_of("Rui Prata", {}, {})], [first])
+
+        # a list from a version that did not write down the fastest lap: each session is opened once, never again
+        path = store.sessions_dir / "list.json"
+        path.write_text(json.dumps([{k: v for k, v in s.items() if k != "fastest"} for s in json.loads(path.read_text("utf-8"))]), "utf-8")
+        for times in (2, 0):
+            store, opened = laps.Laps(self.app, self.app.laps.sessions_own.parent), []
+            really = store._open_session
+            store._open_session = lambda sid, opened=opened, really=really: opened.append(sid) or really(sid)
+            self.assertEqual(store.sessions_of("Ana Duarte", {}, {})[1]["fastestId"], f"{first}-2")
+            self.assertEqual(len(opened), times)
+
     def test_tidy_and_disk_migration_for_sessions(self):
         state, disk = Path(self.tmp.name) / "st", Path(self.tmp.name) / "dk"
         state.mkdir()
