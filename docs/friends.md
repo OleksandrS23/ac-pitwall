@@ -192,7 +192,7 @@ Pitwall writes down every race with people in it. You see them under **Past race
 
 - **The replay:** where every car was, twice a second, on the same map as the live page. It is not the replay of the game: that one is recorded on the PC of each player, and the server never has it. Races longer than 4 hours keep all the laps, but the replay ends there.
 - **The rest:** the final result, best lap, usual pace (the middle one of the laps, without the first), places won, and the places and times lap by lap. Press a name to follow that driver. Practice and qualifying sessions before the race appear as tabs with every lap of the people who drove them, marked as clean, cut, pits or unconfirmed.
-- **Touches:** who touched whom and when, with a button to watch the moment. Only with the normal AssettoServer and the original server. AssettoServer-AI-Race does not tell Pitwall when they happen.
+- **Touches:** who touched whom and when, with a button to watch the moment. With AssettoServer-AI-Race you need the server from Pitwall's image, version 1.23.0 or newer: the one of its author does not tell Pitwall when they happen.
 - **How long:** 7 days to a year, or for ever. 30 days unless you change it. All of them together (with their sessions) take at most 10 GB unless you change it (1 GB to 50 GB, or no limit), and then the oldest go first. Half an hour with 24 cars is about 0.25 MB for the replay, and about 7 KB per traced lap.
 - **What is missing:** a race that was stopped before the end, one with only bots, and one that was going on while Pitwall was started again. A track without a map has no replay.
 - Every race has a link of its own that you can send to your friends. Names are shown, never accounts.
