@@ -4,7 +4,7 @@
 
 At the end you have a private Assetto Corsa server with racing bots, and Pitwall to run it, on a small computer at home. No programming needed. Count on about an hour, most of it copying files.
 
-Already have [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race) running in Docker? Then follow [Install](../README.md#install) instead.
+Already have [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race) or the [normal AssettoServer](assettoserver.md) running in Docker? Then follow [Install](../README.md#install) instead.
 
 ## You need
 

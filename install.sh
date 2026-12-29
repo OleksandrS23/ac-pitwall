@@ -74,15 +74,62 @@ make_folder() {  # a folder that is there already keeps its owner
   $SUDO mkdir -p "$1" && $SUDO chown "$OWNER" "$1" || die "Could not make the folder $1" "Não consegui criar a pasta $1"
 }
 
-find_server() {  # the first container with the files of AssettoServer-AI-Race
-  local c m
+kind_of() {  # kind_of container folder: race (AssettoServer-AI-Race), plain (the normal AssettoServer) or nothing. Like is_plain in plain_files.py
+  local f
+  case "$($DOCKER container inspect -f '{{.Config.Image}}' "$1" 2>/dev/null)" in *compujuckel/assettoserver*) echo plain; return ;; esac
+  if $SUDO test -f "$2/cfg/pitwall_base.ini"; then echo plain; return; fi
+  for f in rotation.yml presets/tracks presets/classes cfg/plugin_bot_driver_cfg.yml cfg/plugin_server_tools_cfg.yml cfg/plugin_web_portal_cfg.yml; do
+    if $SUDO test -e "$2/$f"; then echo race; return; fi
+  done
+  if $SUDO test -f "$2/cfg/extra_cfg.yml"; then echo plain; fi  # AssettoServer makes this file, the original server of the game does not
+}
+
+find_server() {  # the first container with the files of AssettoServer-AI-Race, or else of the normal AssettoServer
+  local c m kind
   for c in $($DOCKER ps -a --format '{{.Names}}'); do
+    case "$c" in pitwall*) continue ;; esac
     for m in $($DOCKER container inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$c" 2>/dev/null); do
-      if $SUDO test -f "$m/cfg/server_cfg.ini" && $SUDO test -d "$m/presets/classes"; then
-        case "$c" in pitwall*) ;; *) FOUND_NAME="$c" FOUND_DATA="$m"; return ;; esac
-      fi
+      if [ "${m##*/}" = cfg ] && $SUDO test -d "${m%/cfg}/content"; then m="${m%/cfg}"; fi  # cfg and content given one by one
+      $SUDO test -f "$m/cfg/server_cfg.ini" || continue
+      kind="$(kind_of "$c" "$m")"
+      if [ "$kind" = race ]; then FOUND_NAME="$c" FOUND_DATA="$m" FOUND_KIND=race; return; fi
+      if [ "$kind" = plain ] && [ -z "$FOUND_NAME" ]; then FOUND_NAME="$c" FOUND_DATA="$m" FOUND_KIND=plain; fi
     done
   done
+}
+
+# The normal AssettoServer sends the positions of the cars straight to the container of Pitwall, so the two need a network in common:
+# the one that the server has, or else a new one. JOIN says what is left to do: connect the server, or nothing for a server on the network of the machine.
+find_network() {
+  local n
+  NET=pitwall-game JOIN=connect
+  if [ "$($DOCKER container inspect -f '{{.HostConfig.NetworkMode}}' "$CONTAINER")" = host ]; then JOIN=host; return; fi
+  while IFS= read -r n; do
+    if [ -n "$n" ] && [ "$n" != bridge ] && [ "$($DOCKER network inspect -f '{{.Driver}}' "$n" 2>/dev/null)" = bridge ]; then
+      NET="$n"
+      [ "$n" = pitwall-game ] || JOIN=""
+      return
+    fi
+  done < <($DOCKER container inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$CONTAINER")
+}
+make_network() {
+  if [ -n "$JOIN" ]; then
+    $DOCKER network inspect "$NET" >/dev/null 2>&1 || $DOCKER network create "$NET" >/dev/null || die "Could not make the network $NET" "Não consegui criar a rede $NET"
+  fi
+  if [ "$JOIN" = host ]; then
+    URL="http://$($DOCKER network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NET"):$WEB"
+  elif [ "$JOIN" = connect ] && ! $DOCKER container inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$CONTAINER" | grep -qxF "$NET"; then
+    $DOCKER network connect "$NET" "$CONTAINER" || die "Docker could not put $CONTAINER in the network $NET. By hand: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver.md" "O Docker não conseguiu pôr $CONTAINER na rede $NET. À mão: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver-pt.md"
+  fi
+}
+
+can_write() {  # can the user in OWNER make files in this folder?
+  local u g mode
+  read -r u g mode <<< "$($SUDO stat -c '%u %g %a' "$1")"
+  mode=$((8#$mode))
+  if [ "$u" = "${OWNER%%:*}" ]; then [ $((mode & 0200)) != 0 ]
+  elif [ "$g" = "${OWNER##*:}" ]; then [ $((mode & 0020)) != 0 ]
+  else [ $((mode & 0002)) != 0 ]; fi
 }
 
 compose() {
@@ -124,6 +171,7 @@ E
       AC_URL: $URL
       GUARD_URL: http://pitwall-guard:8096
 E
+  [ -z "$PLAIN" ] || echo "      AC_SERVER: assettoserver"
   [ -z "$FRIENDS" ] || echo '      FEED_PORT: "8098"'
   cat <<E
     ports:
@@ -134,7 +182,7 @@ E
 E
   [ -z "$FRIENDS" ] || echo "      - $MODS:/share"
   cat <<E
-    networks: [web, guard${FRIENDS:+, friends}]
+    networks: [web, guard${FRIENDS:+, friends}${PLAIN:+, game}]
     depends_on: [pitwall-guard]
     read_only: true
     tmpfs: [/tmp]
@@ -188,6 +236,7 @@ E
 E
   printf '\nnetworks:\n  web: {}\n  guard:\n    internal: true\n'
   [ -z "$FRIENDS" ] || echo "  friends: {}"
+  [ -z "$PLAIN" ] || printf '  game:  # the one of the game server\n    name: %s\n    external: true\n' "$NET"
   [ -z "$CASA" ] || cat <<E
 
 x-casaos:
@@ -246,10 +295,13 @@ main() {
   say "Press Enter to take the answer between [ ]. Nothing changes before the end." "Carrega em Enter para aceitar a resposta entre [ ]. Nada muda antes do fim."
 
   head_ "1. The game server" "1. O servidor do jogo"
-  FOUND_NAME="" FOUND_DATA=""
+  FOUND_NAME="" FOUND_DATA="" FOUND_KIND="" PLAIN="" JOIN=""
   find_server
-  if [ -n "$FOUND_NAME" ]; then say "Found an AssettoServer-AI-Race here: $FOUND_NAME" "Encontrei aqui um AssettoServer-AI-Race: $FOUND_NAME"; fi
-  yes_no EXISTING "Do you already have AssettoServer-AI-Race in Docker on this machine?" "Já tens o AssettoServer-AI-Race em Docker nesta máquina?" "$(if [ -n "$FOUND_NAME" ]; then echo y; else echo n; fi)"
+  if [ -n "$FOUND_NAME" ]; then
+    line="$(if [ "$FOUND_KIND" = race ]; then echo AssettoServer-AI-Race; else echo AssettoServer; fi)"
+    say "Found an $line here: $FOUND_NAME" "Encontrei aqui um $line: $FOUND_NAME"
+  fi
+  yes_no EXISTING "Do you already have AssettoServer, the normal one or AI-Race, in Docker on this machine?" "Já tens o AssettoServer, o normal ou o AI-Race, em Docker nesta máquina?" "$(if [ -n "$FOUND_NAME" ]; then echo y; else echo n; fi)"
   if [ -n "$EXISTING" ]; then NEW=""; else NEW=1; fi
 
   if [ -n "$NEW" ]; then
@@ -260,11 +312,20 @@ main() {
     if $SUDO test -f "$DATA/cfg/server_cfg.ini"; then OWNER="$($SUDO stat -c %u:%g "$DATA/cfg/server_cfg.ini")"; fi
   else
     ask CONTAINER "Name of its container" "Nome do contentor dele" "$FOUND_NAME" is_container
-    ask DATA "Its data folder, the one with cfg, presets and content" "A pasta de dados dele, a que tem cfg, presets e content" "$FOUND_DATA" is_server_folder
+    ask DATA "Its data folder, the one with cfg and content" "A pasta de dados dele, a que tem cfg e content" "$FOUND_DATA" is_server_folder
     OWNER="$($SUDO stat -c %u:%g "$DATA/cfg/server_cfg.ini")"
-    local web; web="$($SUDO sed -n 's/^HTTP_PORT *= *\([0-9]*\).*/\1/p' "$DATA/cfg/server_cfg.ini" | head -1)"
-    ask URL "Address of the server, with its HTTP port" "Endereço do servidor, com a porta HTTP dele" "http://${home_ip:-127.0.0.1}:${web:-8081}" is_url
-    if ! curl -fsS -m 5 -o /dev/null "$URL/INFO" 2>/dev/null; then warn "Nothing answers there now. That is fine if the server is off." "Agora ninguém responde aí. Não faz mal se o servidor estiver desligado."; fi
+    WEB="$($SUDO sed -n 's/^HTTP_PORT *= *\([0-9]*\).*/\1/p' "$DATA/cfg/server_cfg.ini" | head -1)"; WEB="${WEB:-8081}"
+    case "$(kind_of "$CONTAINER" "$DATA")" in
+      race)
+        ask URL "Address of the server, with its HTTP port" "Endereço do servidor, com a porta HTTP dele" "http://${home_ip:-127.0.0.1}:$WEB" is_url
+        if ! curl -fsS -m 5 -o /dev/null "$URL/INFO" 2>/dev/null; then warn "Nothing answers there now. That is fine if the server is off." "Agora ninguém responde aí. Não faz mal se o servidor estiver desligado."; fi ;;
+      plain)
+        PLAIN=1
+        OWNER="$($SUDO stat -c %u:%g "$DATA/cfg")"  # it puts new files in the place of the old ones, so the folder is what counts
+        find_network
+        if [ "$JOIN" = host ]; then URL="http://$(t "address-of-$NET" "endereço-da-$NET"):$WEB"; else URL="http://$CONTAINER:$WEB"; fi ;;
+      *) die "This does not look like AssettoServer. If it is new, start it once and try again." "Isto não parece ser o AssettoServer. Se é novo, liga-o uma vez e tenta outra vez." ;;
+    esac
     ask ROOT "Folder for what Pitwall keeps (a folder 'pitwall' is made in it)" "Pasta para o que a Pitwall guarda (é criada lá uma pasta 'pitwall')" "$base" is_path
   fi
 
@@ -313,14 +374,25 @@ main() {
   else
     printf '  %-12s %s\n' "$(t Friends Amigos)" "$(t "without their page" "sem a página deles")"
   fi
+  if [ -n "$PLAIN" ]; then
+    case "$JOIN" in
+      connect) line="$(t "$NET. I connect $CONTAINER to it" "$NET. Ligo-lhe o $CONTAINER")" ;;
+      host) line="$(t "$NET, a new one between Pitwall and this machine" "$NET, uma nova entre a Pitwall e esta máquina")" ;;
+      *) line="$(t "$NET, the one of the server" "$NET, a do servidor")" ;;
+    esac
+    printf '  %-12s %s\n' "$(t Network Rede)" "$line"
+  fi
   printf '  %-12s %s\n' "$(t Files Ficheiros)" "$FILE" "$(t Owner Dono)" "$OWNER" "$(t "Time zone" "Fuso")" "$ZONE"
+  if [ -n "$PLAIN" ] && ! can_write "$DATA"; then
+    warn "Pitwall runs as $OWNER, the owner of cfg, and that user cannot write in $DATA. Before you go on: sudo chown $OWNER $DATA" "A Pitwall corre como $OWNER, o dono do cfg, e esse utilizador não pode escrever em $DATA. Antes de avançar: sudo chown $OWNER $DATA"
+  fi
   if [ -n "$DRY" ]; then printf '\n'; compose; exit 0; fi
   printf '\n'
   yes_no GO "Go ahead?" "Avanço?" y
   [ -n "$GO" ] || die "Nothing was changed." "Não mudei nada."
 
   # ---- do it
-  if [ -z "$NEW" ]; then existing_settings; fi
+  if [ -n "$PLAIN" ]; then make_network; elif [ -z "$NEW" ]; then existing_settings; fi
   make_folder "$ROOT/pitwall"; make_folder "$ROOT/pitwall/state"
   if [ -n "$NEW" ]; then
     for a in "$ROOT/assetto-corsa" "$DATA" "$DATA/content" "$DATA/content/cars" "$DATA/content/tracks" "$DATA/system" "$DATA/system/data"; do make_folder "$a"; done
@@ -351,6 +423,17 @@ main() {
   say "  $a. Open http://$ADDRESS:$PORT within the first hour and create the password." "  $a. Abre http://$ADDRESS:$PORT na primeira hora e cria a password."
   a=$((a + 1))
   if [ -n "$NEW" ]; then say "  $a. Press Start there, once the cars and tracks are in place." "  $a. Carrega lá em Ligar, quando os carros e as pistas estiverem no sítio."; a=$((a + 1)); fi
+  if [ -n "$PLAIN" ]; then
+    if ! $SUDO grep -qE '^ADMIN_PASSWORD *= *[^[:space:]]{8}' "$DATA/cfg/server_cfg.ini"; then
+      say "  $a. Set an admin password there, under Settings, with 8 characters or more. Your server has none that works." "  $a. Cria lá uma password de administrador, em Definições, com 8 caracteres ou mais. O teu servidor não tem nenhuma que sirva."; a=$((a + 1))
+    fi
+    say "  $a. Press Restart there. Only then Pitwall sees the cars." "  $a. Carrega lá em Reiniciar. Só a partir daí a Pitwall vê os carros."; a=$((a + 1))
+    say "     From then on it writes cfg/server_cfg.ini at every start. Your settings are kept in cfg/pitwall_base.ini." "     Daí em diante escreve o cfg/server_cfg.ini a cada arranque. As tuas definições ficam em cfg/pitwall_base.ini."
+    if [ "$JOIN" = connect ]; then
+      say "  $a. Add the network $NET to the settings of the server's container too. Without that, it is lost when you update the server." "  $a. Junta também a rede $NET às definições do contentor do servidor. Sem isso, perde-se quando atualizares o servidor."
+      say "     How: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver.md#keep-the-network" "     Como: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver-pt.md#manter-a-rede"; a=$((a + 1))
+    fi
+  fi
   if [ -n "$FRIENDS" ]; then say "  $a. Turn on the page for your friends in Pitwall, under Friends." "  $a. Liga a página dos amigos na Pitwall, em Amigos."; fi
 }
 
