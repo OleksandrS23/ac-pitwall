@@ -243,19 +243,29 @@ class Feed:
         return alias(d["salt"], car["guid"]) if d["stats"] and d["salt"] and not car.get("bot") and car.get("guid") else None
 
     def driver(self, ident):
-        d = self.follower.driver(ident)
+        conf, now = self.app.friends.load(), next((c for c in (self._state() or {}).get("cars", []) if c.get("id") == ident), {})
+        here = self._here() if conf["stats"] and now else None
+        d = self.follower.driver(ident, *(self.app.laps.marks(self._key(here), now.get("guid"), now.get("model")) if here else ()))
         if d:
             car = self._names()[2].get(d["model"], {})
             d |= {"car": car.get("name") or d["model"], "brand": car.get("brand"), "power": car.get("power"),
-                  "who": next((self._who(c) for c in (self._state() or {}).get("cars", []) if c.get("id") == ident), None)}
+                  "who": self._who(now)}
         return d
 
+    def _here(self):
+        now = self.app.game.current()[0]
+        return self._once("track " + now, 20, lambda: next((t for t in self.app.game.tracks() if t["key"] == now), None))
+
+    @staticmethod
+    def _key(t):
+        """A track the way the statistics call it."""
+        return t and t["folder"] + ("-" + t["config"] if t["config"] else "")
+
     def drivers(self):
-        d, (_, _, cars, titles), now = self.app.friends.load(), self._names(), self.app.game.current()[0]
+        d, (_, _, cars, titles) = self.app.friends.load(), self._names()
         if not d["stats"] or not d["salt"]:
             return {"track": None, "drivers": []}
-        t = self._once("track " + now, 20, lambda: next((t for t in self.app.game.tracks() if t["key"] == now), None))
-        return {"track": t and t["folder"] + ("-" + t["config"] if t["config"] else ""),
+        return {"track": self._key(self._here()),
                 "drivers": profiles(self.app.store.root / "stats/players.json", d["salt"], titles, {k: c["name"] for k, c in cars.items()})}
 
     def period(self, span):

@@ -1,5 +1,6 @@
 """The page with a pretend server and invented data, to work on it or to try it: python3 tests/demo.py [port]
 The page for the friends runs on the next port."""
+import bisect
 import zlib
 import random
 import json
@@ -169,6 +170,51 @@ def side(line, much, begin):
     return out
 
 
+class Racing(Fake):
+    """The cars of Fake, but they brake for the corners, and lose time somewhere else on every lap."""
+    def __init__(self, *args):
+        super().__init__(*args)
+        raw = [Fake.pos(self, i / 4000) for i in range(4001)]
+        self.far = [0]
+        for a, b in zip(raw, raw[1:]):
+            self.far.append(self.far[-1] + math.dist(a, b))
+        line, r = [self.pos(i / 1200) for i in range(1200)], random.Random(5)
+        self.ways = [[(p[1], p[0]) for p in driven(line, [(r.random(), .05, r.uniform(.8, .93)) for _ in range(2)], ms=1)[0]] for _ in range(9)]
+        for w in self.ways:  # (part of the time, part of the track)
+            w[:] = [((t - w[0][0]) / (w[-1][0] - w[0][0]), at) for t, at in w]
+
+    def pos(self, s):
+        """In even steps, like the line of a real track."""
+        want = s % 1 * self.far[-1]
+        i = min(bisect.bisect_right(self.far, want), 4000)
+        return Fake.pos(self, (i - 1 + (want - self.far[i - 1]) / (self.far[i] - self.far[i - 1])) / 4000)
+
+    def gone(self, i, t):
+        laps = Fake.gone(self, i, t)
+        way, u = self.ways[(int(laps) + i) % 9], laps % 1
+        k = min(max(1, bisect.bisect_right(way, (u, 2))), len(way) - 1)
+        (a, x), (b, y) = way[k - 1], way[k]
+        return int(laps) + min(x + (y - x) * (u - a) / (b - a), .999999)
+
+    def when(self, i, laps):
+        lo, hi = -9 * self.lap, 999 * self.lap
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if Fake.gone(self, i, mid) < laps else (lo, mid)
+        return lo
+
+    def cars(self):
+        return [{**c, "speed": round(math.hypot(c["vx"], c["vz"]) * 3.6)} for c in super().cars()]
+
+    def timing(self):
+        out, now = super().timing(), time.time() - self.t0
+        for c in out["cars"]:
+            a, b, d = (self.gone(c["id"], now + k) for k in (-.15, 0, .15))
+            push = d - 2 * b + a
+            c |= {"thr": 0 if push < -1e-5 else 1, "brk": push < -3e-5}
+        return out
+
+
 def drive(site, fake):
     """What the game of Ana would send about her car."""
     while True:
@@ -193,7 +239,7 @@ if __name__ == "__main__":
         for name, size in (("Lakeside Park 1.2.zip", 640), ("Vento GT3 pack.rar", 85), ("Karthalle Sued.7z", 210)):
             with open(share / name, "wb") as f:
                 f.truncate(size * 1_000_000)
-        fake = Fake(data, "demo-admin", float(os.environ.get("LAP", 110)))
+        fake = Racing(data, "demo-admin", float(os.environ.get("LAP", 101.2)))
         url = fake.serve()[1]
         fake.done, fake.per, fake.running = 2, 4, not os.environ.get("OFF")
         app = App(data, tmp, url, url, share, True)

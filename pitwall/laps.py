@@ -18,7 +18,7 @@ import time
 import zlib
 
 from .archive import shape
-from .drivers import alias
+from .drivers import MARKS, alias
 from .web import save_private
 
 WAIT = 300              # seconds a lap waits for the statistics to say that it counts
@@ -161,6 +161,7 @@ class Laps:
         self.app, self.file, self.lock = app, state / "laps.json", threading.RLock()
         self.own, self.apart = state / "laps", bool(folder and folder.is_dir())
         self.folder = folder / "laps" if self.apart else self.own
+        self.marked = {}            # for marks()
         self.waiting = []           # whole laps that nobody confirmed yet
         self.new = self.index = None  # the tracks of today, and [ms, when] of every lap that is kept
 
@@ -310,6 +311,21 @@ class Laps:
                 account, _, model = who.partition("|")
                 out.setdefault(track, []).append({"id": ident, "who": alias(secret, account), "name": name, "car": cars.get(model, model), "kind": kind, "ms": ms, "at": at})
         return [{"key": t, "track": tracks.get(t, t), "laps": sorted(laps, key=lambda x: x["ms"])} for t, laps in sorted(out.items(), key=lambda x: tracks.get(x[0], x[0]).lower())]
+
+    def marks(self, track, account, model):
+        """(the best lap of this driver in this car, the fastest one of anybody else), as {name, ms, t: when it was at each mark of drivers.py}, or None."""
+        with self.lock:
+            self.load()
+            laps, me = {k: x for k, x in self.index.get(track, {}).items() if x.get("best")}, f"{account}|{model}"
+            fastest = min((k for k in laps if k.partition("|")[0] != str(account)), key=lambda k: laps[k]["best"][0], default=None)
+            want = [k and (track, k, *laps[k]["best"]) for k in (me if me in laps else None, fastest)]
+            if any(w and w not in self.marked for w in want):  # only then the disk is needed
+                kept = self._whole(track)["laps"]
+                for w in filter(None, want):
+                    lap = (kept.get(w[1]) or {}).get("best")
+                    self.marked[w] = lap and {"name": laps[w[1]]["name"], "ms": lap["ms"], "t": fit(lap, MARKS)["t"]}
+                self.marked = dict(list(self.marked.items())[-100:])
+            return tuple(w and self.marked[w] for w in want)
 
     def two(self, secret, one, other):
         """Two laps of the same track next to each other, or None."""

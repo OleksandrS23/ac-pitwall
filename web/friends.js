@@ -138,6 +138,7 @@ const card = new DriverCard({
   onclose: () => leaveLive(),
   onpick: id => pickCar(id),
   onme: name => setMe(me === name ? "" : name),
+  map: () => map, against: recall("pitwall-friends-against", "own"), onagainst: k => remember("pitwall-friends-against", k),
 });
 let voted = recall("pitwall-friends-vote", "");
 const toVote = h("a", { class: "btn main", hidden: true, href: "#vote" }, T("Vote for the next race"));

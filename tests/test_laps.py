@@ -12,8 +12,9 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).
 from fake_server import Fake, driven  # noqa: E402
 from pitwall import drivers, laps  # noqa: E402
 from pitwall.archive import shape  # noqa: E402
-from test_pitwall import Days, FriendsPage  # noqa: E402
+from test_pitwall import Days, Drivers, FriendsPage  # noqa: E402
 
+follow = Drivers.follow
 LINE = [Fake.pos(None, i / 1200) for i in range(1200)]
 MAP = shape(Fake(Path(".")).track())
 
@@ -66,6 +67,21 @@ class Compare(unittest.TestCase):
         corner = next(p for p in d["parts"] if p["kind"] == "corner")
         self.assertIsNotNone(corner["brake"])  # from the speed
         self.assertNotIn("throttle", corner)
+
+    def test_the_lap_under_way_against_another_one(self):
+        fake, book = follow(None, 330)
+        now = 329.8
+        lap = int(fake.gone(0, now))
+        ref = {"name": "Rui", "ms": 90_000, "t": [900 * i for i in range(drivers.MARKS + 1)]}  # the same pace all around
+        a = book.driver(0, None, ref)["against"]
+        self.assertEqual((a["best"]["name"], a["best"]["ms"], a["own"]["ms"]), ("Rui", 90_000, book.cars[0].best))
+        driven_, lost = int(fake.gone(0, now) % 1 * drivers.MARKS), a["best"]["lost"]
+        self.assertEqual([x is None for x in lost], [i >= driven_ for i in range(drivers.MARKS)])
+        real = (fake.when(0, lap + driven_ / drivers.MARKS) - fake.when(0, lap)) * 1000 - 900 * driven_
+        self.assertAlmostEqual(sum(lost[:driven_]), real, delta=60)
+        self.assertAlmostEqual(a["before"], fake.time(0, lap) * 1000, delta=30)
+        self.assertEqual(book.driver(0, {**ref, "ms": 1})["against"]["own"]["name"], "Rui")  # the kept one counts when it is the faster one
+        self.assertEqual(set(book.driver(3)["against"]), {"lap", "before", "own"})
 
     def test_another_number_of_steps(self):
         a, b, length, _ = self.two([(.4, .05, .8)])
@@ -167,6 +183,22 @@ class Kept(Days):
         self.assertEqual(self.list(laps.Laps(self.app, state, disk)), {})
         self.assertEqual(len(list((disk / "laps").glob("*.broken"))), 1)
 
+    def test_the_laps_to_drive_against(self):
+        state = Path(self.tmp.name) / "s"
+        state.mkdir()
+        s, length = driven(LINE)
+        store = laps.Laps(self.app, state)
+        for account, name, ms in (("111", "Ana", 90_000), ("222", "Rui", 89_000), ("333", "Eva", 95_000)):
+            store.keep("alg", account, "a", name, ms, laps.trace(s, ms, length), length, MAP, 1)
+        store.flush()
+        own, best = store.marks("alg", "111", "a")
+        self.assertEqual([(x["name"], x["ms"], len(x["t"]), x["t"][0], x["t"][-1]) for x in (own, best)], [("Ana", 90_000, 101, 0, 90_000), ("Rui", 89_000, 101, 0, 89_000)])
+        self.assertEqual([x["name"] for x in store.marks("alg", "222", "a")], ["Rui", "Ana"])
+        self.assertEqual([x and x["name"] for x in store.marks("alg", None, "a")], [None, "Rui"])  # a bot
+        self.assertEqual(store.marks("est", "111", "a"), (None, None))
+        store._whole = None  # the disk is not asked again
+        self.assertEqual(store.marks("alg", "111", "a"), (own, best))
+
     def test_from_the_live_data_to_the_page(self):
         """Ana drives, the statistics say that it counts, and the friends compare two laps."""
         self.app.friends.save({"on": True, "stats": True})
@@ -212,7 +244,7 @@ class Kept(Days):
 
 for _name in [n for n in dir(Days) if n.startswith("test_") and n not in vars(Kept)]:
     setattr(Kept, _name, None)
-del Days, FriendsPage  # only their helpers, not their tests once more
+del Days, Drivers, FriendsPage  # only their helpers, not their tests once more
 
 if __name__ == "__main__":
     unittest.main()

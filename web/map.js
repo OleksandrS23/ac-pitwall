@@ -8,6 +8,7 @@ export class TrackMap {
     this.cars = new Map();
     this.selected = this.me = null;  // the car with a ring, and the one of whoever is looking
     this.fps = 60;
+    this.trail = null;  // the lap under way in colours: for each even part of the track [ms lost, is it of the lap before], or null
     this.late = null; this.behind = this.wanted = 350;
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     canvas.addEventListener("click", e => {
@@ -165,6 +166,20 @@ export class TrackMap {
     }
   }
 
+  /** Red and thick where time is lost, green and thin where it is won. What is left of the lap before is paler. */
+  drawTrail(g) {
+    const line = this.track.line, n = this.trail.length, spot = p => { const i = p / n * line.length, a = line[Math.floor(i) % line.length], b = line[Math.ceil(i) % line.length], u = i % 1; return this.point(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u); };
+    g.lineCap = "round"; g.lineJoin = "round";
+    this.trail.forEach((x, k) => {
+      if (!x) return;
+      const [ms, old] = x, much = Math.abs(ms);
+      g.beginPath(); g.moveTo(...spot(k));
+      for (let i = Math.floor(k / n * line.length) + 1; i < (k + 1) / n * line.length; i++) g.lineTo(...this.point(line[i][0], line[i][1]));
+      g.lineTo(...spot(k + 1));  // no see-through colours: the ends lie over each other
+      g.strokeStyle = much < 8 ? (old ? "#4a565f" : "#93a1ab") : ms > 0 ? (old ? "#7a4844" : much < 30 ? "#c4685d" : "#ff7a68") : old ? "#35694c" : much < 30 ? "#45a069" : "#4cd07d"; g.lineWidth = much < 8 ? 2 : ms > 0 ? 7 : 4; g.stroke();
+    });
+  }
+
   draw(now) {
     this.frame = requestAnimationFrame(t => this.draw(t));
     if (now - (this.drawn || 0) < 1000 / this.fps - 3) return;
@@ -178,6 +193,7 @@ export class TrackMap {
     g.drawImage(this.road, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.textAlign = "center"; g.textBaseline = "middle"; g.font = '600 12px "Barlow Condensed", sans-serif';
+    if (this.trail) this.drawTrail(g);
     // the leader and the people are drawn last, on top of the others
     const order = [...this.cars.values()].sort((a, b) => (a.bot ? 0 : 1) - (b.bot ? 0 : 1) || b.pos - a.pos);
     for (const c of order) {

@@ -235,6 +235,7 @@ Two laps of the same track next to each other: yours and the one of a friend, or
 - **On the map:** red and thick is where this lap loses time, green and thin is where it wins.
 - **Corner by corner:** how much, and why: braking earlier or later, slower in the middle, later on the throttle. Press a corner to see both lines from close by.
 - **Along the lap:** the gap, the speed and the pedals. Move over the lines, and the map shows the place.
+- **Live too:** on the dashboard of a driver, the lap under way is painted on the map while they drive, against their own best lap or the fastest one of the others. The rest of the track keeps the colours of the lap before, darker. After each lap one line says how it went and where most was lost. Choose **nothing** to have the plain map.
 - **Which laps:** for each driver and car, the best one and the last one, of those without cuts. They are kept from the first start of this version on, while the friends' page and the statistics are on. Laps from before cannot be shown like this: only their times were kept.
 - **What the server tells:** AssettoServer-AI-Race tells how far the throttle is pressed, and only whether the brake is. The normal AssettoServer and the original server tell no pedals, so braking is worked out from the speed. Nobody installs anything.
 - **How exact:** the lap time is the one of the game. In between, positions come a few times a second, so a few metres or hundredths can be off.

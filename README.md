@@ -72,7 +72,7 @@ Races, recent form and best laps of everybody who ever raced on the server, with
 
 ### Where the time goes
 
-Your best lap against the one of a friend, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out.
+Your best lap against the one of a friend, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out. While somebody drives, the map on their dashboard shows it live, lap after lap.
 
 ![Two laps of the same track, with the places where time is lost](docs/laps.png)
 

@@ -237,6 +237,7 @@ Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última 
 - **No mapa:** a vermelho e grosso é onde esta volta perde tempo, a verde e fino é onde ganha.
 - **Curva a curva:** quanto, e porquê: travar mais cedo ou mais tarde, mais lento a meio, mais tarde no acelerador. Carrega numa curva para veres as duas linhas de perto.
 - **Ao longo da volta:** a diferença, a velocidade e os pedais. Passa por cima das linhas e o mapa mostra o sítio.
+- **Também ao vivo:** no painel de um piloto, a volta em curso pinta-se no mapa enquanto conduz, contra a sua melhor volta ou a mais rápida dos outros. O resto da pista fica com as cores da volta anterior, mais escuras. No fim de cada volta uma linha diz como correu e onde se perdeu mais. Escolhe **nada** para teres o mapa simples.
 - **Que voltas:** de cada piloto com cada carro, a melhor e a última, das que não têm cortes. Guardam-se desde o primeiro arranque desta versão, enquanto a página dos amigos e as estatísticas estão ligadas. As voltas de antes não se podem ver assim: delas só ficou o tempo.
 - **O que o server diz:** o AssettoServer-AI-Race diz quanto se carrega no acelerador, e do travão só se está carregado. O AssettoServer normal e o server original não dizem os pedais, por isso a travagem calcula-se pela velocidade. Ninguém instala nada.
 - **Que rigor tem:** o tempo da volta é o do jogo. Pelo meio, as posições chegam algumas vezes por segundo, por isso pode haver uns metros ou centésimos de erro.
