@@ -20,7 +20,13 @@ If you can choose, take the [normal AssettoServer](assettoserver.md): it does mo
 
 ## Set it up
 
-The program belongs to Kunos Simulazioni, so Pitwall cannot bring it. You download it with your own Steam account (app 302550), and it has to run in a Docker container of its own, started from the folder that has `cfg` and `content` in it. The installer does not know this server yet.
+The program belongs to Kunos Simulazioni, so Pitwall cannot bring it. You download it with your own Steam account (app 302550), and it has to run in a Docker container of its own, started from the folder that has `cfg` and `content` in it.
+
+Then run [the installer](../README.md#install) on the machine of the server. It finds the server by its program, `acServer`, puts it and Pitwall in the same Docker network, and says what is left to do. If it cannot tell which server it is, it asks. It changes no file of the server.
+
+Open Pitwall and press **Restart**. From then on it shows the cars.
+
+### By hand
 
 1. Give the server an `ADMIN_PASSWORD` in `cfg/server_cfg.ini`.
 2. Follow [the steps by hand](../README.md#install) from step 2 on. The data folder is the one with `cfg` and `content` in it, and it has to belong to the user you put in `user:`.

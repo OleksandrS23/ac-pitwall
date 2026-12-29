@@ -224,7 +224,7 @@ Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and 
 
 Below the race is a list of everybody who raced on the server, which also works while it is off. You can turn those statistics off under **Friends**. Steam accounts are never shown.
 
-*Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. The live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
+*Good to know:* the lap times come from the game and are exact. Sectors and gaps are worked out from the position of the cars, five times a second, so they can be a few hundredths off. With AssettoServer-AI-Race, the live data needs `LiveView: true` in `cfg/plugin_web_portal_cfg.yml`, which is the default.
 
 ## How the downloads work
 
@@ -256,7 +256,7 @@ Below the race is a list of everybody who raced on the server, which also works 
 | The page says it cannot reach the server | `pitwall` and `pitwall-friends` need the same network (`friends`), and `FEED_URL` the same port as `FEED_PORT`. |
 | **Join the race** opens Content Manager, but it finds no server | The ports of the game are not forwarded to the server, or the address needs another port. Try from outside your home: some routers do not let you use your own address from inside. |
 | The dashboard waits for the data of the car | The server was not started again since you turned it on, the driver has no Custom Shaders Patch, or the address of the page is wrong. |
-| A driver's dashboard stays empty | `LiveView` is off in `cfg/plugin_web_portal_cfg.yml`. Turn it on and restart the server. |
+| A driver's dashboard stays empty | With AssettoServer-AI-Race: `LiveView` is off in `cfg/plugin_web_portal_cfg.yml`. Turn it on and restart the server. |
 | Pitwall cannot write in the folder | Its owner is another one. Run the `chown` of step 1 again. |
 | "Too many wrong codes" | After 8 wrong codes, that address waits 15 minutes. |
 | The proxy says 502 | The address or the port of step 2 is not the one in the proxy. |

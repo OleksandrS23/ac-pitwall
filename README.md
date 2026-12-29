@@ -4,7 +4,15 @@
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
-> **It is made for [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The [normal AssettoServer](docs/assettoserver.md) works too, without the bots, and so does the [original server of the game](docs/acserver.md). No server? The [installer](#install) sets up both.
+It was first made for AssettoServer-AI-Race, and now works with all three servers of Assetto Corsa, in Docker on Linux:
+
+| Server | What you get |
+|---|---|
+| **[AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)** | Everything, with racing bots and safety car. |
+| **[AssettoServer](docs/assettoserver.md)**, the normal one | Everything but the race bots and what comes with them. *Tested only in simulation.* |
+| **[acServer](docs/acserver.md)**, the original one of the game | The same, and time and weather only change at the next start. *Tested only against an imitation.* |
+
+The [installer](#install) finds the one you have. No server yet? It sets up a new one, with bots.
 
 ![The live page: track map with every car, times and quick controls](docs/live.png)
 
@@ -24,13 +32,13 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 
 | | |
 |---|---|
-| **Live** | The track with every car at up to 60 fps, times, session, weather, chat, safety car, and the level of each bot. |
-| **Settings** | About 85, in categories, with the basics first. Set them for everything, for one track or for one class. The page says which value really applies, and why. |
-| **Bots** | How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
+| **Live** | The track with every car at up to 60 fps, times, session, weather and chat. With AssettoServer-AI-Race, also the safety car and the level of each bot. |
+| **Settings** | Up to 85, in categories, with the basics first. Set them for everything, for one track or for one class. The page says which value really applies, and why. |
+| **Bots** | Only with AssettoServer-AI-Race. How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
 | **Classes** | Groups of cars with rules of their own, general rules for all the others, and the livery of each slot picked from its picture. |
 | **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
 | **Past races** | How each race ended, lap by lap, with a replay on the map. Kept for as long as you choose. |
-| **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line the bots follow and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
+| **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line for the map and the bots and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
 
 ![Settings in categories](docs/settings.png)
@@ -51,7 +59,7 @@ Suggestions with a picture of each track, or any track from the whole list. Or s
 
 ### Everything about a driver
 
-A dashboard that fills a second monitor: gaps, sectors, lap by lap, and optionally tyres, brakes, fuel and damage, sent by the driver's own game.
+A dashboard that fills a second monitor: gaps, lap by lap, sectors with AssettoServer-AI-Race, and optionally tyres, brakes, fuel and damage, sent by the driver's own game.
 
 ![The dashboard of a driver](docs/friends.png)
 
@@ -73,13 +81,9 @@ They can also **join with one button**, **start the server** with the password o
 
 ## What you need
 
-- **[AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the AssettoServer version with racing bots, running in Docker. Pitwall uses its `BotDriverPlugin`, `WebPortalPlugin` and `ServerToolsPlugin`, and its `cfg/`, `presets/tracks/` and `presets/classes/` folders. No server yet? [Start from zero](docs/private-server.md).
+- One of the three servers, running in Docker: [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race), the [normal AssettoServer](docs/assettoserver.md) ([em português](docs/assettoserver-pt.md)) or the [original server of the game](docs/acserver.md) ([em português](docs/acserver-pt.md)). No server yet? [Start from zero](docs/private-server.md).
 - Docker, ZimaOS or CasaOS on the same machine.
 - A private network such as [Tailscale](https://tailscale.com).
-
-The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) works too, without bots and safety car: [how to set it up](docs/assettoserver.md) ([em português](docs/assettoserver-pt.md)). The installer finds it by itself.
-
-The original server of the game, `acServer`, works too, with less: [how to set it up](docs/acserver.md) ([em português](docs/acserver-pt.md)). The installer does not know it yet.
 
 > **The normal AssettoServer was only tested in simulation:** real servers, versions 0.0.54 and 0.0.55-pre50, but pretend drivers instead of the game. **The original server was only tested against an imitation of it**, never the real one. If you find a bug, [open an issue](https://github.com/OleksandrS23/ac-pitwall/issues) or send a pull request with the fix.
 
@@ -91,7 +95,7 @@ On the machine of the server, with Linux and Docker:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/install.sh)"
 ```
 
-It asks a few questions, in English or Portuguese, and suggests the answers. It sets up Pitwall next to the server you have, or **a new server with bots and Pitwall together**. Nothing changes before you say yes. For a new server, [this guide](docs/private-server.md) has the rest: the cars and tracks of your game ([em português](docs/servidor-privado.md)).
+It asks a few questions, in English or Portuguese, and suggests the answers. It finds the server you have, whichever of the three it is, and sets up Pitwall next to it. Or it sets up **a new server with bots and Pitwall together**. Nothing changes before you say yes. For a new server, [this guide](docs/private-server.md) has the rest: the cars and tracks of your game ([em português](docs/servidor-privado.md)).
 
 <details>
 <summary><b>By hand, with AssettoServer-AI-Race already running in Docker</b></summary>
@@ -111,6 +115,8 @@ It asks a few questions, in English or Portuguese, and suggests the answers. It 
 
 </details>
 
+By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-hand) and the [original server of the game](docs/acserver.md#by-hand).
+
 **Update:** update the app in ZimaOS or CasaOS, or `docker compose up -d`. If the app shows no update, open its settings and save them again: that gets the newest image. The installed version is under the name, at the top of the page.
 
 **Forgot the password?** Delete `auth.json` in the state folder and restart the app.
@@ -119,13 +125,13 @@ It asks a few questions, in English or Portuguese, and suggests the answers. It 
 
 | What | Where |
 |---|---|
-| Races, wins, laps and best laps of each driver | `stats/players.json`, in the data folder of the server |
+| Races, wins, laps and best laps of each driver | `stats/players.json`, in the data folder of the server. Pitwall writes it, or AssettoServer-AI-Race does when it is the server |
 | The races that count for the leaderboard | `results.json`, in the state folder of Pitwall |
 | The past races, with their replays | the folder you give as `/archive`, or `races` in the state folder. How long they stay is in `archive.json` |
 | The settings and the downloads of the friends' page | `friends.json`, in the state folder |
 | Your password | `auth.json`, in the state folder |
 
-**To start the statistics or the leaderboard again:** stop the server first, since it writes its statistics once more when it stops. Then rename `players.json` or `results.json`, and start it. To take out a single race, use **Friends → Last races**.
+**To start the statistics or the leaderboard again:** rename `players.json` or `results.json`. With AssettoServer-AI-Race, stop the server before and start it after, since it writes its statistics once more when it stops. To take out a single race, use **Friends → Last races**.
 
 ## Safety
 
@@ -150,4 +156,4 @@ python3 -m unittest discover -s tests    # the tests
 
 MIT. The Barlow typeface in `web/fonts` has its own licence (`OFL.txt`).
 
-Pitwall is an independent project. It is not part of [AssettoServer](https://github.com/compujuckel/AssettoServer), AssettoServer-AI-Race or Kunos Simulazioni, and brings no cars, tracks or other game files.
+Pitwall is an independent project. It is not part of [AssettoServer](https://github.com/compujuckel/AssettoServer), AssettoServer-AI-Race or Kunos Simulazioni, and brings no cars, tracks, `acServer` or other game files.

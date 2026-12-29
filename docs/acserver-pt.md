@@ -20,7 +20,13 @@ Se puderes escolher, usa o [AssettoServer normal](assettoserver-pt.md): faz mais
 
 ## Pôr a funcionar
 
-O programa é da Kunos Simulazioni, por isso a Pitwall não o pode trazer. Descarregas com a tua conta Steam (app 302550), e tem de correr num contentor Docker só dele, arrancado a partir da pasta que tem lá dentro `cfg` e `content`. O instalador ainda não conhece este servidor.
+O programa é da Kunos Simulazioni, por isso a Pitwall não o pode trazer. Descarregas com a tua conta Steam (app 302550), e tem de correr num contentor Docker só dele, arrancado a partir da pasta que tem lá dentro `cfg` e `content`.
+
+Depois corre [o instalador](../README.md#install) na máquina do servidor. Ele encontra o servidor pelo programa, `acServer`, põe-no na mesma rede do Docker que a Pitwall, e diz o que falta fazer. Se não perceber que servidor é, pergunta. Não muda nenhum ficheiro do servidor.
+
+Abre a Pitwall e carrega em **Reiniciar**. A partir daí já mostra os carros.
+
+### À mão
 
 1. Dá ao servidor uma `ADMIN_PASSWORD` no `cfg/server_cfg.ini`.
 2. Segue [os passos à mão](../README.md#install) a partir do passo 2. A pasta dos dados é a que tem lá dentro `cfg` e `content`, e tem de pertencer ao utilizador que puseres em `user:`.

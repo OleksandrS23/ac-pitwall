@@ -73,6 +73,7 @@ jobs:
             docker run -d --name plain-server --network $net -v $data/cfg:/data/cfg -v $data/content:/data/content pitwall python -m http.server 8085
             PITWALL_ROOT=/tmp/$net bash install.sh --yes | tee out.txt
             grep -q 'AssettoServer here: plain-server' out.txt
+            grep -q 'AC_SERVER: assettoserver' /tmp/$net/pitwall/docker-compose.yml
             grep -q 'admin password' out.txt
             grep -q "$data:/data" /tmp/$net/pitwall/docker-compose.yml
             docker exec pitwall python -c "import os, urllib.request; urllib.request.urlopen(os.environ['AC_URL'], timeout=5)"
@@ -84,6 +85,31 @@ jobs:
           export PITWALL_EXISTING=y PITWALL_CONTAINER=plain-server PITWALL_DATA=/tmp/other PITWALL_ROOT=/tmp/none
           bash install.sh --yes 2> err.txt && exit 1
           grep 'does not look like AssettoServer' err.txt
+          docker rm -f plain-server
+      - name: The installer finds the original server of the game
+        env: {PITWALL_IMAGE: pitwall, PITWALL_PULL: never}
+        run: |
+          # an imitation of its program: in the data folder, in the image, or behind a script that nobody can know
+          printf '#!/bin/sh\nexec python -m http.server 8085\n' > /tmp/acServer && chmod +x /tmp/acServer
+          for where in folder command unknown; do
+            docker rm -f pitwall pitwall-guard first-server
+            data=/tmp/$where/server
+            mkdir -p $data/cfg $data/content
+            printf '[SERVER]\nHTTP_PORT=8085\n' > $data/cfg/server_cfg.ini
+            case $where in
+              folder) cp /tmp/acServer $data/; docker run -d --name first-server -v $data:/data -w /data pitwall python -m http.server 8085 ;;
+              command) docker run -d --name first-server -v $data:/data -v /tmp/acServer:/srv/acServer -w /data pitwall /srv/acServer ;;
+              unknown) docker run -d --name first-server -v $data:/data pitwall python -m http.server 8085
+                export PITWALL_EXISTING=y PITWALL_ACSERVER=y PITWALL_CONTAINER=first-server PITWALL_DATA=$data ;;
+            esac
+            PITWALL_ROOT=/tmp/$where bash install.sh --yes | tee out.txt
+            if [ $where != unknown ]; then grep -q 'acServer) here: first-server' out.txt; fi
+            grep -q 'Set an admin password there, under Settings. Your' out.txt
+            grep -q 'AC_SERVER: acserver' /tmp/$where/pitwall/docker-compose.yml
+            docker exec pitwall python -c "import os, urllib.request; urllib.request.urlopen(os.environ['AC_URL'], timeout=5)"
+            docker exec pitwall python -c "from pitwall.original import is_original; from pathlib import Path; assert is_original(Path('/data'))"
+            test ! -e $data/cfg/extra_cfg.yml
+          done
 
   image:
     needs: test
