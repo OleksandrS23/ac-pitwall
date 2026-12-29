@@ -59,6 +59,31 @@ jobs:
           printf 'LiveView: true\nDashboardRemoteAccess: true\n' | diff - /opt/try/assetto-corsa/data/cfg/plugin_web_portal_cfg.yml
           test -f /opt/try/assetto-corsa/data/cfg/plugin_web_portal_cfg.yml.before-pitwall
           curl -fsS http://127.0.0.1:8095/api/session | grep '"setup": true'
+      - name: The installer finds a normal AssettoServer, in any network
+        env: {PITWALL_IMAGE: pitwall, PITWALL_PULL: never}
+        run: |
+          docker rm -f my-server
+          docker network create its-own
+          for net in its-own bridge host; do
+            docker rm -f pitwall pitwall-guard plain-server
+            data=/tmp/$net/server
+            mkdir -p $data/cfg $data/content
+            printf '[SERVER]\nHTTP_PORT=8085\n' > $data/cfg/server_cfg.ini
+            touch $data/cfg/extra_cfg.yml
+            docker run -d --name plain-server --network $net -v $data/cfg:/data/cfg -v $data/content:/data/content pitwall python -m http.server 8085
+            PITWALL_ROOT=/tmp/$net bash install.sh --yes | tee out.txt
+            grep -q 'AssettoServer here: plain-server' out.txt
+            grep -q 'admin password' out.txt
+            grep -q "$data:/data" /tmp/$net/pitwall/docker-compose.yml
+            docker exec pitwall python -c "import os, urllib.request; urllib.request.urlopen(os.environ['AC_URL'], timeout=5)"
+            docker exec pitwall python -c "from pitwall.plain_files import is_plain; from pathlib import Path; assert is_plain(Path('/data'))"
+          done
+          docker rm -f pitwall pitwall-guard plain-server
+          mkdir -p /tmp/other/cfg && touch /tmp/other/cfg/server_cfg.ini  # could be the original server of the game
+          docker run -d --name plain-server -v /tmp/other:/data alpine sleep 600
+          export PITWALL_EXISTING=y PITWALL_CONTAINER=plain-server PITWALL_DATA=/tmp/other PITWALL_ROOT=/tmp/none
+          bash install.sh --yes 2> err.txt && exit 1
+          grep 'does not look like AssettoServer' err.txt
 
   image:
     needs: test

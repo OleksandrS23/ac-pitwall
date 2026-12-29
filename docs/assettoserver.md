@@ -2,7 +2,7 @@
 
 [Em português](assettoserver-pt.md)
 
-Pitwall also works with the [normal AssettoServer](https://github.com/compujuckel/AssettoServer), running in Docker on Linux. Tested with 0.0.54 and 0.0.55-pre50.
+Pitwall also works with the [normal AssettoServer](https://github.com/compujuckel/AssettoServer), running in Docker on Linux. Tested only in simulation: the real 0.0.54 and 0.0.55-pre50, with pretend drivers instead of the game. If you find a bug, [open an issue](https://github.com/OleksandrS23/ac-pitwall/issues) or send a pull request with the fix.
 
 ## What is different
 
@@ -15,12 +15,18 @@ Pitwall also works with the [normal AssettoServer](https://github.com/compujucke
 
 ## Set it up
 
+Run [the installer](../README.md#install) on the machine of the server. It finds the server, puts it and Pitwall in the same Docker network, and says what is left to do. It changes no file of the server.
+
+Then open Pitwall and press **Restart**. From then on it shows the cars.
+
+### By hand
+
 1. Give the server an `ADMIN_PASSWORD` in `cfg/server_cfg.ini`, with 8 characters or more and no accents.
 2. Follow [the steps by hand](../README.md#install) from step 2 on. The data folder is the one with `cfg` and `content` in it, and it has to belong to the user you put in `user:`.
 3. Both containers have to be in **the same Docker network**, because the server sends the positions of the cars straight to Pitwall. For example, make one:
    ```
-   docker network create assetto
-   docker network connect assetto assetto-corsa
+   docker network create pitwall-game
+   docker network connect pitwall-game assetto-corsa
    ```
    and add it to the `docker-compose.yml` of Pitwall, with the name of the server's container as its address:
    ```yaml
@@ -28,21 +34,37 @@ Pitwall also works with the [normal AssettoServer](https://github.com/compujucke
      pitwall:
        environment:
          AC_URL: http://assetto-corsa:8081  # the HTTP_PORT of its server_cfg.ini
-       networks: [web, guard, assetto]
+       networks: [web, guard, game]
 
    networks:
-     assetto:
+     game:
+       name: pitwall-game
        external: true
    ```
-   Put the network in the compose file of the server too, so that it is still there after an update.
+   And [keep the network](#keep-the-network).
 4. Open Pitwall and press **Restart**. From then on it shows the cars.
+
+### Keep the network
+
+A network added with `docker network connect` is lost when the container is made again, for example in an update. So put it in the compose file of the server too:
+
+```yaml
+services:
+  assetto-corsa:
+    networks: [default, game]  # and any other it already has
+
+networks:
+  game:
+    name: pitwall-game
+    external: true
+```
 
 ## What happens to your files
 
 - The first time, Pitwall copies your `cfg/server_cfg.ini` to `cfg/pitwall_base.ini`. That is now the base of every race. The track in it becomes the first track, and your `cfg/entry_list.ini` the first class, called Main.
 - **At every start from Pitwall, `cfg/server_cfg.ini` and `cfg/entry_list.ini` are written again**, from the base, the track and the class. Change things in Pitwall, or in `cfg/pitwall_base.ini`.
 - In `cfg/extra_cfg.yml` it turns on `EnableLegacyPluginInterface`, and gives `RconPort` a number (9700) when it has none. It also turns on `MissingTrackParams`, under `IgnoreConfigurationErrors`: without it the server does not start on a track it has no time zone for. With a sky chosen in Pitwall it turns on `EnableWeatherFx`.
-- Do not publish the ports 9700 (RCON), 11000 and 12000. Only the two containers use them.
+- Do not publish the ports 9700 (RCON), 11000 and 12000. Only the two containers use them. A server with `network_mode: host` has them open on the machine, so do not forward them in the router.
 - To go back, stop the server and copy `cfg/pitwall_base.ini` over `cfg/server_cfg.ini`, and `presets/classes/main/entry_list.ini` over `cfg/entry_list.ini`.
 
 ## Good to know
