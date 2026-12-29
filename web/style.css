@@ -320,6 +320,18 @@ tr.go { position: relative; } tr.go:hover { background: var(--panel); } tr.go.mi
 .here a { font-weight: 600; text-decoration: none; } .here a:hover { text-decoration: underline; } .here li small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .here li > .num { text-align: right; font-weight: 600; } .here li .num small { font-weight: 400; }
 .live:has(.here:not([hidden])) .timing { max-height: min(36vh, 400px); }
 
+/* The friends' page has no bar at the bottom to save things, so it needs no room for one. */
+main#page:has(> .deck) { padding-bottom: 24px; } .deck > .view > :last-child, .front > .live { margin-bottom: 0; }
+
+/* On a computer the front page is as high as the window: the map takes what is left, and a long list scrolls in its own place. */
+@media (min-width: 961px) and (min-height: 560px) {
+  body:not(.dashing) #root:has(.front > .live:not(.off)) { display: flex; flex-direction: column; height: 100dvh; } body:not(.dashing) #root:has(.front > .live:not(.off)) > :is(header, nav) { flex: none; }
+  body:not(.dashing) #root:has(.front > .live:not(.off)) > main { flex: 1; width: 100%; min-height: 0; } :is(.deck, .view, .front):has(.live:not(.off)) { height: 100%; }
+  .front > .live:not(.off) { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; } .front > .live:not(.off) > section { display: flex; flex-direction: column; min-height: 0; }
+  .front > .live:not(.off) .canvas { flex: 1; height: auto; min-height: 0; } .front > .live:not(.off) .timing { flex: 0 1 auto; min-height: 0; max-height: none; }
+  .front .here:not([hidden]) { display: flex; flex-direction: column; flex: none; max-height: 50%; } .front .herelaps { min-height: 0; overflow-y: auto; }
+}
+
 /* The message from whoever runs the server. */
 .notebox:not([hidden]) { position: fixed; z-index: 7; left: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 18px; background: var(--raised); border: 1px solid var(--edge); border-left: 6px solid var(--accent); border-radius: 10px; box-shadow: 0 12px 36px #000a; animation: note .25s cubic-bezier(.2, .8, .3, 1); } .notebox p { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .notebox a { color: var(--text); }
 @keyframes note { from { opacity: 0; transform: translateY(12px); } } .noteopen { width: 44px; margin-right: -16px; padding: 0; font: 600 20px/1 "Barlow Condensed", sans-serif; }

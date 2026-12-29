@@ -421,7 +421,7 @@ async function loadAll() {
 
 // ---------------------------------------------------------------- the race now
 
-const head = h("div", { class: "session" }), list = h("ol", { class: "timing" }), empty = h("p", { class: "map-empty" }), frontRace = h("div", { class: "live" }), front = h("div", {}, frontRace);
+const head = h("div", { class: "session" }), list = h("ol", { class: "timing" }), empty = h("p", { class: "map-empty" }), frontRace = h("div", { class: "live" }), front = h("div", { class: "front" }, frontRace);
 
 /** The best laps on this very track, in the period picked there. */
 const hereBox = h("div", { class: "herelaps" }), herePick = h("select", { "aria-label": T("Period"), onchange: e => { hereSpan = e.target.value; remember("pitwall-friends-here", hereSpan); drawHere(); loadSpan(hereSpan).then(drawHere); } }, SPANS.map(k => h("option", { value: k, selected: k === hereSpan }, spanName(T, k)))),
