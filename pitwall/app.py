@@ -238,7 +238,21 @@ class App:
         return self.game.rules(q.get("track", ""), q.get("class", ""))
 
     def get_bots(self, q):
-        return self.game.bots()
+        d = self.game.bots()
+        for k in self._bots_too_new():
+            del d["values"][k]
+        return d
+
+    def _bots_too_new(self):
+        """The settings that this game server may not know yet."""
+        missing = [k for k in schema.BOT_NEWER if k not in self.game.bots_written()]
+        if missing:
+            try:
+                ai = ((self.try_ask("/api/bots/state") if self.guard.status()["running"] else None) or {}).get("ai") or {}
+            except BadRequest:
+                ai = {}
+            missing = [k for k in missing if schema.BOT_FIELDS[k]["live"] not in (ai.get("features") or {})]
+        return missing
 
     def get_weather(self, q):
         return self.server.ask("/api/admin/server", {"action": "weathertypes"})
@@ -350,6 +364,8 @@ class App:
     def post_bots(self, d):
         if self.game.plain:
             raise BadRequest("This server has no race bots.")
+        if d.get("values") and any(k in d["values"] for k in self._bots_too_new()):
+            raise BadRequest("Your game server does not have this setting yet. Update it and start it, then try again.")
         values = self.game.save_bots(d.get("values") or {}, d.get("shares"), d.get("traits"))
         live = {schema.BOT_FIELDS[k]["live"]: v for k, v in values.items() if schema.BOT_FIELDS[k].get("live")}
         later = bool(d.get("shares") or d.get("traits")) or len(live) < len(values)

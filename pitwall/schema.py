@@ -219,6 +219,7 @@ BOTS = [
         flag("BotContacts", "They touch when fighting", "", "contacts"),
         flag("BotDamage", "They take damage"),
         flag("RealisticStart", "Realistic starts", "", "realstart"),
+        flag("BodyMotion", "Their cars lean on the springs", "Out of the corners, and nose down when they brake. A road car leans clearly, a GT3 only a little. Lap times stay the same.", "body"),
         adv(real("HumanErrorsBelow", "Make mistakes below strength", 0, 110, 1, "%")),
         adv(real("HumanErrorsFull", "Most mistakes at strength", 0, 110, 1, "%")),
         adv(flag("LineErrors", "They miss their line", "", "lines")),
@@ -320,7 +321,7 @@ BOT_DEFAULTS = {
     "PracticeBotDelaySeconds": 10, "QualifyingBotDelaySeconds": 30, "PitReleaseIntervalSeconds": 6, "EstimateLapsAtSessionEnd": True, "CoolDownPace": 0.6,
     "PlayersCanTakeBotSlots": True, "TakeOverDisconnectedPlayers": True, "TakeoverNameSuffix": " (KI)",
     "HumanErrors": True, "HumanErrorsBelow": 87, "HumanErrorsFull": 75, "LineErrors": True, "Spins": True, "GrassMoments": True,
-    "BotContacts": True, "BotDamage": True, "BotDamageFactor": 1, "RealisticStart": True, "PersonalLines": True,
+    "BotContacts": True, "BotDamage": True, "BotDamageFactor": 1, "RealisticStart": True, "BodyMotion": True, "PersonalLines": True,
     "PlayerSideMargin": 0.6, "SideMargin": 0.5, "PlayerOverlap": 3, "EdgeMargin": 0.4, "SlipstreamStrength": 1, "ImpatienceSeconds": 25,
     "BlueFlags": True, "YellowFlags": True, "UnstuckSeconds": 4, "GhostAfterSeconds": 25, "UseTrackHints": True,
     "PitStops": True, "Fuel": True, "TyreWear": True, "TyreWearFactor": 1, "TyreChangeGrip": 0.95, "PitSpeedKmh": 80, "PracticeFuelLaps": 4, "QualifyingFuelLaps": 2,
@@ -334,6 +335,8 @@ SERVER_FIELDS = {f"{f['section']}.{f['key']}": f for g in SERVER for f in g["fie
 # The ones a race is made of: shown where a race or a class is put together.
 RULE_GROUPS = ("rules", "aids", "sessions", "weather", "grip")
 RULES = [f"{f['section']}.{f['key']}" for g in SERVER if g["id"] in RULE_GROUPS for f in g["fields"] if not f.get("adv") and not f.get("file")]
+# A server from before one of these does not start with it in its file: only offered when the file or the running server has it.
+BOT_NEWER = ("BodyMotion",)
 BOT_FIELDS = {f["key"]: f for g in BOTS for f in g["fields"]}
 
 

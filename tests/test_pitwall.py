@@ -381,6 +381,24 @@ class Web(Page):
         text = (self.root / "cfg/plugin_bot_driver_cfg.yml").read_text()
         self.assertEqual(text, BOTS.replace("AiStrength: 88 ", "AiStrength: 91.5 ").replace("MaxBots: 10", "MaxBots: 6").replace("HumanErrors: true", "HumanErrors: false").replace("Share: 20", "Share: 35") + "PitStops: false\n")
         self.assertEqual(self.post("bots", values={"AiStrength": 300})[0], 400)
+
+    def test_a_bot_setting_the_game_server_may_not_know(self):
+        """A server from before the setting does not start with it in its file, so it is not offered and not written."""
+        path = self.root / "cfg/plugin_bot_driver_cfg.yml"
+        before = path.read_text()
+        self.assertNotIn("BodyMotion", self.get("bots")["values"])
+        self.assertEqual(self.post("bots", values={"BodyMotion": False, "MaxBots": 6})[0], 400)
+        self.assertEqual(path.read_text(), before)
+        # the running server has it
+        bots = self.fake.bots()
+        bots["ai"]["features"] = {"errors": True, "body": True}
+        self.fake.bots = lambda: bots
+        self.assertIs(self.get("bots")["values"]["BodyMotion"], True)
+        self.assertEqual(self.post("bots", values={"BodyMotion": False})[0], 200)
+        self.assertIn((("/api/bots/ai", {"feature": "body", "on": False})), self.fake.calls)
+        # it is in the file: also with the server from before the question
+        del bots["ai"]["features"]
+        self.assertIs(self.get("bots")["values"]["BodyMotion"], False)
         self.assertEqual(self.post("bots", values={"HumanErrors": "yes"})[0], 400)
 
     def test_personalities_and_names(self):
