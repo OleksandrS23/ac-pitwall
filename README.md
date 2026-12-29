@@ -4,7 +4,7 @@
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
-It works with the three servers of Assetto Corsa, in Docker on Linux:
+It was first made for AssettoServer-AI-Race, and now works with all three servers of Assetto Corsa, in Docker on Linux:
 
 | Server | What you get |
 |---|---|
