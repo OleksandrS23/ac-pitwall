@@ -3,9 +3,9 @@ Pitwall Licence 1.0
 Required Notice: Copyright (c) 2026 OleksandrS23 (https://github.com/OleksandrS23/ac-pitwall)
 
 In short, and not a replacement for the terms below: use Pitwall freely for
-yourself, your friends and your club. Never sell it. If anyone else gets or
-uses a version you changed, its source has to be in a public repository,
-under this same licence.
+yourself, your friends and your club. Never sell it. If you change it, the
+source of your version has to be in a public repository, under this same
+licence, even if nobody else uses it.
 
 
 1. Acceptance
@@ -55,8 +55,8 @@ above that begins with "Required Notice:".
 
 6. Changes stay public
 
-If you change the software, or make a new work based on it, and anyone else
-gets a copy of it or uses it, also over a network, you must:
+If you change the software, or make a new work based on it, you must do all of
+the following, even if you are the only one who uses the result:
 
   a) publish its complete source code, in the form preferred for making
      changes, in a public repository that anyone can read and copy without
@@ -65,14 +65,14 @@ gets a copy of it or uses it, also over a network, you must:
      by other people that came with a licence of their own;
   c) say clearly that it is a changed version, and link to the original
      repository given in the Required Notice;
-  d) do this within 30 days of the first time anyone else gets it or uses it,
-     and keep the repository public and up to date for as long as anyone else
-     gets it or uses it from you.
+  d) do this within 30 days of the first time you or anyone else uses the
+     changed version, or before you give anyone a copy of it, whichever comes
+     first, and keep the repository public and up to date for as long as the
+     changed version is used or given to others.
 
 Using the software without changes does not oblige you to publish anything.
-Neither do changes that only you use. Your settings, passwords, addresses and
-the data of your server and its players are not source code, and do not have
-to be published.
+Your settings, passwords, addresses and the data of your server and its
+players are not changes to the software, and do not have to be published.
 
 7. Patent licence
 

@@ -177,7 +177,7 @@ Pitwall is free to use, and not for sale. The [licence](LICENSE) is its own, and
 
 - **Use it freely** for yourself, your friends or your club, and change it as you like.
 - **Never sell it**, with or without changes. That includes charging for access to it, and putting it in a paid product or in paid server hosting.
-- **Changes stay public.** If anyone else gets or uses your changed version, its source has to be in a public repository, under the same licence. Using it unchanged, or changing it only for yourself, obliges you to nothing. Settings, passwords and data never have to be published.
+- **Changes stay public.** If you change it, the source of your version has to be in a public repository, under the same licence, even if only you use it. Using it unchanged obliges you to nothing. Settings, passwords and data never have to be published.
 
 The text of the licence is what counts, not this summary. Versions up to 1.23.0 were published under the MIT License and stay under it.
 
