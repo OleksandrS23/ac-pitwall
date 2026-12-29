@@ -20,6 +20,7 @@ from .files import BadRequest, Store
 from .game import ONCE, GROUP_ORDER, Game
 from .league import League
 from .mods import MAX_PART, Mods
+from .original import Original, OriginalGame, is_original
 from .plain import Plain
 from .plain_files import PlainGame, is_plain
 from .power import Power
@@ -123,11 +124,11 @@ class Auth:
 class App:
     def __init__(self, data, state, ac_url, guard_url, share=None, friends=False):
         self.store = Store(data, Path(state) / "backups")
-        self.game = PlainGame(self.store) if is_plain(self.store.root) else Game(self.store)
+        self.game = (OriginalGame if is_original(self.store.root) else PlainGame if is_plain(self.store.root) else Game)(self.store)
         self.auth = Auth(state)
         self.guard = Guard(guard_url)
         password = lambda: self.game.password(admin=True)  # noqa: E731
-        self.server = Plain(ac_url, password, self.game, self.restart, keep=lambda: self.friends.load()["stats"]) if self.game.plain else Server(ac_url, password)
+        self.server = (Original if self.game.original else Plain)(ac_url, password, self.game, self.restart, keep=lambda: self.friends.load()["stats"]) if self.game.plain else Server(ac_url, password)
         self.dirty_file = Path(state) / "changed-at"
         self.safety_file = Path(state) / "safety-car"
         self.lock = threading.RLock()
@@ -206,7 +207,7 @@ class App:
                 "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls, "once": self.game.once_values(), "onceCars": self.game.once_cars()}}
 
     def get_schema(self, q):
-        return {"plain": self.game.plain, "server": self.game.schema(), "bots": [] if self.game.plain else schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
+        return {"plain": self.game.plain, "original": self.game.original, "server": self.game.schema(), "bots": [] if self.game.plain else schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
 
     def get_cars(self, q):
         return self.game.cars()
@@ -323,7 +324,7 @@ class App:
 
     def post_bots(self, d):
         if self.game.plain:
-            raise BadRequest("The normal AssettoServer has no race bots.")
+            raise BadRequest("This server has no race bots.")
         values = self.game.save_bots(d.get("values") or {}, d.get("shares"), d.get("traits"))
         live = {schema.BOT_FIELDS[k]["live"]: v for k, v in values.items() if schema.BOT_FIELDS[k].get("live")}
         later = bool(d.get("shares") or d.get("traits")) or len(live) < len(values)

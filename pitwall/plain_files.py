@@ -21,18 +21,27 @@ RACE = ("rotation.yml", "presets/tracks", "presets/classes", "cfg/plugin_bot_dri
 NEWER = ("EnableGlobalDrs", "EnableUnlimitedP2P", "EnableSessionVote", "EnableKickPlayerVote", "VoteKickMinimumConnectedPlayers", "MinimumCSPVersion")
 
 
+KINDS = ("assettoserver", "acserver", "ai-race")
+
+
+def said():
+    """The server that AC_SERVER names, or nothing."""
+    kind = os.environ.get("AC_SERVER", "").strip().lower()
+    if kind and kind not in KINDS:
+        print(f"AC_SERVER={kind!r} is not known. Use {', '.join(KINDS)}.", flush=True)
+    return kind if kind in KINDS else ""
+
+
 def is_plain(root):
-    """Which server the files belong to. AC_SERVER says it for sure; else anything only AssettoServer-AI-Race has decides."""
-    said = os.environ.get("AC_SERVER", "").strip().lower()
-    if said in ("assettoserver", "ai-race"):
-        return said == "assettoserver"
-    if said:
-        print(f"AC_SERVER={said!r} is not known. Use assettoserver or ai-race.", flush=True)
+    """Not AssettoServer-AI-Race. AC_SERVER says it for sure; else anything only AssettoServer-AI-Race has decides."""
+    if said():
+        return said() != "ai-race"
     return (root / BASE).is_file() or (root / SERVER).is_file() and not any((root / p).exists() for p in RACE)
 
 
 class PlainGame(Game):
     BASE = BASE
+    NOTE = NOTE
     plain = True
 
     def __init__(self, store):
@@ -95,11 +104,20 @@ class PlainGame(Game):
         srv, entries = out.setdefault("SERVER", {}), self.store.read(f"presets/classes/{cls}/entry_list.ini")
         srv["CARS"] = ";".join(dict.fromkeys(c["MODEL"] for n, c in ini_read(entries).items() if n.upper().startswith("CAR_") and c.get("MODEL")))
         srv["NAME"] = srv.get("NAME", "").replace("{track}", titles[track]).replace("{class}", self.one_class(self.origin(cls))["title"])
+        self._greet(srv)
+        srv["UDP_PLUGIN_LOCAL_PORT"], srv["UDP_PLUGIN_ADDRESS"] = str(self._port(srv)), address
+        self._switch_on(out)
+        self.store._put(ENTRIES, entries)
+        self.store._put(SERVER, self.NOTE + "\n".join(f"[{s}]\n" + "".join(f"{k}={v}\n" for k, v in keys.items()) for s, keys in out.items()))
+
+    def _greet(self, srv):
         if self.store.read(WELCOME).strip():
             srv["WELCOME_MESSAGE"] = WELCOME
         elif srv.get("WELCOME_MESSAGE") == WELCOME:
             srv["WELCOME_MESSAGE"] = ""
-        srv["UDP_PLUGIN_LOCAL_PORT"], srv["UDP_PLUGIN_ADDRESS"] = str(self._port(srv)), address
+
+    def _switch_on(self, out):
+        """What has to be on in extra_cfg.yml for Pitwall to reach the server."""
         extra = self.store.read(EXTRA)
         now = yaml_read(extra)
         if not isinstance(now.get("RconPort"), int) or not 0 < now["RconPort"] < 65536:
@@ -114,8 +132,6 @@ class PlainGame(Game):
         elif "IgnoreConfigurationErrors" not in extra:
             extra = "IgnoreConfigurationErrors:\n  MissingTrackParams: true\n" + extra.removeprefix("\ufeff")
         self.store._put(EXTRA, extra)
-        self.store._put(ENTRIES, entries)
-        self.store._put(SERVER, NOTE + "\n".join(f"[{s}]\n" + "".join(f"{k}={v}\n" for k, v in keys.items()) for s, keys in out.items()))
 
     @staticmethod
     def _port(srv):

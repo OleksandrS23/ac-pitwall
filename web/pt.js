@@ -1,6 +1,10 @@
 // Portuguese (Portugal). The key is the English text in the code.
 export default {
- "The normal AssettoServer has no race bots.": "O AssettoServer normal não tem bots de corrida.",
+ "This server has no race bots.": "Este server não tem bots de corrida.",
+ "The original server of the game cannot do that.": "O server original do jogo não faz isso.",
+ "The game itself only goes from 8:00 to 18:00.": "O jogo em si só vai das 8:00 às 18:00.",
+ "Options of CSP taken out of the welcome message": "Opções do CSP tiradas da mensagem de boas-vindas",
+ "For example: ballast 0 30": "Por exemplo: ballast 0 30",
  "The normal AssettoServer cannot do that.": "O AssettoServer normal não faz isso.",
  "The server does not talk to Pitwall yet. Restart it from here.": "O server ainda não fala com a Pitwall. Reinicia-o a partir daqui.",
  "The server has no cfg/server_cfg.ini yet.": "O server ainda não tem o cfg/server_cfg.ini.",

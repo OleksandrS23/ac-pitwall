@@ -51,6 +51,16 @@ class Packet:
     def wide(self):
         return self._text(4, "utf-32-le")
 
+    def sky(self):
+        """The end of what the server says about a session: weather, and ms since it began. The name of the weather comes in one of two
+        ways, depending on the server, and its size tells which. Nothing here is worth losing the session for."""
+        rest = self.data[self.at:]
+        if len(rest) < 7:
+            return {}
+        size, name = rest[2], rest[3:-4]
+        name = name.decode("utf-8", "replace") if len(name) == size else name.decode("utf-32-le", "replace") if len(name) == 4 * size else ""
+        return {"ambient": rest[0], "road": rest[1], "sky": name, "elapsed": struct.unpack("<i", rest[-4:])[0]}
+
 
 def wide(text):
     text = text[:255]
@@ -289,6 +299,8 @@ def rcon(host, port, password, text, timeout=4):
 class Plain(Server):
     """Takes the questions that Pitwall has for AssettoServer-AI-Race."""
 
+    stays = True  # 0.0.54 never leaves a race by itself
+
     def __init__(self, url, password, game, restart, port=None, keep=lambda: True):
         super().__init__(url, password)
         self.game, self.restart = game, restart
@@ -297,7 +309,7 @@ class Plain(Server):
         self.host = urllib.parse.urlsplit(url).hostname
         self.sock, self.port = None, int(os.environ.get("PLUGIN_PORT", PORT)) if port is None else port
         self.heard, self.alone, self.begun, self.peer = -99.0, None, None, (-99.0, None)
-        self.turned = False
+        self.turned, self.grip = False, None
         self.kept, self.asking, self.news = (-99.0, None), threading.Lock(), threading.Event()
 
     # ------------------------------------------------------------ the UDP line
@@ -389,7 +401,7 @@ class Plain(Server):
             name, kind = p.text(), p.get("B")
             minutes, laps, wait = p.get("HHH")
             done, new, self.turned = race.done, self.turned, False
-            race.begin({"index": index, "kind": kind, "name": name, "time": minutes, "laps": laps, "wait": wait, "track": track + ("-" + layout if layout else "")}, now, new)
+            race.begin({"index": index, "kind": kind, "name": name, "time": minutes, "laps": laps, "wait": wait, "track": track + ("-" + layout if layout else ""), **p.sky()}, now, new)
             if race.done > done:  # a vote may change the track right after
                 race.last["preset"] = self.game.current()
             if new:
@@ -413,6 +425,7 @@ class Plain(Server):
         elif code == 0x49:
             ident, ms, cuts, count = p.get("BIBB")
             race.lap(ident, ms, cuts, [p.get("BIHB") for _ in range(count)], now)
+            self.grip = p.get("f") if len(data) - p.at >= 4 else self.grip
         self.heard = now
         if fresh or code == 0x38:
             self.send(0xC8, struct.pack("<H", 100))  # positions every 100 ms
@@ -448,7 +461,7 @@ class Plain(Server):
         self.alone = None
         wait, results = self.game.after_race()
         over = self.race.over(wait, now)
-        if over is not None and over > results + 5 and self.game.goes_on():
+        if self.stays and over is not None and over > results + 5 and self.game.goes_on():
             self.send(0xCF)  # 0.0.54 stays in a race for ever. Newer ones moved on 5 seconds ago
         with self.race.lock:
             here = dict(self.race.cars)
@@ -462,7 +475,7 @@ class Plain(Server):
     def starts(self):
         """Pitwall starts the server now."""
         self.race.clear()
-        self.heard, self.alone, self.begun, self.kept = -99.0, None, time.monotonic(), (-99.0, None)
+        self.heard, self.alone, self.begun, self.kept, self.grip = -99.0, None, time.monotonic(), (-99.0, None), None
 
     # ------------------------------------------------------------ its web address
 
@@ -471,13 +484,16 @@ class Plain(Server):
             at, d = self.kept
             if time.monotonic() - at > 1:
                 try:
-                    d = _call(self.url + "/api/details", timeout=3)
+                    d = self._fetch()
                 except urllib.error.HTTPError:
                     raise Offline("no details") from None
                 if not isinstance(d, dict):
                     raise Offline("no details")
                 self.kept = (time.monotonic(), d)
             return d
+
+    def _fetch(self):
+        return _call(self.url + "/api/details", timeout=3)
 
     def _people(self):
         cars = (self.details().get("players") or {}).get("Cars") or []
@@ -489,6 +505,9 @@ class Plain(Server):
 
     # ------------------------------------------------------------ the answers
 
+    def cannot(self):
+        return BadRequest("The normal AssettoServer cannot do that.")
+
     def ask(self, path, data=None, timeout=5):
         if data is None:
             work = {"/api/admin/state": self.state, "/api/admin/track": self.track, "/api/live/state": self.timing, "/api/tools/state": self.tools, "/api/bots/state": lambda: None}.get(path)
@@ -499,7 +518,7 @@ class Plain(Server):
         elif path == "/api/tools/action" and data.get("action") == "class" and data["text"].endswith(" next"):
             self.game.next_class(data["text"].removesuffix(" next"))
             return {"ok": True}
-        raise BadRequest("The normal AssettoServer cannot do that.")
+        raise self.cannot()
 
     def _session(self, d):
         s, r = self.race.session, self.race
@@ -557,7 +576,7 @@ class Plain(Server):
             return self._order(f"setgrip {number('a')}")
         code = {"next": 0xCF, "restart": 0xD0, "chat": 0xCB, "kick": 0xCE}.get(kind)
         if not code:
-            raise BadRequest("The normal AssettoServer cannot do that.")
+            raise self.cannot()
         self.details()
         if not self.linked:
             raise BadRequest("The server does not talk to Pitwall yet. Restart it from here.")
@@ -569,7 +588,7 @@ class Plain(Server):
         out = self.command(text)
         self.kept = (-99.0, None)
         if out.startswith("No command found"):
-            raise BadRequest("The normal AssettoServer cannot do that.")
+            raise self.cannot()
         return {"ok": True, "output": out}
 
     def command(self, text):

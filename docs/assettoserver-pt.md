@@ -81,7 +81,7 @@ No ambiente do contentor `pitwall`. Normalmente não é preciso nenhuma.
 
 | | |
 |---|---|
-| `AC_SERVER` | `assettoserver` ou `ai-race`. Sem ela, a Pitwall vê pelos ficheiros qual é o servidor. É precisa quando se muda de um para o outro com a mesma pasta. |
+| `AC_SERVER` | `assettoserver`, `ai-race` ou [`acserver`](acserver-pt.md). Sem ela, a Pitwall vê pelos ficheiros qual é o servidor. É precisa quando se muda de um para o outro com a mesma pasta. |
 | `PLUGIN_ADDRESS` | Endereço e porta onde o servidor chega à Pitwall, como `172.20.0.5:12000`. Tem de ser um endereço IP. |
 | `PLUGIN_PORT` | A porta onde a Pitwall ouve, 12000. |
 

@@ -28,6 +28,7 @@ def free_port(kind=socket.SOCK_STREAM):
 
 
 class FakePlain:
+    elapsed = 0  # ms since the session began
     old = False  # like 0.0.54, which gives a wrong number to a session that begins
 
     def __init__(self, data, start=True):
@@ -47,7 +48,7 @@ class FakePlain:
         self.slots = [(c["MODEL"], c.get("SKIN", "")) for c in cars.values()]
         self.people, self.now, self.running, self.every = {}, 0, True, None
         ip, _, port = self.srv.get("UDP_PLUGIN_ADDRESS", "").partition(":")
-        if port and self.extra.get("EnableLegacyPluginInterface"):
+        if port and self.talks():
             self.to = (ip, int(port))
             self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.udp.bind(("127.0.0.1", int(self.srv["UDP_PLUGIN_LOCAL_PORT"])))
@@ -57,6 +58,9 @@ class FakePlain:
         if self.extra.get("RconPort"):
             self.tcp = socket.create_server(("127.0.0.1", self.extra["RconPort"]))
             Thread(target=self._rcon, args=(self.tcp,), daemon=True).start()
+
+    def talks(self):
+        return self.extra.get("EnableLegacyPluginInterface")
 
     def stop(self):
         self.running = False
@@ -78,7 +82,10 @@ class FakePlain:
     def info(self, code):
         kind, name, minutes, laps, wait = self.sessions[self.now]
         return bytes([code, 4, self.now, self.now, len(self.sessions)]) + wide(self.srv["NAME"]) + short("csp/2651/../" + self.srv["TRACK"]) + short(self.srv.get("CONFIG_TRACK", "")) + short(name) \
-            + struct.pack("<BHHHBB", kind, minutes, laps, wait, 20, 28) + wide("3_clear") + struct.pack("<i", 0)
+            + struct.pack("<BHHHBB", kind, minutes, laps, wait, 20, 28) + self.weather() + struct.pack("<i", self.elapsed)
+
+    def weather(self):
+        return wide("3_clear")
 
     def _listen(self, sock):
         while True:
@@ -98,6 +105,8 @@ class FakePlain:
             elif data[0] == 0xC9 and data[1] in self.people:
                 p, (model, skin) = self.people[data[1]], self.slots[data[1]]
                 self.send(bytes([0x36, data[1], 1]) + wide(model) + wide(skin) + wide(p[0]) + wide("") + wide(p[1]))
+            elif data[0] == 0xD1:
+                self.order(data[2:].decode("utf-32-le"))
             elif data[0] == 0xCE:
                 self.leave(data[1])
             elif data[0] in (0xCF, 0xD0):
@@ -195,6 +204,28 @@ class FakePlain:
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
         Thread(target=srv.serve_forever, daemon=True).start()
         return srv, f"http://127.0.0.1:{srv.server_port}"
+
+
+class FakeOriginal(FakePlain):
+    """acServer: no RCON, no extra_cfg.yml, /INFO and /JSON| instead of /api/details, and the weather in short letters."""
+
+    def talks(self):
+        return True
+
+    def weather(self):
+        return short(ini_read((self.data / "cfg/server_cfg.ini").read_text("utf-8")).get("WEATHER_0", {}).get("GRAPHICS", "3_clear"))
+
+    def order(self, text):
+        self.commands.append(text)
+        if text.startswith("/wrong"):
+            self.send(b"\x3c" + wide("Unknown command"))
+
+    def answer(self, method, path):
+        if not self.running or path not in ("/INFO", "/JSON|"):
+            return super().answer(method, path) if path != "/api/details" else (404, {})
+        if path == "/INFO":
+            return 200, {"name": self.srv["NAME"], "clients": len(self.people), "timeofday": 16, "timeleft": 222}
+        return 200, {"Cars": self.details()["players"]["Cars"]}
 
 
 def until(work, seconds=6):
