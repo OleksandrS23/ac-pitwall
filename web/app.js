@@ -100,6 +100,10 @@ let game = null;          // tracks and classes
 let schema = null;
 let timer = 0, polling = false, dirty = () => false;
 
+/** The normal AssettoServer has no race bots, no safety car and no statistics. */
+const plain = () => !!schema?.plain;
+const botsText = n => plain() && !n ? "" : plural(n, "bot", "bots");
+
 const PAGES = [
   ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
   ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["friends", T("Friends"), friendsPage], ["advanced", T("Advanced"), advancedPage],
@@ -153,7 +157,7 @@ function loginScreen(s) {
 // ---------------------------------------------------------------- frame
 
 function shell() {
-  const nav = h("nav", { "aria-label": T("Pages") }, PAGES.map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
+  const nav = h("nav", { "aria-label": T("Pages") }, PAGES.filter(p => p[0] !== "bots" || !plain()).map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
   $("#root").replaceChildren(
     h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), langPicker()),
     nav, h("div", { id: "pending" }), h("div", { id: "ballot" }), h("main", { id: "page" }));
@@ -164,7 +168,7 @@ function shell() {
 
 let shown = "";
 async function show() {
-  const id = PAGES.some(p => p[0] === location.hash.slice(1)) ? location.hash.slice(1) : "live";
+  const id = PAGES.some(p => p[0] === location.hash.slice(1) && $("#nav-" + p[0])) ? location.hash.slice(1) : "live";
   if (shown && id !== shown && dirty()) {
     if (!await ask(T("Leave without saving?"), T("You have unsaved changes on this page."), T("Leave without saving"), true)) {
       history.replaceState(null, "", "#" + shown);
@@ -216,7 +220,7 @@ function drawStatus(d) {
   const people = cars.filter(c => !c.bot).length, bots = cars.length - people;
   $("#status").replaceChildren(h("span", { class: "dot " + (ready ? "on" : on ? "wait" : "off") }),
     h("span", {}, h("strong", {}, ready ? comboTitle(d.current) : on ? T("Starting…") : d.problem && !d.docker.found ? T("No control over Docker") : T("Off")),
-      h("small", {}, ready ? `${plural(people, T("person"), T("people"))}, ${plural(bots, "bot", "bots")}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : said(d.problem) || (on ? T("It usually takes a few seconds") : T("Starts in {0}", comboTitle(d.current))))));
+      h("small", {}, ready ? `${[plural(people, T("person"), T("people")), botsText(bots)].filter(Boolean).join(", ")}${d.stopIn == null ? "" : " · " + T("stops in {0} min if nobody joins", Math.ceil(d.stopIn / 60))}` : said(d.problem) || (on ? T("It usually takes a few seconds") : T("Starts in {0}", comboTitle(d.current))))));
   const key = `${on}|${!!$("#power")?.children.length}`;
   if (key !== powerKey || !$("#power").children.length) {
     $("#power").replaceChildren(...(on
@@ -224,10 +228,11 @@ function drawStatus(d) {
       : [button(T("Start"), b => power(b, "start"), "main")]));
     powerKey = `${on}|true`;
   }
-  const p = $("#pending");
-  if (d.pending && on && !p.children.length) {
-    p.replaceChildren(h("div", { class: "notice" }, h("span", {}, T("Some saved changes only apply after a restart.")), button(T("Restart now"), b => power(b, "restart"), "main")));
-  } else if (!(d.pending && on)) p.replaceChildren();
+  const p = $("#pending"), why = !on ? "" : d.deaf ? T("The server does not tell Pitwall where the cars are. A restart from here should fix it. If it does not, both containers have to be in the same Docker network.") : d.pending ? T("Some saved changes only apply after a restart.") : "";
+  if (p.dataset.now !== why) {
+    p.dataset.now = why;
+    p.replaceChildren(...(why ? [h("div", { class: "notice" }, h("span", {}, why), button(T("Restart now"), b => power(b, "restart"), "main"))] : []));
+  }
   const v = d.vote && (d.vote.next || d.vote.kinds.length) ? d.vote : null, b = $("#ballot"), votes = v && (v.next ? T("Next: {0}", v.next) : v.kinds.map(k => `${k.id === "any" ? T("Surprise") : k.id === "stay" ? T("Stay on this one") : T(k.id)} ${k.votes}`).join(", "));
   if (!v) b.replaceChildren();
   else if (b.dataset.now !== votes || !b.children.length) {
@@ -301,12 +306,12 @@ async function livePage(page) {
   const controls = h("section", { class: "panel controls" }, h("h2", {}, T("Quick controls")),
     h("div", { class: "row" }, send(T("Next session"), () => ({ action: "next" })), send(T("Restart session"), () => ({ action: "restart" }))),
     h("div", { class: "quick" },
-      h("label", { htmlFor: "sc" }, T("Safety car (km/h)")), scSpeed, scButton,
+      !plain() && [h("label", { htmlFor: "sc" }, T("Safety car (km/h)")), scSpeed, scButton],
       h("label", { htmlFor: "tod" }, T("Time on track")), time, send(T("Change"), () => ({ action: "time", text: time.value })),
       h("label", { htmlFor: "sky" }, T("Sky")), sky, send(T("Change"), () => ({ action: "cspweather", text: sky.value, a: 30 })),
       h("label", { htmlFor: "rain" }, T("Rain")), rain, send(T("Change"), () => ({ action: "rain", a: rain.value / 100, b: rain.value / 100, c: rain.value / 150 })),
       h("label", { htmlFor: "chat" }, "Chat"), chat, button(T("Send"), async b => { if (await act(b, () => api("action", { action: "chat", text: chat.value }))) chat.value = ""; })),
-    h("p", { class: "hint" }, T("Safety car: no car appears on track. The bots drop to that speed and stop overtaking, in any session, until you call it in.")),
+    !plain() && h("p", { class: "hint" }, T("Safety car: no car appears on track. The bots drop to that speed and stop overtaking, in any session, until you call it in.")),
     h("p", { class: "hint" }, T("This changes at once and is lost when the server restarts. To keep it, use Settings.")));
 
   page.replaceChildren(h("div", { class: "live" }, h("section", { class: "mapbox" }, h("div", { class: "maphead" }, session, h("div", { class: "fps" }, h("label", { htmlFor: "fps" }, T("Map")), speed)), h("div", { class: "canvas" }, canvas, empty)), h("section", { class: "board" }, side, list)), controls);
@@ -316,7 +321,7 @@ async function livePage(page) {
     const facts = side.querySelector(".facts");
     const rows = c.bot && bot
       ? [[T("Speed"), `${c.speed} km/h`], [T("Last"), lap(c.last)], [T("Best"), lap(c.best)], [T("Fuel"), `${bot.fuel} l`], [T("Tyres"), `${bot.compound || ""} ${bot.tyres}%`], [T("Damage"), `${bot.damage}%`]]
-      : [[T("Speed"), `${c.speed} km/h`], [T("Last"), lap(c.last)], [T("Best"), lap(c.best)], ["Ping", c.ping != null ? `${c.ping} ms` : "–"]];
+      : [[T("Speed"), `${c.speed} km/h`], [T("Last"), lap(c.last)], [T("Best"), lap(c.best)], ...(plain() ? [] : [["Ping", c.ping != null ? `${c.ping} ms` : "–"]])];
     const fill = () => rows.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)));
     if (shownCar === key && facts) return facts.replaceChildren(...fill());
     shownCar = key;
@@ -418,7 +423,7 @@ async function racePage(page) {
     found.replaceChildren(...hits.slice(0, 12).map(([m, name]) => button("+ " + name, () => { shown.push(m); line.models = [...line.models, m]; qcar = $("#rc").value = ""; drawCars(); summary(); $("#rc").focus(); }, "chip")), qcar && !hits.length ? h("p", { class: "muted" }, T("No other car with that name.")) : "", hits.length > 12 ? h("p", { class: "muted" }, T("{0} more. Write more of the name.", hits.length - 12)) : "");
   }
   const carBox = h("details", { class: "panel rulesof", open: true }, aboutCars, h("p", { class: "hint" }, T("Untick the cars you do not want in this race, or add others.")), carList, h("div", { class: "addcar" }, filterBox(T("Add another car"), "rc", v => { qcar = v; drawFound(); }), found),
-    h("div", { class: "slots" }, h("label", {}, T("Slots for people"), slotsP), h("label", {}, T("Slots for bots"), slotsB)), forPeople);
+    h("div", { class: "slots" }, h("label", {}, T("Slots for people"), slotsP), !plain() && h("label", {}, T("Slots for bots"), slotsB)), forPeople);
   const count = () => rules.count() + (cars() ? 1 : 0);
   const onNow = () => { const o = game.current.onceCars; return o ? same(line, o) : !cars(); };
   const running = () => onNow() && track === game.current.track && cls === game.current.class && JSON.stringify(Object.entries(rules.changes()).sort()) === JSON.stringify(Object.entries(game.current.once || {}).sort());  // these changes are what is on now
@@ -432,14 +437,14 @@ async function racePage(page) {
     if (!c.models.length) return T("Pick at least one car.");
     if (!(c.people >= 1) || c.people + c.bots > 60) return T("From 1 slot for people, up to 60 slots in total.");
     if (c.missing.length) return T("Cars of this class are missing on the server: {0}", c.missing.join(", "));
-    if (c.bots && !t.ai) return T("This track has no AI line. Pick a class without bots.");
+    if (c.bots && !t.ai && !plain()) return T("This track has no AI line. Pick a class without bots.");
     return "";
   };
   const option = (group, item, on, small, choose) => h("label", { class: "option" }, h("input", { type: "radio", name: group, checked: on, onchange: () => { const was = cls; choose(item.key); if (cls !== was) setCars(); summary(); reload(true); } }), h("span", {}, h("strong", {}, item.title), h("small", {}, small)));
   const drawT = () => tl.replaceChildren(...game.tracks.filter(t => fold(t.title + " " + t.country + " " + t.key).includes(fold(qt))).map(t =>
-    option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
+    option("track", t, t.key === track, [t.country, t.boxes && T("{0} pit boxes", t.boxes), !t.ai && !plain() && T("no bots")].filter(Boolean).join(" · "), k => (track = k))));
   const drawC = () => cl.replaceChildren(...game.classes.filter(c => fold(c.title + " " + c.description + " " + c.key).includes(fold(qc))).map(c =>
-    option("class", c, c.key === cls, `${plural(c.people, T("slot"), T("slots"))}, ${plural(c.bots, "bot", "bots")}${c.description ? " · " + c.description : ""}`, k => (cls = k))));
+    option("class", c, c.key === cls, `${[plural(c.people, T("slot"), T("slots")), botsText(c.bots)].filter(Boolean).join(", ")}${c.description ? " · " + c.description : ""}`, k => (cls = k))));
   const drawR = () => {
     const rank = g => (game.groups.indexOf(g) + 1 || 99), count = new Map();
     for (const r of game.races) count.set(groupOf(r), (count.get(groupOf(r)) || 0) + 1);
@@ -483,7 +488,7 @@ async function racePage(page) {
   }
   function summary() {
     const p = problem(), saved = game.races.includes(`${track}+${cls}`), [t, c] = find();
-    const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
+    const boxes = t?.boxes && c && c.people + c.bots > t.boxes ? plain() ? T("The track only has {0} pit boxes.", t.boxes) : T("The track only has {0} pit boxes, so fewer bots will join.", t.boxes) : "";
     const n = count();
     aboutCars.replaceChildren(T("Cars of {0}", c?.title || "?"), h("span", { class: "tag" }, cars() ? T("changed") : plural(line.models.length, T("car"), T("cars"))));
     about.replaceChildren(T("Rules of {0}", c?.title || "?"), rules.count() ? h("span", { class: "tag" }, plural(rules.count(), T("unsaved change"), T("unsaved changes"))) : "");
@@ -763,7 +768,7 @@ async function classesPage(page) {
   const cars = await api("cars"), byKey = new Map(cars.map(c => [c.key, c]));
   const list = h("div", { class: "cards" });
   const draw = () => list.replaceChildren(...game.classes.map(c => h("article", { class: "panel" }, h("h2", {}, c.title, h("span", { class: "tag" }, T(c.group))), c.description && h("p", { class: "muted" }, c.description),
-    h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${T("{0} for people", plural(c.people, T("slot"), T("slots")))} · ${plural(c.bots, "bot", "bots")}`),
+    h("p", {}, `${plural(c.models.length, T("car"), T("cars"))} · ${[plain() ? plural(c.people, T("slot"), T("slots")) : T("{0} for people", plural(c.people, T("slot"), T("slots"))), botsText(c.bots)].filter(Boolean).join(" · ")}`),
     c.missing.length > 0 && h("p", { class: "error" }, T("Missing on the server: {0}", c.missing.join(", "))),
     h("div", { class: "row" }, button(T("Edit"), () => edit(c)), button(T("Liveries"), b => act(b, () => liveries(c))), button(T("Duplicate"), () => edit({ ...c, key: "", source: c.key, title: T("{0} (copy)", c.title) }, true)),
       c.key !== game.current.class && button(T("Delete"), async b => { if (await ask(T("Delete {0}?", c.title), T("You can undo it in the history, under Advanced."), T("Delete"), true) && await act(b, () => api("class-delete", { key: c.key }))) { await loadGame(); draw(); } }, "danger quiet")))));
@@ -786,8 +791,8 @@ async function classesPage(page) {
     const back = async force => { if (!force && touched && !await ask(T("Leave without saving?"), "", T("Leave without saving"), true)) return; dirty = () => false; page.replaceChildren(...home); draw(); };
     const slug = () => fold(title.value).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
     page.replaceChildren(h("h1", {}, create ? T("New class") : T("Edit {0}", c.title)),
-      h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-g" }, T("Group")), h("div", {}, kind, h("datalist", { id: "c-gl" }, names.map(g => h("option", { value: T(g) })))), h("label", { htmlFor: "c-p" }, T("Slots for people")), people, h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots),
-        h("p", { class: "hint" }, T("From 1 slot for people and 0 for bots, up to 60 in total. Right now the server stops at {0} in total: you change that in Settings, under Server.", game.slots)),
+      h("section", { class: "panel" }, h("div", { class: "quick two" }, h("label", { htmlFor: "c-t" }, T("Name")), title, h("label", { htmlFor: "c-d" }, T("Description")), desc, h("label", { htmlFor: "c-g" }, T("Group")), h("div", {}, kind, h("datalist", { id: "c-gl" }, names.map(g => h("option", { value: T(g) })))), h("label", { htmlFor: "c-p" }, T("Slots for people")), people, !plain() && [h("label", { htmlFor: "c-b" }, T("Slots for bots")), bots]),
+        h("p", { class: "hint" }, plain() ? T("From 1 to 60 slots. Right now the server stops at {0}: you change that in Settings, under Server.", game.slots) : T("From 1 slot for people and 0 for bots, up to 60 in total. Right now the server stops at {0} in total: you change that in Settings, under Server.", game.slots)),
         h("p", { class: "hint" }, T("The group is where the saved races of this class show up. Empty: Pitwall picks it from the name.")),
         h("p", { class: "hint" }, T("Slots are shared out among the cars in order."))),
       h("details", { class: "panel rulesof", open: true }, h("summary", {}, T("Rules of this class")), h("p", { class: "hint" }, T("What you do not change here follows the general rules.")), rules.root),
@@ -841,7 +846,7 @@ async function classesPage(page) {
     scrollTo(0, 0);
     return true;
   }
-  const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), h("div", { class: "row" }, button(T("General rules"), b => act(b, general)), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: 4, bots: 16 }, true), "main"))), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
+  const home = [h("div", { class: "row spread" }, h("h1", {}, T("Classes")), h("div", { class: "row" }, button(T("General rules"), b => act(b, general)), button(T("New class"), () => edit({ key: "", title: "", description: "", models: [], people: plain() ? 16 : 4, bots: plain() ? 0 : 16 }, true), "main"))), h("p", { class: "lead" }, T("Each class is a group of cars with its own rules.")), list];
   draw(); page.replaceChildren(...home);
 }
 
@@ -850,7 +855,7 @@ async function classesPage(page) {
 async function tracksPage(page) {
   await loadGame();
   const fresh = game.newTracks.filter(t => !t.taken);
-  const state = { ok: T("Ready for bots"), old: T("The AI line is in an old format: only without bots"), missing: T("No AI line: only without bots") };
+  const state = plain() ? { ok: "", old: T("The AI line is in an old format, so there is no map."), missing: T("This track has no AI line, so there is no map.") } : { ok: T("Ready for bots"), old: T("The AI line is in an old format: only without bots"), missing: T("No AI line: only without bots") };
   page.replaceChildren(h("h1", {}, T("Tracks")),
     h("section", {}, h("h2", {}, fresh.length ? T("Found on the server, not added yet") : T("Add tracks")),
       fresh.length ? h("div", { class: "cards" }, fresh.map(t => {
@@ -858,7 +863,7 @@ async function tracksPage(page) {
         return h("article", { class: "panel" }, name, h("p", { class: "muted" }, `${t.folder}${t.config ? " / " + t.config : ""}${t.boxes ? " · " + T("{0} pit boxes", t.boxes) : ""}`), h("p", { class: t.ai === "ok" ? "" : "warn" }, state[t.ai]),
           button(T("Add"), async b => { if (await act(b, () => api("track", { folder: t.folder, config: t.config, title: name.value }))) tracksPage(page); }, "main"));
       })) : h("p", {}, T("Copy the folder of the track to") + " ", h("code", {}, "data/content/tracks"), " " + T("on the server and come back here. It shows up by itself."), " ", h("a", { href: "#mods" }, T("Or drop the zip on the Mods page."))),
-    h("section", {}, h("h2", {}, T("On the server ({0})", game.tracks.length)), h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Country"), T("Pit boxes"), "Bots"].map(x => h("th", { scope: "col" }, x)))),
+    h("section", {}, h("h2", {}, T("On the server ({0})", game.tracks.length)), h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, [T("Track"), T("Country"), T("Pit boxes"), plain() ? T("Map") : "Bots"].map(x => h("th", { scope: "col" }, x)))),
       h("tbody", {}, game.tracks.map(t => h("tr", {}, h("td", {}, h("strong", {}, t.title), h("small", {}, t.key)), h("td", {}, t.country || "–"), h("td", { class: "num" }, t.boxes ?? "–"), h("td", {}, !t.installed ? h("span", { class: "error" }, T("Files missing")) : t.ai ? T("Yes") : T("No"))))))))));
 }
 
@@ -919,7 +924,7 @@ function toClasses(cars) {
   const dlg = h("dialog", { class: "classes", onclose: () => dlg.remove(), "aria-labelledby": "k-h" }, h("h2", { id: "k-h" }, cars.length === 1 ? T("In which classes does it race?") : T("In which classes do they race?")), h("p", { class: "muted" }, names),
     game.classes.length > 8 && filterBox(T("Search classes"), "k-q", fill), box,
     h("div", { class: "newclass" }, h("label", { class: "row keep", htmlFor: "k-new" }, make, T("Make a new class")), title),
-    h("p", { class: "hint" }, T("Each car gets a slot for people and its share of the bots.")),
+    !plain() && h("p", { class: "hint" }, T("Each car gets a slot for people and its share of the bots.")),
     h("div", { class: "row end" }, button(T("Not now"), () => dlg.close()), save));
   fill(""); update(); document.body.append(dlg); dlg.showModal();
 }
@@ -981,7 +986,7 @@ async function modsPage(page) {
         h("ul", { class: "checks" }, x.checks.map(c => h("li", { class: c.level }, said(c.text)))),
         x.ok && x.layouts && h("div", { class: "layouts" },
           names[x.key].length > 0 && h("p", { class: "hint" }, T("Put on the list of tracks, with this name:")),
-          names[x.key].map(n => h("div", { class: "layout" }, n.on, n.title, h("small", {}, [n.info.pits || n.info.says ? T("{0} pit boxes", n.info.pits || n.info.says) : "", n.info.ai === "ok" ? T("with bots") : T("no bots")].filter(Boolean).join(" · ")))),
+          names[x.key].map(n => h("div", { class: "layout" }, n.on, n.title, h("small", {}, [n.info.pits || n.info.says ? T("{0} pit boxes", n.info.pits || n.info.says) : "", plain() ? "" : n.info.ai === "ok" ? T("with bots") : T("no bots")].filter(Boolean).join(" · ")))),
           x.layouts.some(l => l.listed) && h("p", { class: "hint" }, T("Already on the list: {0}", x.layouts.filter(l => l.listed).map(l => l.title).join(", ")))));
     });
     const good = job.items.some(x => x.ok);
@@ -1063,10 +1068,10 @@ async function friendsPage(page) {
       field(on, T("Turned on"), T("While it is off, whoever opens it only sees that it is closed.")),
       field(title, T("Name of the page")),
       field(note, T("Message to your friends"), T("Everybody who opens the page can read it, so do not write the password of the server here."), true),
-      field(stats, T("Statistics of the drivers"), T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.")),
+      !plain() && field(stats, T("Statistics of the drivers"), T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown.")),
       field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
       field(start, T("Friends can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
-      field(idle, T("Stop the server when it is empty"), T("With only bots on it, or nobody. It also applies when you started it yourself.")),
+      field(idle, T("Stop the server when it is empty"), plain() ? T("It also applies when you started it yourself.") : T("With only bots on it, or nobody. It also applies when you started it yourself.")),
       field(tele, T("Data of the cars"), T("Tyres, brakes, fuel and damage of each driver. The game of everybody with Custom Shaders Patch sends them by itself. It applies from the next start of the server.")),
       field(address, T("Address of the page"), T("The one your friends open. The data of the cars is sent there.")),
       field(files, T("Downloads"), T("They always need the code below.")),
@@ -1102,7 +1107,7 @@ async function advancedPage(page) {
   const past = h("ul", { class: "history" }, history.length ? history.map(x => h("li", {}, h("span", {}, h("strong", {}, said(x.label)), h("small", {}, `${when.format(x.at * 1000)} · ${x.files.join(", ")}`)),
     button(T("Undo"), async b => { if (await ask(T("Undo this change?"), T("The files go back to how they were before “{0}”. Anything you changed in them since is lost too.", said(x.label)), T("Undo")) && await act(b, () => api("undo", { id: x.id }))) { await loadGame(); poll(); advancedPage(page); } }))) : h("li", {}, T("Nothing changed yet.")));
 
-  const out = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Server reply") }), cmd = h("input", { type: "text", id: "cmd", placeholder: T("For example: bots"), autocapitalize: "off", autocomplete: "off", spellcheck: false });
+  const out = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Server reply") }), cmd = h("input", { type: "text", id: "cmd", placeholder: plain() ? T("For example: settime 20:00") : T("For example: bots"), autocapitalize: "off", autocomplete: "off", spellcheck: false });
   const run = async e => { e.preventDefault(); const r = await act(e.submitter, () => api("action", { action: "command", text: cmd.value })); if (r) { out.textContent += `> ${cmd.value}\n${said(r.output)}\n\n`; out.scrollTop = out.scrollHeight; cmd.select(); } };
 
   const log = h("pre", { class: "console", tabIndex: 0, "aria-label": T("Log") });

@@ -88,5 +88,9 @@ class Server:
                     raise BadRequest(reason.get(info.get("reason"), "The server refused the admin password. Restart it to use the new one.")) from None
                 raise BadRequest(f"The server answered: {info.get('error', e.code)}") from None
 
+    def people(self):
+        """How many are connected, also those who are still loading the track."""
+        return sum(bool(c["IsConnected"]) for c in _call(self.url + "/JSON%7C0", timeout=4)["Cars"])
+
     def command(self, text):
         return (self.ask("/api/admin/server", {"action": "command", "text": text}) or {}).get("output", "")

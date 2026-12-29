@@ -20,6 +20,8 @@ from .files import BadRequest, Store
 from .game import ONCE, GROUP_ORDER, Game
 from .league import League
 from .mods import MAX_PART, Mods
+from .plain import Plain
+from .plain_files import PlainGame, is_plain
 from .power import Power
 from .remote import Guard, Offline, Server
 from .vote import Vote
@@ -121,10 +123,11 @@ class Auth:
 class App:
     def __init__(self, data, state, ac_url, guard_url, share=None, friends=False):
         self.store = Store(data, Path(state) / "backups")
-        self.game = Game(self.store)
+        self.game = PlainGame(self.store) if is_plain(self.store.root) else Game(self.store)
         self.auth = Auth(state)
         self.guard = Guard(guard_url)
-        self.server = Server(ac_url, lambda: self.game.password(admin=True))
+        password = lambda: self.game.password(admin=True)  # noqa: E731
+        self.server = Plain(ac_url, password, self.game, self.restart) if self.game.plain else Server(ac_url, password)
         self.dirty_file = Path(state) / "changed-at"
         self.safety_file = Path(state) / "safety-car"
         self.lock = threading.RLock()
@@ -133,6 +136,20 @@ class App:
         self.power, self.vote, self.league = Power(self), Vote(self), League(self, Path(state))
 
     # ------------------------------------------------------------ helpers
+
+    def run_server(self, action):
+        """Every start, stop and restart goes through here: the normal AssettoServer needs its files put together first."""
+        if self.game.plain and (action == "restart" or action == "start" and not self.guard.status()["running"]):
+            self.game.compose(self.server.address())
+            self.server.starts()
+        self.guard.do(action)
+        if self.game.plain:
+            self.server.kept = (-99.0, None)  # what it said before is no longer true
+
+    def restart(self):
+        with self.lock:
+            self.game.hold_once()
+            self.run_server("restart")
 
     def changed(self):
         self.dirty_file.write_text(str(time.time()))
@@ -163,7 +180,7 @@ class App:
 
     def get_live(self, q):
         docker = self.guard.status()
-        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "stopIn": self.power.left, "vote": self.vote.brief(), "problem": docker.get("error")}
+        out = {"docker": docker, "pending": self.pending(), "safetyCar": self.safety_car() if docker["running"] else 0, "state": None, "bots": None, "stopIn": self.power.left, "vote": self.vote.brief(), "problem": docker.get("error"), "deaf": self.game.plain and docker["running"] and self.server.deaf}
         if docker["running"] or docker.get("error"):
             try:
                 out["state"] = self.try_ask("/api/admin/state")
@@ -189,7 +206,7 @@ class App:
                 "newTracks": self.game.new_tracks(), "slots": self.game.total_slots(), "carNames": {c["key"]: c["name"] for c in self.game.cars()}, "current": {"track": track, "class": cls, "once": self.game.once_values(), "onceCars": self.game.once_cars()}}
 
     def get_schema(self, q):
-        return {"server": schema.SERVER, "bots": schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
+        return {"plain": self.game.plain, "server": self.game.schema(), "bots": [] if self.game.plain else schema.BOTS, "traits": schema.TRAITS, "rules": schema.RULES, "version": os.environ.get("PITWALL_VERSION", "dev")}
 
     def get_cars(self, q):
         return self.game.cars()
@@ -234,7 +251,7 @@ class App:
     def post_power(self, d):
         if d.get("action") == "restart":
             self.game.hold_once()
-        self.guard.do(d.get("action"))
+        self.run_server(d.get("action"))
         return {"message": {"start": "Starting the server.", "stop": "Server stopped.", "restart": "Restarting the server."}[d["action"]]}
 
     def post_change(self, d):
@@ -252,6 +269,12 @@ class App:
     def change(self, track, cls, again=False):
         t, c = self.game.check_combo(track, cls)
         title = f"{t['title']} · {c['title']}"
+        if self.game.plain and self.guard.status()["running"]:
+            if self.game.preset() == (track, cls) and not again:
+                return {"message": f"The server is already in {title}."}
+            self.game.set_next_start(track, cls)
+            self.run_server("restart")
+            return {"message": f"Changing to {title}. Anyone connected has to join again."}
         state = self.try_ask("/api/tools/state") if self.guard.status()["running"] else None
         if not state:
             self.game.set_next_start(track, cls)
@@ -261,7 +284,7 @@ class App:
         if rot["active"] and track in rot["tracks"]:
             if same_track and rot.get("runningClass") == cls:
                 if again:  # the same race with other rules
-                    self.guard.do("restart")
+                    self.run_server("restart")
                     return {"message": f"Changing to {title}. Anyone connected has to join again."}
                 return {"message": f"The server is already in {title}."}
             act = "/api/tools/action"
@@ -274,7 +297,7 @@ class App:
         else:
             # the running server does not know this track yet
             self.game.set_next_start(track, cls)
-            self.guard.do("restart")
+            self.run_server("restart")
         return {"message": f"Changing to {title}. Anyone connected has to join again."}
 
     def end_once(self):
@@ -299,6 +322,8 @@ class App:
         return {"password": self.game.password()}
 
     def post_bots(self, d):
+        if self.game.plain:
+            raise BadRequest("The normal AssettoServer has no race bots.")
         values = self.game.save_bots(d.get("values") or {}, d.get("shares"), d.get("traits"))
         live = {schema.BOT_FIELDS[k]["live"]: v for k, v in values.items() if schema.BOT_FIELDS[k].get("live")}
         later = bool(d.get("shares") or d.get("traits")) or len(live) < len(values)
@@ -349,7 +374,7 @@ class App:
             body = {k: d[k] for k in ("text", "a", "b", "c", "id") if k in d}
             self.server.ask("/api/admin/server", {"action": kind, **body})
             return {"message": {"chat": "Message sent.", "kick": "Player kicked."}.get(kind, "Changed. It lasts until the next start.")}
-        if kind == "safetycar":
+        if kind == "safetycar" and not self.game.plain:
             kmh = schema.check({"label": "Safety car", "type": "int", "key": "SC", "min": 31, "max": 299}, d.get("a", 100)) if d.get("on") else 0
             self.server.command(f"bots_sc on {kmh}" if kmh else "bots_sc off")
             self.safety_file.write_text(str(kmh))
@@ -609,6 +634,8 @@ def main():
     app = App(data, state, os.environ.get("AC_URL", "http://assetto-corsa:9601").rstrip("/"), os.environ.get("GUARD_URL", "http://pitwall-guard:8096").rstrip("/"), os.environ.get("PITWALL_SHARE", "/share"), bool(feed))
     if feed:  # only what the friends may see, for their container: this port is never published
         threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(feed)), make_feed(app)).serve_forever, daemon=True).start()
+    if app.game.plain:
+        app.server.start()
     app.power.start()
     app.vote.start()
     app.league.start()

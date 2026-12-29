@@ -96,7 +96,7 @@ class League(threading.Thread):
             d["last"] = sign
             people = any(not r.get("bot") for r in rows)
             if people:
-                track, cls = self.app.game.current()
+                track, cls = last.get("preset") or self.app.game.current()
                 titles, c = {t["key"]: t["title"] for t in self.app.game.tracks()}, next((c for c in self.app.game.classes() if c["key"] == cls), {})
                 d["races"] = d["races"][-KEEP + 1:] + [{"id": secrets.token_hex(4), "at": round(now), "track": titles.get(track, track), "class": c.get("title") or cls, "kind": c.get("group") or OTHER, "rows": [
                     {**{k: r.get(k) for k in ("name", "laps", "gap", "best")}, "bot": bool(r.get("bot")), **({} if r.get("bot") else {"account": self._account(r.get("name"))})} for r in rows]}]

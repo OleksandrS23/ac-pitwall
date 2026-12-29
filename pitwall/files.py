@@ -91,10 +91,21 @@ def _scalar(raw):
     return raw
 
 
+def _yaml_end(lines):
+    """Where the first document of the file ends: older versions of AssettoServer keep the settings of the plugins below a ---."""
+    seen = False
+    for i, line in enumerate(lines):
+        if re.match(r"(---|\.\.\.)(\s|$)", line) and seen:
+            return i
+        seen = seen or bool(line.strip("\ufeff \t")) and not line.lstrip().startswith("#")
+    return len(lines)
+
+
 def yaml_read(text):
     """Top level scalar keys; lists and nested blocks are left out."""
     out = {}
     lines = text.lstrip("\ufeff").splitlines()
+    lines = lines[:_yaml_end(lines)]
     for i, line in enumerate(lines):
         m = re.match(r"([A-Za-z_]\w*):(?:\s+(.*))?$", line)
         if not m:
@@ -123,13 +134,14 @@ def _yaml_value(v):
 def yaml_set(text, key, value):
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines()
-    for i, line in enumerate(lines):
+    end = _yaml_end(lines)
+    for i, line in enumerate(lines[:end]):
         if re.match(rf"{re.escape(key)}:(\s|$)", line):
             rest = line.split(":", 1)[1]
             comment = "" if rest.strip()[:1] in ("'", '"') else "".join(re.findall(r"\s+#.*$", rest))
             lines[i] = f"{key}: {_yaml_value(value)}{comment}"
             return nl.join(lines) + nl
-    return nl.join(lines + [f"{key}: {_yaml_value(value)}"]) + nl
+    return nl.join([*lines[:end], f"{key}: {_yaml_value(value)}", *lines[end:]]) + nl
 
 
 def yaml_list(text, key):

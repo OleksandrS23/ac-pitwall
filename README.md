@@ -4,7 +4,7 @@
 
 Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
 
-> **It needs [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The normal AssettoServer and the original server of the game do not work yet. No server? The [installer](#install) sets up both.
+> **It is made for [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race)**, the version of AssettoServer with racing bots, in Docker on Linux. The [normal AssettoServer](docs/assettoserver.md) works too, without the bots. The original server of the game does not work yet. No server? The [installer](#install) sets up both.
 
 ![The live page: track map with every car, times and quick controls](docs/live.png)
 
@@ -70,7 +70,7 @@ They can also **join with one button**, **start the server** with the password o
 - Docker, ZimaOS or CasaOS on the same machine.
 - A private network such as [Tailscale](https://tailscale.com).
 
-The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) and the original server of the game do not work yet.
+The [normal AssettoServer](https://github.com/compujuckel/AssettoServer) works too, without bots, safety car and statistics: [how to set it up](docs/assettoserver.md) ([em português](docs/assettoserver-pt.md)). The installer does not know it yet. The original server of the game does not work yet.
 
 ## Install
 
