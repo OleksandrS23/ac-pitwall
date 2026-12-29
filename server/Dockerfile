@@ -1,7 +1,7 @@
 # The game server with racing bots, ready to run: AssettoServer-AI-Race with a few corrections (docs/private-server.md).
 # Its licence is the AGPL (/app/LICENSE). The source of exactly this version is in the repository and commit below.
 ARG REPO=OleksandrS23/AssettoServer-AI-Race
-ARG COMMIT=d87838d8adbbfab8bacecc26efda4e4b84e01a45
+ARG COMMIT=120af52fab7a184c6a092ddae0eab7924065a636
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
