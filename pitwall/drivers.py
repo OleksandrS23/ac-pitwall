@@ -57,8 +57,9 @@ def between(a, b, t, at):
 
 
 class Book:
-    def __init__(self, drove=None, ended=None):
+    def __init__(self, drove=None, ended=None, every=None):
         self.drove, self.ended, self.outline = drove, ended, None  # told about every whole lap of a person, and session end
+        self.every, self.people = every, False  # told about every whole lap of anybody, as long as there are people
         self.cars, self.frame, self.key, self.left, self.started = {}, None, None, None, False
         self.points, self.line = [], None       # where the sectors end, and the start line
         self.lock = threading.Lock()
@@ -83,6 +84,7 @@ class Book:
             if again:
                 end = bool(self.key is not None and self.ended)
                 self.cars = {}
+            self.people = any(not c["bot"] for c in f["cars"])
             self.key, self.left, self.started, self.frame = f["key"], f["left"], f["started"], f
             for c in f["cars"]:
                 who = (c["name"], c["model"], c["bot"])
@@ -119,7 +121,7 @@ class Book:
                     n = min(range(len(self.points)), key=lambda i: math.hypot(self.points[i][0] - c["x"], self.points[i][1] - c["z"]))
                     car.splits.setdefault(n, crossed(a, c, *self.points[n]) - car.start)
                 self._marks(car, a, c)
-                if car.start is not None and not c["bot"]:
+                if car.start is not None and (not c["bot"] or self.every and self.people):
                     car.way.append((c["at"], c["ts"], *(c[k] for k in WAY)))
         if car.laps is not None and (c["laps"] or 0) == car.laps + 1 and c["last"]:
             lap = {"n": c["laps"], "ms": c["last"], "pos": c["pos"], "gap": c["int"], "top": car.lap_top, "pit": car.pitted}
@@ -129,7 +131,7 @@ class Book:
         car.laps = c["laps"] or 0
         if car.done and car.waiting:
             if abs(car.done["at"] - car.waiting["at"]) < SETTLE:
-                self._settle(car, car.waiting["lap"], car.done)
+                self._settle(car, car.waiting["lap"], car.done, c["id"])
                 car.done = car.waiting = None
             elif car.done["at"] < car.waiting["at"]:
                 car.done = None
@@ -146,7 +148,7 @@ class Book:
             if car.trace[k] is None:
                 car.trace[k] = a["ts"] + (k / MARKS - a["at"]) / (c["at"] - a["at"]) * (c["ts"] - a["ts"]) - car.start
 
-    def _settle(self, car, lap, done):
+    def _settle(self, car, lap, done, ident):
         ends = [done["splits"].get(i) for i in range(len(self.points))]
         whole = abs(done["trace"][MARKS] - lap["ms"]) < 1500  # a first lap from the grid starts before the line
         if ends and whole and None not in ends and ends == sorted(ends) and ends[-1] < lap["ms"]:
@@ -158,6 +160,8 @@ class Book:
         if whole and self.drove and not car.who[2]:
             self.drove(car.who, lap, done["way"], self.frame["length"], self.outline,
                        {"track": self.frame.get("track") or "", "kind": self.frame.get("kind") or ""})
+        if whole and self.every and self.people:
+            self.every(ident, car.who, lap, done["way"], self.frame["length"], self.outline, {"track": self.frame.get("track") or "", "kind": self.frame.get("kind") or ""})
 
     @staticmethod
     def _delta(car, c, t):
@@ -255,8 +259,12 @@ class Follower(threading.Thread):
 
     def __init__(self, app, running):
         super().__init__(daemon=True)
-        self.app, self.running, self.book = app, running, Book(app.laps.drove, app.laps.end_session)
+        self.app, self.running, self.book = app, running, Book(app.laps.drove, self._ended, app.botlaps.drove)
         self.asked, self.known, self.outline, self.accounts, self.silent = -99, None, 0, {}, 0
+
+    def _ended(self):
+        self.app.botlaps.end()
+        self.app.laps.end_session()
 
     def look(self):
         """Seconds until the next look."""
@@ -279,6 +287,7 @@ class Follower(threading.Thread):
             self.outline, self.known = time.monotonic() + 5, track
             self.book.marks(self.app.get_map({}))
         self.book.add(f)
+        self.app.botlaps.look(f)
         people = any(not c["bot"] for c in f["cars"])
         return 0.2 if people or time.monotonic() - self.asked < 15 else 3
 

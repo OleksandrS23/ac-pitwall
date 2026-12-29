@@ -242,6 +242,7 @@ Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última 
 - **O que o server diz:** o AssettoServer-AI-Race diz quanto se carrega no acelerador, e do travão só se está carregado. O AssettoServer normal e o server original não dizem os pedais, por isso a travagem calcula-se pela velocidade. Ninguém instala nada.
 - **Que rigor tem:** o tempo da volta é o do jogo. Pelo meio, as posições chegam algumas vezes por segundo, por isso pode haver uns metros ou centésimos de erro.
 - **Onde está:** as melhores e últimas voltas vão para a pasta `laps` do [outro disco](#noutro-disco) (ou a pasta de estado), escritas uma vez por dia a partir de `laps.json`. As voltas por sessão vão para a pasta `sessions` (um ficheiro pequeno por sessão, escrito quando a sessão acaba ou o server para), e partilham o limite de retenção das corridas feitas.
+- **Bots, para os afinar:** enquanto há pessoas na pista, as voltas dos bots também ficam gravadas, na pasta `bot-laps` ao lado das corridas feitas, até 200 MB no total. Servem para ver onde os bots guiam de uma forma que ninguém guia, e não aparecem na página dos amigos. As pessoas não têm nome nesses ficheiros. Deixam de ser gravadas quando desligas as corridas feitas.
 
 ### A melhorar ou a piorar
 
