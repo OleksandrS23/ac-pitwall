@@ -20,7 +20,7 @@ On the server, over SSH or in its terminal:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/install.sh)"
 ```
 
-It asks where to put things, on which address Pitwall opens, whether you want a [page for your friends](friends.md) and where their mods go, and the time zone. It finds most answers by itself: press Enter to take them. At the end it shows what it is going to do, and **changes nothing before you say yes**.
+It asks where to put things, on which address Pitwall opens, whether you want a [Public Pitwall](friends.md) and where their mods go, and the time zone. It finds most answers by itself: press Enter to take them. At the end it shows what it is going to do, and **changes nothing before you say yes**.
 
 - **ZimaOS or CasaOS:** it makes the folders and writes the file. Then press **+ → Install a customized app** and paste it, so that it shows up with your other apps.
 - **Any other Linux:** it starts everything.
@@ -76,7 +76,7 @@ In Content Manager: **Drive → Online**, add `<address>:8081`, and join with th
 
 **Mods:** drop the file of the car or track, as it came from the site, on the **Mods** page. Everybody who plays also installs it in their own game. Many authors ask you not to upload their files again: send your friends the link of the mod.
 
-**A page for your friends**, to watch the race and download the mods from any browser: [how to set it up](friends.md).
+**A Public Pitwall**, a page to watch the race and download the mods from any browser: [how to set it up](friends.md).
 
 **Update:** Pitwall and the game server get the newest image every time the app is updated or saved again, or with `docker compose up -d` in the folder with the file.
 

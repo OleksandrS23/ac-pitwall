@@ -380,7 +380,7 @@ class Mods:
         """The server refuses a car without data.acd. Make it, if the players can get the same one from here."""
         files = [p for p in (here / "data").iterdir() if p.is_file()]
         if not self.can_keep:
-            return say("bad", "The data of the car is in an open folder and not in data.acd, which the server asks for. Pitwall can make it, but then everybody needs the file from here: set up the friends' page with its folder for the downloads first.")
+            return say("bad", "The data of the car is in an open folder and not in data.acd, which the server asks for. Pitwall can make it, but then everybody needs the file from here: set up the Public Pitwall with its folder for the downloads first.")
         if sum(p.stat().st_size for p in files) > MAX_DATA:
             return say("bad", "The data of the car is in an open folder and it is too large to pack.")
         made = acd.pack(item["folder"], {p.name: p.read_bytes() for p in files})
@@ -388,7 +388,7 @@ class Mods:
         shutil.rmtree(here / "data")
         item["packed"], item["size"] = True, sum(p.stat().st_size for p in here.rglob("*") if p.is_file())
         say("ok", "The data of the car came in an open folder. Pitwall packed it in data.acd, which the server asks for.")
-        say("warn", "Everybody, you too, needs the file from your friends' page. With the one of the author nobody can join with this car.")
+        say("warn", "Everybody, you too, needs the file from your Public Pitwall. With the one of the author nobody can join with this car.")
 
     def _track(self, tree, item):
         folder, say = item["path"], lambda level, text: item["checks"].append(note(level, text))
@@ -498,10 +498,10 @@ class Mods:
             packed, ready = [x for x, _ in chosen if x.get("packed")], ""
             if packed:
                 if offer != "file":
-                    raise BadRequest("Pitwall packed this car, so your friends need the file from here. Pick the file to download.")
+                    raise BadRequest("Pitwall packed this car, so everybody needs the file from here. Pick the file to download.")
                 ready = self._keep_file(job["name"], packed)
                 if not ready:
-                    raise BadRequest("The file for your friends could not be made, and without it nobody could join. Nothing was installed.")
+                    raise BadRequest("The file to download could not be made, and without it nobody could join. Nothing was installed.")
             stamp = time_id()
             keep, done = self.old / stamp, []
             keep.mkdir(parents=True)

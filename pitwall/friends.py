@@ -1,4 +1,4 @@
-"""The page for your friends: the race live and the mods to download. Only to look at, nothing here can change the server.
+"""The Public Pitwall, the page for everybody else: the race live and the mods to download. Only to look at, nothing here can change the server.
 
 Run it in a container of its own: python -m pitwall.friends. It knows no password of the game and has none of its files, only
 the folder with the downloads, read only. What it shows comes from the feed of Pitwall (feed.py). See docs/friends.md.
@@ -33,7 +33,7 @@ OWN = {"fuel", "maxFuel", "fuelPerLap", "engineLifeLeft", "gearboxDamage", "wate
        "absInAction", "tractionControlMode", "tractionControlModes", "tractionControlInAction", "brakeBias", "drsPresent", "drsAvailable", "drsActive", "kersPresent", "kersCharge", "isLapValid", "wheelsOutside",
        "manualPitsSpeedLimiterEnabled", "gx", "gz", "front", "rear", "left", "right"}
 WHEEL = {"tyreCoreTemperature", "tyreInsideTemperature", "tyreMiddleTemperature", "tyreOutsideTemperature", "tyreOptimumTemperature", "tyrePressure", "tyreWear", "tyreFlatSpot", "discTemperature", "suspensionDamage", "isBlown"}
-HELLO = {"en": "The friends page of this server shows live data of your car.", "pt": "A pagina dos amigos deste server mostra os dados do teu carro ao vivo."}
+HELLO = {"en": "The Public Pitwall of this server shows live data of your car.", "pt": "A Pitwall publica deste server mostra os dados do teu carro ao vivo."}
 
 
 class Busy(Exception):
@@ -394,7 +394,7 @@ class Limited(ThreadingHTTPServer):
 def main():
     port = int(os.environ.get("PORT", "8097"))
     site = Site(os.environ.get("FEED_URL", "http://pitwall:8098"), os.environ.get("PITWALL_SHARE", "/share"), max(1, int(os.environ.get("MAX_DOWNLOADS", "6"))))
-    print(f"The friends' page on port {port}", flush=True)
+    print(f"The Public Pitwall on port {port}", flush=True)
     Limited((os.environ.get("BIND", "0.0.0.0"), port), make_handler(site)).serve_forever()
 
 

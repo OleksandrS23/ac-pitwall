@@ -12,7 +12,7 @@ Se puderes escolher, usa o [AssettoServer normal](assettoserver-pt.md): faz mais
 
 | | |
 |---|---|
-| **Funciona igual** | Mapa em direto, tempos e voltas, sessões, chat, expulsar e bloquear, pistas, categorias, corridas guardadas, regras só para uma corrida, mods, desfazer, as corridas feitas com o seu replay, e a página dos amigos com a votação, a classificação e o painel de cada piloto. |
+| **Funciona igual** | Mapa em direto, tempos e voltas, sessões, chat, expulsar e bloquear, pistas, categorias, corridas guardadas, regras só para uma corrida, mods, desfazer, as corridas feitas com o seu replay, e a Pitwall pública com a votação, a classificação e o painel de cada piloto. |
 | **Guardado pela Pitwall** | Estatísticas dos pilotos, como no [AssettoServer normal](assettoserver-pt.md#bom-saber). |
 | **Só a partir do próximo arranque** | Hora do dia, céu e aderência. Este servidor não os consegue mudar enquanto corre. |
 | **Não há** | Chuva, bots de corrida, safety car, setores, paragens nas boxes, ping, e as definições que só o AssettoServer tem. |
@@ -68,7 +68,7 @@ Abre a Pitwall e carrega em **Reiniciar**. A partir daí já mostra os carros.
 - Não publiques as portas 11000 e 12000. Só os dois contentores as usam.
 - Os comandos em **Avançado** são os do próprio servidor, como `ballast 0 30`. Ele não responde, por isso a Pitwall não sabe dizer se resultaram.
 - Até alguém acabar uma volta, a aderência mostrada é a do arranque.
-- A página dos amigos só mostra os dados de um carro (pneus, combustível, danos) de quem tem o Custom Shaders Patch.
+- A Pitwall pública só mostra os dados de um carro (pneus, combustível, danos) de quem tem o Custom Shaders Patch.
 - O mapa vem do `ai/fast_lane.ai` na pasta da pista. Sem ele, não há mapa.
 
 ## Quando algo falha

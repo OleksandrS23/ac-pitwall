@@ -20,7 +20,7 @@ No servidor, por SSH ou no terminal dele:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/OleksandrS23/ac-pitwall/main/install.sh)"
 ```
 
-Pergunta onde pôr as coisas, em que endereço abre a Pitwall, se queres uma [página para os amigos](pagina-dos-amigos.md) e onde ficam os mods deles, e o fuso horário. Descobre sozinho a maior parte das respostas: carrega em Enter para as aceitar. No fim mostra o que vai fazer, e **não muda nada antes de dizeres que sim**.
+Pergunta onde pôr as coisas, em que endereço abre a Pitwall, se queres uma [Pitwall pública](pagina-dos-amigos.md) e onde ficam os mods para sacar, e o fuso horário. Descobre sozinho a maior parte das respostas: carrega em Enter para as aceitar. No fim mostra o que vai fazer, e **não muda nada antes de dizeres que sim**.
 
 - **ZimaOS ou CasaOS:** cria as pastas e escreve o ficheiro. Depois carrega em **+ → Install a customized app** e cola-o, para aparecer ao lado das outras apps.
 - **Noutro Linux qualquer:** liga tudo.
@@ -76,7 +76,7 @@ No Content Manager: **Drive → Online**, junta `<endereço>:8081` e entra com a
 
 **Mods:** larga o ficheiro do carro ou da pista, tal como veio do site, na página **Mods**. Quem jogar instala-o também no próprio jogo. Muitos autores pedem para não voltar a publicar os ficheiros deles: manda aos amigos o link do mod.
 
-**Uma página para os amigos**, para verem a corrida e sacarem os mods em qualquer browser: [como se liga](pagina-dos-amigos.md).
+**Uma Pitwall pública**, uma página para ver a corrida e sacar os mods em qualquer browser: [como se liga](pagina-dos-amigos.md).
 
 **Atualizar:** a Pitwall e o servidor do jogo vão buscar a imagem mais recente sempre que a app é atualizada ou guardada outra vez, ou com `docker compose up -d` na pasta do ficheiro.
 
