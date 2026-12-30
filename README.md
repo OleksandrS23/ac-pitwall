@@ -18,7 +18,7 @@ The [installer](#install) finds the one you have. No server yet? It sets up a ne
 
 *All pictures are of the demo, with invented tracks, cars and drivers.*
 
-**[Install](#install)** · **[A server from zero](docs/private-server.md)** · **[Public Pitwall](docs/friends.md)** · **Em português: [servidor de raiz](docs/servidor-privado.md), [Public Pitwall](docs/pagina-dos-amigos.md)**
+**[Install](#install)** · **[A server from zero](docs/private-server.md)** · **[Public Pitwall](docs/friends.md)** · **Em português: [servidor de raiz](docs/servidor-privado.md), [Pitwall pública](docs/pagina-dos-amigos.md)**
 
 ## Admin Pitwall
 
@@ -159,7 +159,7 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 | The laps of the session that goes on, until it is over | `session.jsonl.gz`, in the state folder |
 | Your password | `auth.json`, in the state folder |
 
-**To start the statistics or the leaderboard again:** rename `players.json` or `results.json`. For the numbers by day, stop Pitwall and rename `diary.json` and the folder `diary`. With AssettoServer-AI-Race, stop the server before and start it after, since it writes its statistics once more when it stops. To take out a single race, use **Friends → Last races**.
+**To start the statistics or the leaderboard again:** rename `players.json` or `results.json`. For the numbers by day, stop Pitwall and rename `diary.json` and the folder `diary`. With AssettoServer-AI-Race, stop the server before and start it after, since it writes its statistics once more when it stops. To take out a single race, use **Public Pitwall → Last races**.
 
 ## Safety
 
