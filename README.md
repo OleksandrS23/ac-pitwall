@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml/badge.svg)](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/OleksandrS23/ac-pitwall?label=release)](https://github.com/OleksandrS23/ac-pitwall/releases/latest) [![Licence: free, not for sale](https://img.shields.io/badge/licence-free%2C%20not%20for%20sale-blue)](LICENSE)
 
-Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one, collect points and see where they lose time.
+Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. It is two pages: **Admin Pitwall**, to run the server, and **Public Pitwall**, for everyone who races there, to watch the race, vote on the next one, collect points and see where they lose time.
 
 It was first made for AssettoServer-AI-Race, and now works with all three servers of Assetto Corsa, in Docker on Linux:
 
@@ -14,13 +14,17 @@ It was first made for AssettoServer-AI-Race, and now works with all three server
 
 The [installer](#install) finds the one you have. No server yet? It sets up a new one, with bots.
 
-![The live page: track map with every car, times and quick controls](docs/live.png)
+![Six pictures, one after the other. Admin Pitwall: the live map and the settings. Public Pitwall: the vote, the dashboard of a driver, two laps compared and a past race](docs/pitwall.gif)
 
 *All pictures are of the demo, with invented tracks, cars and drivers.*
 
-**[Install](#install)** · **[A server from zero](docs/private-server.md)** · **[A page for your friends](docs/friends.md)** · **Em português: [servidor de raiz](docs/servidor-privado.md), [página dos amigos](docs/pagina-dos-amigos.md)**
+**[Install](#install)** · **[A server from zero](docs/private-server.md)** · **[Public Pitwall](docs/friends.md)** · **Em português: [servidor de raiz](docs/servidor-privado.md), [Public Pitwall](docs/pagina-dos-amigos.md)**
 
-## For you
+## Admin Pitwall
+
+Only for you, behind a password.
+
+![The live page: track map with every car, times and quick controls](docs/live.png)
 
 ### Put a race together
 
@@ -44,13 +48,13 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 
 ![Settings in categories](docs/settings.png)
 
-| On your phone | On your friends' phones |
+| Admin Pitwall on a phone | Public Pitwall on a phone |
 |:---:|:---:|
 | <img src="docs/phone.png" alt="The live page on a phone" width="320"> | <img src="docs/phone-vote.png" alt="The vote on a phone" width="320"> |
 
-## For your friends
+## Public Pitwall
 
-An optional page that opens in any browser. It cannot change your settings, and every part of it is off until you turn it on. [How to set it up](docs/friends.md).
+An optional page for the drivers, which opens in any browser. It cannot change your settings, and every part of it is off until you turn it on. [How to set it up](docs/friends.md).
 
 ### Vote on the next race
 
@@ -72,7 +76,7 @@ Races, recent form and best laps of everybody who ever raced on the server, with
 
 ### Where the time goes
 
-Your best lap against the one of a friend, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out. While somebody drives, the map on their dashboard shows it live, lap after lap.
+Your best lap against the one of another driver, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out. While somebody drives, the map on their dashboard shows it live, lap after lap.
 
 Every lap by people in Practice, Qualifying and Race is kept, and marked as clean, cut, through the pits or unconfirmed. **Compare** any of them with the fastest of the session, your own best or the record of the track. [How it works](docs/friends.md#where-the-time-goes).
 
@@ -147,7 +151,7 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 | Races, wins, laps and best laps of each driver | `stats/players.json`, in the data folder of the server. Pitwall writes it, or AssettoServer-AI-Race does when it is the server |
 | The races that count for the leaderboard | `results.json`, in the state folder of Pitwall |
 | The past races, with their replays | the folder you give as `/archive`, or `races` in the state folder. How long they stay is in `archive.json` |
-| The settings and the downloads of the friends' page | `friends.json`, in the state folder |
+| The settings and the downloads of Public Pitwall | `friends.json`, in the state folder |
 | What each driver did on each day | the folder `diary`, in the one you give as `/archive` or else in the state folder, and `diary.json` in the state folder for the day that goes on |
 | The best and the last lap of each driver, point by point | the folder `laps`, in the one you give as `/archive` or else in the state folder, and `laps.json` in the state folder for those of today |
 | Every lap by people, session by session | the folder `sessions`, in the one you give as `/archive` or else in the state folder |
@@ -159,7 +163,7 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 
 ## Safety
 
-- It is meant for a private network. **Do not publish its port on the internet.** Only the [friends' page](docs/friends.md) is made for that: it runs in a container of its own that knows no password and cannot change your settings.
+- It is meant for a private network. **Do not publish its port on the internet.** Only [Public Pitwall](docs/friends.md) is made for that: it runs in a container of its own that knows no password and cannot change your settings.
 - The page has **no access to Docker**. A second container (`pitwall-guard`) does, without any port, and it only knows how to look at, start, stop and restart one container.
 - Only configuration files can be opened, never anything outside the server's data folder.
 - From a mod, only the data files the server needs are copied. Programs that come with it are never copied nor run.
