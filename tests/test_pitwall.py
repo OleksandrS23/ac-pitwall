@@ -1089,7 +1089,7 @@ class FriendsPage(Page):
             self.assertIn(table(wrong), (404, 503), wrong)
         self.turn_on(league=True, points="10, 5, 3", against="people", fastest=True)  # counts for the races so far too
         self.assertEqual(table("2026-11"), {"Ana": (10, 1, 1), "Rui": (5, 1, 0), "Eva": (0, 1, 0)})
-        self.assertNotIn(b"111", self.visit("/api/league/all")[1])
+        self.assertNotIn(b'"111"', self.visit("/api/league/all")[1])  # never the account (an id may have these digits in it by chance)
         self.app.game.set_next_start("alg", "drift")  # another kind of race: a table of its own
         self.assertTrue(lg.look(state("23:00", ("Ana", 3, "1:41.000"), ("Rui", 3, "1:42.000")), when(2026, 10)))
         self.assertEqual(table("2026-10", "Drift"), {"Ana": (11, 1, 1), "Rui": (5, 1, 0)})
@@ -1137,7 +1137,7 @@ class FriendsPage(Page):
             if (start + k) % 4 == 0:  # every 2 s there is a real position at the same moment
                 real = first[(start + k) / 2]
                 self.assertLess(math.hypot(x / 10 - real["x"], z / 10 - real["z"]), .2)
-        self.assertNotIn(b"111", json.dumps([{k: v for k, v in c.items() if k not in ("path", "history", "places")} for c in d["cars"]]).encode())
+        self.assertNotIn(b'"111"', json.dumps([{k: v for k, v in c.items() if k not in ("path", "history", "places")} for c in d["cars"]]).encode())
         self.assertNotIn("guid", json.dumps(d))
         self.assertEqual([(r["id"], r["winner"], r["laps"], r["of"], r["replay"]) for r in self.get("archive")["races"]], [(ident, d["cars"][0]["name"], 5, 4, True)])
         self.assertEqual(self.ask("GET", "/api/archive/" + ident), (200, a.read(ident)))  # as it is on the disk: the browser unpacks it
@@ -1437,7 +1437,7 @@ class FriendsPage(Page):
         self.assertEqual([(p["id"], p["races"]) for p in all_["drivers"]], [(d["who"], 2)])
         live = json.loads(self.visit("/api/live")[1])
         self.assertEqual([c["who"] for c in live["cars"][:2]], [d["who"], None])
-        self.assertNotIn(b"7656", b"".join(self.visit(p)[1] for p in ("/api/live", "/api/driver/0", "/api/drivers")))
+        self.assertNotIn(b"76561190", b"".join(self.visit(p)[1] for p in ("/api/live", "/api/driver/0", "/api/drivers")))
         for path in ("/api/driver/200", "/api/driver/x", "/api/driver/0/..", "/api/picture/200", "/api/picture/0"):
             self.assertEqual(self.visit(path)[0], 404, path)
         f = self.app.friends.file
@@ -1460,7 +1460,7 @@ class FriendsPage(Page):
         def person(who):
             self.site.kept.clear()
             code, raw = self.visit("/api/person/" + who)
-            self.assertNotIn(b"111", raw)  # never the account
+            self.assertNotIn(b'"111"', raw)  # never the account
             return json.loads(raw)["races"] if code == 200 else code
         self.turn_on(stats=True, league=True)
         ids = {p["name"]: p["id"] for p in json.loads(self.visit("/api/drivers")[1])["drivers"]}
@@ -1608,7 +1608,7 @@ class Days(FriendsPage):
         self.assertIsNone(self.period("day", self.NOON)[1]["Ana"]["was"])  # not here yesterday
         self.assertEqual(self.period("month", self.NOON)[1]["Ana"]["laps"], 24)
         self.assertFalse(self.period("month", self.NOON)[0]["whole"])  # it began less than two months ago
-        self.assertNotIn("111", json.dumps(d))
+        self.assertNotIn('"111"', json.dumps(d))
 
     def test_both_periods_have_the_same_days(self):
         self.assertEqual(window("week", self.NOON), ("2026-12-23", "2026-12-16", "2026-12-29"))
@@ -1711,7 +1711,7 @@ class Days(FriendsPage):
         d = json.loads(raw)
         self.assertEqual((code, d["drivers"][0]["name"], d["drivers"][0]["laps"], d["drivers"][0]["known"]), (200, "Ana", 4, 4))
         self.assertEqual(d["drivers"][0]["id"], json.loads(self.visit("/api/drivers")[1])["drivers"][0]["id"])
-        self.assertNotIn(b"7656", raw)  # never the account
+        self.assertNotIn(b"76561190", raw)  # never the account
         for wrong in ("decade", "week/", "../config", "all"):
             self.assertEqual(self.visit("/api/drivers/" + wrong)[0], 404, wrong)
         self.app.friends.save({"on": True, "stats": False})
