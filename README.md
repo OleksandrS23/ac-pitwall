@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml/badge.svg)](https://github.com/OleksandrS23/ac-pitwall/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/OleksandrS23/ac-pitwall?label=release)](https://github.com/OleksandrS23/ac-pitwall/releases/latest) [![Licence: free, not for sale](https://img.shields.io/badge/licence-free%2C%20not%20for%20sale-blue)](LICENSE)
 
-Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one and collect points.
+Run your private Assetto Corsa server from a phone or a computer, with no more editing files by hand. And give your friends a page of their own, to watch the race, vote on the next one, collect points and see where they lose time.
 
 It was first made for AssettoServer-AI-Race, and now works with all three servers of Assetto Corsa, in Docker on Linux:
 
@@ -34,10 +34,10 @@ Pick a track and a class, and change the cars, the slots and the rules right the
 |---|---|
 | **Live** | The track with every car at up to 60 fps, times, session, weather and chat. With AssettoServer-AI-Race, also the safety car and the level of each bot. |
 | **Settings** | Up to 85, in categories, with the basics first. Set them for everything, for one track or for one class. The page says which value really applies, and why. |
-| **Bots** | Only with AssettoServer-AI-Race. How many, how fast, how aggressive, mistakes, pit stops, personalities. Much of it changes without a restart. |
+| **Bots** | Only with AssettoServer-AI-Race. How many, how fast, how aggressive, mistakes, pit stops, personalities. With the server that Pitwall installs, their cars also have suspension, weight and tyres, and they respect you in the pits. *The bots were only tested in simulated races.* Much of it changes without a restart. |
 | **Classes** | Groups of cars with rules of their own, general rules for all the others, and the livery of each slot picked from its picture. |
 | **Saved races** | Track and class, ready to start, sorted into F1, GT3, drift, karts, rally and so on. |
-| **Past races** | How each race ended, lap by lap, with a replay on the map. Kept for as long as you choose. |
+| **Past races** | How each race ended, lap by lap, with a replay on the map, and its Practice and Qualifying. Kept for as long as you choose, in as much space as you give it. A restart in the middle loses only the lap under way. |
 | **Mods** | Drop the zip, rar or 7z of a car or a track on the page, from a phone too. Pitwall looks inside, counts the pit boxes, checks the line for the map and the bots and says what is missing. A car whose data comes in an open folder is packed for you. It installs only when you say so, and the last 5 can be undone. |
 | **Blocked players** | Block somebody for good, from the map or from the list of who drove here, and undo it just as easily. |
 | **Undo** | Every change of the settings keeps a copy of the files from before. |
@@ -74,6 +74,8 @@ Races, recent form and best laps of everybody who ever raced on the server, with
 
 Your best lap against the one of a friend, on the map and corner by corner: where the time is lost, and whether it is the braking, the speed in the middle or the way out. While somebody drives, the map on their dashboard shows it live, lap after lap.
 
+Every lap by people in Practice, Qualifying and Race is kept, and marked as clean, cut, through the pits or unconfirmed. **Compare** any of them with the fastest of the session, your own best or the record of the track. [How it works](docs/friends.md#where-the-time-goes).
+
 ![Two laps of the same track, with the places where time is lost](docs/laps.png)
 
 ### See who is getting better
@@ -88,7 +90,7 @@ A table for each kind of race, with your own list of points, and the record of e
 
 ### Watch a race again
 
-The result, the places lap by lap, and every car on the map again, at up to 16 times the speed. [How it works](docs/friends.md#past-races).
+The result, the places lap by lap, and every car on the map again, at up to 16 times the speed. Practice and Qualifying are next to it. [How it works](docs/friends.md#past-races).
 
 ![A race that is over, with the replay on the map](docs/replay.png)
 
@@ -148,6 +150,8 @@ By hand with the other two: the [normal AssettoServer](docs/assettoserver.md#by-
 | The settings and the downloads of the friends' page | `friends.json`, in the state folder |
 | What each driver did on each day | the folder `diary`, in the one you give as `/archive` or else in the state folder, and `diary.json` in the state folder for the day that goes on |
 | The best and the last lap of each driver, point by point | the folder `laps`, in the one you give as `/archive` or else in the state folder, and `laps.json` in the state folder for those of today |
+| Every lap by people, session by session | the folder `sessions`, in the one you give as `/archive` or else in the state folder |
+| The laps of the bots, only for tuning them, 200 MB at most | the folder `bot-laps`, next to the past races |
 | The laps of the session that goes on, until it is over | `session.jsonl.gz`, in the state folder |
 | Your password | `auth.json`, in the state folder |
 
