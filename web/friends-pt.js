@@ -1,5 +1,6 @@
 // Portuguese (Portugal) of the friends' page, with the English text as key.
 export default {
+ "Public Pitwall": "Pitwall pública",
  "Open": "Abrir",
  "Pages": "Páginas",
  "Missing on this device": "Por sacar neste aparelho",

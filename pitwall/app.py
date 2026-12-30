@@ -300,7 +300,7 @@ class App:
 
     def post_vote_cancel(self, d):
         self.vote.cancel()
-        return {"message": "All votes are gone. Your friends can vote again."}
+        return {"message": "All votes are gone. Everybody can vote again."}
 
     def change(self, track, cls, again=False):
         t, c = self.game.check_combo(track, cls)
@@ -494,7 +494,7 @@ class App:
 
     def post_mod_install(self, d):
         kept = self.mods.install(str(d.get("id", "")), d.get("picks"), str(d.get("offer") or ""), d.get("url"))
-        return {"message": "Installed on the server." if kept else "Installed on the server, but the file could not be kept for your friends. Check the space and the owner of that folder."}
+        return {"message": "Installed on the server." if kept else "Installed on the server, but the file could not be kept for the Public Pitwall. Check the space and the owner of that folder."}
 
     def post_mod_undo(self, d):
         self.mods.undo(str(d.get("id", "")))
@@ -534,7 +534,7 @@ class App:
             self.store.write({rel: new}, "Data of the cars")
             self.changed()
             return {"message": "Saved. The data of the cars changes from the next start of the server."}
-        return {"message": "Saved. Your friends see it in a few seconds."}
+        return {"message": "Saved. The Public Pitwall shows it in a few seconds."}
 
     def post_league_remove(self, d):
         self.league.remove(str(d.get("id", "")))
@@ -549,7 +549,7 @@ class App:
 
     def post_friends_item(self, d):
         self.friends.edit(str(d.get("id", "")), d.get("name"), d.get("show"), bool(d.get("remove")))
-        return {"message": "Link removed." if d.get("remove") else "Saved. Your friends see it in a few seconds."}
+        return {"message": "Link removed." if d.get("remove") else "Saved. The Public Pitwall shows it in a few seconds."}
 
     def post_file(self, d):
         rel, text = str(d.get("path", "")), d.get("text")

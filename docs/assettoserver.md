@@ -8,7 +8,7 @@ Pitwall also works with the [normal AssettoServer](https://github.com/compujucke
 
 | | |
 |---|---|
-| **Works the same** | Live map, times and laps, session, weather and time, chat, kick and block, tracks, classes, settings, saved races, rules for one race, mods, undo, past races with their replay, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
+| **Works the same** | Live map, times and laps, session, weather and time, chat, kick and block, tracks, classes, settings, saved races, rules for one race, mods, undo, past races with their replay, and the Public Pitwall with the vote, the leaderboard and the dashboard of a driver. |
 | **Kept by Pitwall** | Statistics of the drivers: races, wins, podiums, laps, best laps, distance and touches. |
 | **Not there** | Race bots, safety car, sectors, pit stops and ping. They come from the plugins of [AssettoServer-AI-Race](https://github.com/ProfessorTee/AssettoServer-AI-Race). |
 | **With a restart** | Every change of track or class restarts the server, so everybody has to join again. |
@@ -72,7 +72,7 @@ networks:
 - The server only sends its data to one program. Another one that uses `UDP_PLUGIN_ADDRESS`, such as stracker, no longer gets it.
 - Version 0.0.54 never leaves a race by itself. Pitwall moves on to the next session after the time for the results.
 - The map comes from `ai/fast_lane.ai` in the folder of the track. Without it, there is no map.
-- The statistics count from the first start with Pitwall, and only while Pitwall runs. They are in `stats/players.json`, in the data folder, and you turn them off under **Friends**. To start again, rename that file: here the server does not have to stop. A race counts when somebody finished it, for whoever drove at least a lap. With only one driver there is no win.
+- The statistics count from the first start with Pitwall, and only while Pitwall runs. They are in `stats/players.json`, in the data folder, and you turn them off under **Public Pitwall**. To start again, rename that file: here the server does not have to stop. A race counts when somebody finished it, for whoever drove at least a lap. With only one driver there is no win.
 - Slots with traffic (`AI=auto` or `AI=fixed`) stay as they are, but Pitwall does not show that traffic.
 
 ## Options

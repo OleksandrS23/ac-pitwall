@@ -1,12 +1,12 @@
-# Uma página para os amigos
+# A Pitwall pública
 
 [English](friends.md)
 
-Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Se deixares, também podem ligar o servidor, votar na próxima corrida e juntar pontos. Não podem mudar as tuas definições.
+A página do teu servidor para todos os outros. Aquela onde mudas as coisas é a Pitwall admin, e fica só para ti. Na pública, as pessoas veem a corrida ao vivo, no mapa e nos tempos, e sacam os mods que lhes faltam. Abre em qualquer browser, sem Tailscale. Se deixares, também podem ligar o servidor, votar na próxima corrida e juntar pontos. Não podem mudar as tuas definições.
 
 É opcional, e está desligada até a ligares.
 
-![A página dos amigos, com o painel de um piloto aberto](friends.png)
+![A Pitwall pública, com o painel de um piloto aberto](friends.png)
 
 *Imagem da demonstração, com pistas, carros e pilotos inventados.*
 
@@ -22,7 +22,7 @@ Uma página à parte onde os teus amigos veem a corrida ao vivo, no mapa e nos t
 | Ver as corridas feitas | Só se o permitires |
 | Mudar as definições, ou vê-las, e ver o chat ou as passwords | Não |
 
-Corre num contentor só dela (`pitwall-friends`). Esse contentor não tem nenhuma password do jogo, nem nenhum ficheiro dele. Recebe da Pitwall o que a página mostra. Só pode passar duas coisas, um voto e um pedido para ligar o servidor, e quem decide é a Pitwall. **A Pitwall continua privada: nunca ponhas a porta 8095 na internet.**
+Corre num contentor só dela (`pitwall-friends`). Esse contentor não tem nenhuma password do jogo, nem nenhum ficheiro dele. Recebe da Pitwall o que a página mostra. Só pode passar duas coisas, um voto e um pedido para ligar o servidor, e quem decide é a Pitwall. **A Pitwall admin continua privada: nunca ponhas a porta 8095 na internet.**
 
 ## 1. A pasta dos downloads
 
@@ -48,7 +48,7 @@ services:
       - /DATA/mods-for-friends:/share    # os mods novos ficam aqui
     networks: [web, guard, friends]      # friends é novo
 
-  # The page for your friends. It has no password and no file of the game: only the downloads, read only.
+  # The Public Pitwall. It has no password and no file of the game: only the downloads, read only.
   pitwall-friends:
     image: ghcr.io/oleksandrs23/ac-pitwall:latest
     pull_policy: always
@@ -81,10 +81,10 @@ Guarda a app outra vez (ZimaOS, CasaOS), ou corre `docker compose up -d`.
 
 ## 3. Ligar
 
-Na Pitwall, abre **Amigos**:
+Na Pitwall, abre **Pitwall pública**:
 
 - **Ligada**, o nome da página e uma mensagem, por exemplo quando correm. Aparece num canto. Quem carregar em **Não mostrar mais** só a volta a ver quando mudares o texto, ou no **i** do topo.
-- **Downloads**, e o código para dares aos amigos. Se o deixares vazio, a Pitwall inventa um.
+- **Downloads**, e o código para dares a quem pode sacar. Se o deixares vazio, a Pitwall inventa um.
 - **Pedir o código também para ver a corrida**, se não quiseres que a veja quem tiver o endereço.
 
 Experimenta primeiro em casa: `http://<endereço da máquina>:8097`.
@@ -125,7 +125,7 @@ Enquanto há uma corrida, o mapa fica ao lado dos pilotos e continua a mexer.
 
 ## Um botão para entrar na corrida
 
-Em **Amigos → Endereço do jogo**, escreve o nome que aponta para tua casa, por exemplo `o-teu-nome.duckdns.org`. Com o servidor ligado, a página mostra **Entrar na corrida**. Abre o Content Manager no teu servidor, e é lá que se escreve a password. A Pitwall não a dá a ninguém.
+Em **Pitwall pública → Endereço do jogo**, escreve o nome que aponta para tua casa, por exemplo `o-teu-nome.duckdns.org`. Com o servidor ligado, a página mostra **Entrar na corrida**. Abre o Content Manager no teu servidor, e é lá que se escreve a password. A Pitwall não a dá a ninguém.
 
 O jogo não passa pelo proxy. No router, encaminha estas portas para a máquina do servidor:
 
@@ -134,20 +134,20 @@ O jogo não passa pelo proxy. No router, encaminha estas portas para a máquina 
 | 9600 TCP e UDP | O jogo |
 | O `HTTP_PORT` do teu servidor, por exemplo 8081 TCP | O Content Manager pergunta aqui os carros, a pista e a porta do jogo |
 
-A segunda também dá para a página de administração do servidor, por isso mantém essa password comprida. Se a porta tiver outro número no router, ou se o teu servidor receber as duas coisas na mesma porta, escreve-a também: `o-teu-nome.duckdns.org:9600`. Se os teus amigos entram por Tailscale, escreve o endereço Tailscale e não encaminhes nada.
+A segunda também dá para a página de administração do servidor, por isso mantém essa password comprida. Se a porta tiver outro número no router, ou se o teu servidor receber as duas coisas na mesma porta, escreve-a também: `o-teu-nome.duckdns.org:9600`. Se as pessoas entram por Tailscale, escreve o endereço Tailscale e não encaminhes nada.
 
 ## Ligar e desligar o servidor
 
-As duas coisas estão desligadas até as ligares em **Amigos**, e cada uma funciona sem a outra.
+As duas coisas estão desligadas até as ligares em **Pitwall pública**, e cada uma funciona sem a outra.
 
-- **Os amigos podem ligar o server:** com ele desligado, há um botão no topo da página. Pede a password do servidor e liga-o. É a mesma que usam para entrar, por isso não há uma segunda para partilhar. Quem a confirma é a Pitwall; a página pública nunca a conhece. Arranca com a pista e a categoria que aparecem em cima.
+- **Os visitantes podem ligar o server:** com ele desligado, há um botão no topo da página. Pede a password do servidor e liga-o. É a mesma que usam para entrar, por isso não há uma segunda para partilhar. Quem a confirma é a Pitwall; a página pública nunca a conhece. Arranca com a pista e a categoria que aparecem em cima.
 - **Desligar o server quando está vazio:** ao fim de 5, 10, 15, 30 ou 60 minutos só com bots, ou sem ninguém. Quem ainda está a carregar a pista conta como presente. Também conta quando foste tu a ligar o servidor. As duas páginas mostram quanto tempo falta. Quando alguém entra, o tempo volta ao início.
 
 Para isto, o servidor precisa de uma password. Sem ela, qualquer pessoa o podia ligar.
 
 ## Votar na próxima corrida
 
-Liga em **Amigos → Votação para a próxima corrida**. A página ganha um separador, **Votar**, aberto sempre que o servidor está ligado.
+Liga em **Pitwall pública → Votação para a próxima corrida**. A página ganha um separador, **Votar**, aberto sempre que o servidor está ligado.
 
 ![A votação, com a imagem de cada pista](vote.png)
 
@@ -166,7 +166,7 @@ Liga em **Amigos → Votação para a próxima corrida**. A página ganha um sep
 
 ## Classificação
 
-Liga em **Amigos → Classificação**. A página ganha um separador com os pontos dos últimos dias, de cada **mês**, de cada **ano** e de **sempre**, e os três primeiros num pódio. Uma seta diz quantos lugares alguém ganhou ou perdeu desde [o período anterior](#a-melhorar-ou-a-piorar). Se os teus amigos não puderem ver as corridas feitas, as últimas aparecem por baixo.
+Liga em **Pitwall pública → Classificação**. A página ganha um separador com os pontos dos últimos dias, de cada **mês**, de cada **ano** e de **sempre**, e os três primeiros num pódio. Uma seta diz quantos lugares alguém ganhou ou perdeu desde [o período anterior](#a-melhorar-ou-a-piorar). Se os visitantes não puderem ver as corridas feitas, as últimas aparecem por baixo.
 
 ![A classificação](leaderboard.png)
 
@@ -188,7 +188,7 @@ Os resultados estão em `results.json`, na pasta de estado da Pitwall. A página
 
 ## Corridas feitas
 
-A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. Liga lá **Os teus amigos podem vê-las** e a página dos amigos ganha o mesmo separador.
+A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. Liga lá **Mostrá-las na Pitwall pública** e ela ganha o mesmo separador.
 
 ![Uma corrida acabada, com o replay no mapa](replay.png)
 
@@ -197,7 +197,7 @@ A Pitwall grava todas as corridas com pessoas. Vês-las em **Corridas feitas**. 
 - **Toques:** quem tocou em quem e quando, com um botão para ver o momento. Com o AssettoServer-AI-Race precisas do servidor da imagem da Pitwall, versão 1.23.0 ou mais nova: o do autor não diz à Pitwall quando acontecem.
 - **Durante quanto tempo:** de 7 dias a um ano, ou para sempre. São 30 dias se não mudares. Todas juntas (com as sessões) ocupam no máximo 10 GB se não mudares (1 GB a 50 GB, ou sem limite), e depois saem primeiro as mais antigas. Meia hora com 24 carros são cerca de 0,25 MB para o replay, e cerca de 7 KB por volta traçada.
 - **O que falta:** uma corrida parada antes do fim, uma só com bots, e uma que estava a decorrer quando a Pitwall reiniciou. Uma pista sem mapa não tem replay.
-- Cada corrida tem um link próprio, que podes mandar aos teus amigos. Aparecem nomes, nunca contas.
+- Cada corrida tem um link próprio, que podes mandar a qualquer pessoa. Aparecem nomes, nunca contas.
 
 ### Noutro disco
 
@@ -226,11 +226,11 @@ Carrega num nome em **Pilotos**, na classificação ou numa corrida feita.
 - **Comparar com:** escreve um nome, ou escolhe-o. Põe dois pilotos lado a lado: totais, melhores voltas, e quem ficou à frente nas corridas que fizeram juntos.
 - **Partilhar** copia um link. Pilotos, comparações e corridas têm todos um.
 
-As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Amigos**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.
+As corridas vêm da classificação e das corridas feitas, quando estão ligadas. As estatísticas podem desligar-se em **Pitwall pública**, e aí não há páginas de pilotos. As contas Steam nunca aparecem.
 
 ### Onde se perde tempo
 
-Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última volta e a melhor. Abre-se com o botão **Comparar** numa corrida feita (em qualquer volta de uma pessoa), na página de um piloto, numa comparação, ou nas melhores voltas ao lado do mapa. Ao comparar uma volta de uma sessão, podes saltar logo para a mais rápida dessa sessão, a tua melhor ou o recorde da pista.
+Duas voltas da mesma pista lado a lado: a tua e a de outra pessoa, ou a tua última volta e a melhor. Abre-se com o botão **Comparar** numa corrida feita (em qualquer volta de uma pessoa), na página de um piloto, numa comparação, ou nas melhores voltas ao lado do mapa. Ao comparar uma volta de uma sessão, podes saltar logo para a mais rápida dessa sessão, a tua melhor ou o recorde da pista.
 
 ![Duas voltas da mesma pista, com os sítios onde se perde tempo](laps.png)
 
@@ -238,11 +238,11 @@ Duas voltas da mesma pista lado a lado: a tua e a de um amigo, ou a tua última 
 - **Curva a curva:** quanto, e porquê: travar mais cedo ou mais tarde, mais lento a meio, mais tarde no acelerador. Carrega numa curva para veres as duas linhas de perto.
 - **Ao longo da volta:** a diferença, a velocidade e os pedais. Passa por cima das linhas e o mapa mostra o sítio.
 - **Também ao vivo:** no painel de um piloto, a volta em curso pinta-se no mapa enquanto conduz, contra a sua melhor volta ou a mais rápida dos outros. O resto da pista fica com as cores da volta anterior, mais escuras. No fim de cada volta uma linha diz como correu e onde se perdeu mais. Escolhe **nada** para teres o mapa simples.
-- **Que voltas:** de cada piloto com cada carro, a melhor e a última sem cortes, mais todas as voltas de pessoas em Treino, Qualificação e Corrida (marcadas como limpa, corte, box ou não confirmada). As voltas dos bots não aparecem. Guardam-se desde o primeiro arranque desta versão, enquanto a página dos amigos e as estatísticas estão ligadas. No AssettoServer-AI-Race, as voltas com corte em treino e qualificação não chegam do server; na corrida, quando há voltas limpas e com corte misturadas, a marca fica não confirmada. As voltas de antes não se podem ver assim: delas só ficou o tempo.
+- **Que voltas:** de cada piloto com cada carro, a melhor e a última sem cortes, mais todas as voltas de pessoas em Treino, Qualificação e Corrida (marcadas como limpa, corte, box ou não confirmada). As voltas dos bots não aparecem. Guardam-se desde o primeiro arranque desta versão, enquanto a Pitwall pública e as estatísticas estão ligadas. No AssettoServer-AI-Race, as voltas com corte em treino e qualificação não chegam do server; na corrida, quando há voltas limpas e com corte misturadas, a marca fica não confirmada. As voltas de antes não se podem ver assim: delas só ficou o tempo.
 - **O que o server diz:** o AssettoServer-AI-Race diz quanto se carrega no acelerador, e do travão só se está carregado. O AssettoServer normal e o server original não dizem os pedais, por isso a travagem calcula-se pela velocidade. Ninguém instala nada.
 - **Que rigor tem:** o tempo da volta é o do jogo. Pelo meio, as posições chegam algumas vezes por segundo, por isso pode haver uns metros ou centésimos de erro.
 - **Onde está:** as melhores e últimas voltas vão para a pasta `laps` do [outro disco](#noutro-disco) (ou a pasta de estado), escritas uma vez por dia a partir de `laps.json`. As voltas por sessão vão para a pasta `sessions` (um ficheiro pequeno por sessão, escrito quando a sessão acaba ou o server para), e partilham o limite de retenção das corridas feitas. Enquanto a sessão decorre, cada volta é escrita em `session.jsonl.gz`, na pasta de estado, mal acaba. Por isso, reiniciar ou atualizar o Pitwall a meio só perde a volta em curso e o que se conduzir enquanto está desligado.
-- **Bots, para os afinar:** enquanto há pessoas na pista, as voltas dos bots também ficam gravadas, na pasta `bot-laps` ao lado das corridas feitas, até 200 MB no total. Servem para ver onde os bots guiam de uma forma que ninguém guia, e não aparecem na página dos amigos. As pessoas não têm nome nesses ficheiros. Deixam de ser gravadas quando desligas as corridas feitas.
+- **Bots, para os afinar:** enquanto há pessoas na pista, as voltas dos bots também ficam gravadas, na pasta `bot-laps` ao lado das corridas feitas, até 200 MB no total. Servem para ver onde os bots guiam de uma forma que ninguém guia, e não aparecem na Pitwall pública. As pessoas não têm nome nesses ficheiros. Deixam de ser gravadas quando desligas as corridas feitas.
 
 ### A melhorar ou a piorar
 
@@ -268,16 +268,16 @@ Com **Sou eu**, o painel abre sozinho sempre que estiveres em pista.
 
 ### Pneus, travões, combustível e danos
 
-O servidor não sabe isto. Só o jogo de cada piloto sabe, por isso é cada jogo que o envia. Para ligar, abre **Amigos** na Pitwall:
+O servidor não sabe isto. Só o jogo de cada piloto sabe, por isso é cada jogo que o envia. Para ligar, abre **Pitwall pública** na Pitwall:
 
-1. **Endereço da página:** o que os teus amigos abrem, por exemplo `https://corridas.o-teu-nome.duckdns.org`.
+1. **Endereço da página:** o que as pessoas abrem, por exemplo `https://corridas.o-teu-nome.duckdns.org`.
 2. **Dados dos carros:** ligado. Guarda e volta a ligar o servidor.
 
-Os teus amigos não instalam nada. Quando entram, o [Custom Shaders Patch](https://acstuff.club/patch/) vai buscar um pequeno script à tua página e corre-o enquanto estiverem no servidor. Quem joga sem o patch não tem estes dados no painel. O resto funciona na mesma.
+Os pilotos não instalam nada. Quando entram, o [Custom Shaders Patch](https://acstuff.club/patch/) vai buscar um pequeno script à tua página e corre-o enquanto estiverem no servidor. Quem joga sem o patch não tem estes dados no painel. O resto funciona na mesma.
 
 - **O que é enviado:** o estado do próprio carro, quatro vezes por segundo. Nenhuma conta, nenhum ficheiro, nada sobre o computador. Podes ler [o script todo](../web/telemetry.lua).
 - **Quem vê:** as mesmas pessoas que veem a corrida. Não fica guardado: desaparece segundos depois de o carro sair.
-- **Avisa os teus amigos.** Aparece uma mensagem curta no jogo quando entram.
+- **Avisa os pilotos.** Aparece uma mensagem curta no jogo quando entram.
 - **Cores:** azul é frio, verde está bom, laranja e vermelho é quente demais, sempre ao lado do número. Cada pneu tem três faixas: fora, meio e dentro.
 - **Um traço nos travões** quer dizer que esse carro não tem temperatura de travões no jogo.
 - **Os bots** só têm o desgaste dos pneus.
@@ -288,11 +288,11 @@ A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` 
 
 ## Como funcionam os downloads
 
-- Quando instalas um mod na página **Mods**, escolhes o que os amigos recebem: **o ficheiro**, **só um link** para o site do autor, ou **nada**. Com o ficheiro, aparece sozinho na página deles.
+- Quando instalas um mod na página **Mods**, escolhes o que as pessoas recebem: **o ficheiro**, **só um link** para o site do autor, ou **nada**. Com o ficheiro, aparece sozinho na página.
 - Alguns carros trazem os dados numa pasta aberta, e o server do jogo recusa-os. O Pitwall empacota-os (`data.acd`) e deixa aqui um zip novo, com `(Pitwall)` no nome. **Todos têm de usar esse, tu incluído:** com o ficheiro do autor ninguém consegue entrar com esse carro.
 - Estão num separador só deles, **Mods para sacar**, com o número dos que ainda faltam.
-- Cada mod é um download próprio, por isso ninguém tem de sacar tudo outra vez por causa de um novo. A página marca o que cada amigo já tem. Isso fica no browser dele: noutro browser começa do zero.
-- Os ficheiros que puseres à mão na pasta (zip, rar, 7z, txt, pdf) aparecem em **Amigos**, escondidos, até os mostrares. Dá jeito para packs que já tinhas.
+- Cada mod é um download próprio, por isso ninguém tem de sacar tudo outra vez por causa de um novo. A página marca o que cada pessoa já tem. Isso fica no browser dela: noutro browser começa do zero.
+- Os ficheiros que puseres à mão na pasta (zip, rar, 7z, txt, pdf) aparecem em **Pitwall pública**, escondidos, até os mostrares. Dá jeito para packs que já tinhas.
 - Se desfizeres um mod que era novo, o download dele fica escondido.
 - Dá para parar um download e continuá-lo depois.
 
@@ -302,7 +302,7 @@ A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` 
 
 | No docker-compose.yml | O que faz |
 |---|---|
-| `FEED_PORT` (pitwall) | Liga a entrega de dados à página dos amigos. Sem isto, a página não existe |
+| `FEED_PORT` (pitwall) | Liga a entrega de dados à Pitwall pública. Sem isto, a página não existe |
 | `PITWALL_SHARE` (os dois) | A pasta dos downloads dentro do contentor. Por defeito `/share` |
 | `FEED_URL` (pitwall-friends) | Onde a Pitwall entrega os dados |
 | `MAX_DOWNLOADS` (pitwall-friends) | Downloads ao mesmo tempo. Por defeito 6 |
@@ -312,7 +312,7 @@ A Pitwall guarda isto como `[SCRIPT_90-PITWALL]` em `cfg/csp_extra_options.ini` 
 
 | O que vês | O que fazer |
 |---|---|
-| **Amigos** diz que é preciso juntar primeiro | Falta `FEED_PORT` no serviço `pitwall`. |
+| **Pitwall pública** diz que é preciso juntar primeiro | Falta `FEED_PORT` no serviço `pitwall`. |
 | A página diz que não consegue chegar ao server | `pitwall` e `pitwall-friends` precisam da mesma rede (`friends`), e o `FEED_URL` da mesma porta que o `FEED_PORT`. |
 | **Entrar na corrida** abre o Content Manager, mas não encontra o servidor | As portas do jogo não estão encaminhadas para o servidor, ou o endereço precisa de outra porta. Experimenta de fora de casa: há routers que não deixam usar o próprio endereço por dentro. |
 | O painel fica à espera dos dados do carro | O servidor não voltou a ligar desde que ativaste isto, o piloto não tem o Custom Shaders Patch, ou o endereço da página está errado. |

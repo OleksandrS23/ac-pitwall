@@ -219,7 +219,7 @@ E
 E
   [ -z "$FRIENDS" ] || cat <<E
 
-  # The page for your friends. It has no password and no file of the game: only the downloads, read only.
+  # The Public Pitwall. It has no password and no file of the game: only the downloads, read only.
   pitwall-friends:
     image: $IMAGE
     pull_policy: $PULL
@@ -352,8 +352,8 @@ main() {
   ask ADDRESS "Address of this machine" "Endereço desta máquina" "${tail_ip:-127.0.0.1}" is_here
   PORT="$(free_port 8095)"
 
-  head_ "3. The page for your friends (optional)" "3. A página para os amigos (opcional)"
-  say "They watch the race, vote, and download the mods you let them. It cannot change your settings, and stays off until you turn it on in Pitwall." "Veem a corrida, votam e sacam os mods que deixares. Não muda as tuas definições, e fica desligada até a ligares na Pitwall."
+  head_ "3. The Public Pitwall (optional)" "3. A Pitwall pública (opcional)"
+  say "A page where people watch the race, vote, and download the mods you let them. It cannot change your settings, and stays off until you turn it on in Pitwall." "Uma página onde se vê a corrida, se vota e se sacam os mods que deixares. Não muda as tuas definições, e fica desligada até a ligares na Pitwall."
   yes_no FRIENDS "Add it?" "Juntar?" n
   if [ -n "$FRIENDS" ]; then
     ask MODS "Folder with the mods they can download (any disk with space)" "Pasta dos mods que eles podem sacar (qualquer disco com espaço)" "$ROOT/mods-for-friends" is_path
@@ -382,11 +382,11 @@ main() {
   # ---- the summary
   head_ "This is what I am going to do" "É isto que vou fazer"
   if [ -n "$NEW" ]; then line="$(t "new, in" "novo, em") $DATA"; else line="$CONTAINER, $URL, $DATA"; fi
-  printf '  %-12s %s\n' "$(t Server Servidor)" "$line" Pitwall "http://$ADDRESS:$PORT"
+  printf '  %-16s %s\n' "$(t Server Servidor)" "$line" "$(t "Admin Pitwall" "Pitwall admin")" "http://$ADDRESS:$PORT"
   if [ -n "$FRIENDS" ]; then
-    printf '  %-12s %s\n' "$(t Friends Amigos)" "http://$FRIENDS_ADDRESS:$FRIENDS_PORT" Mods "$MODS"
+    printf '  %-16s %s\n' "$(t "Public Pitwall" "Pitwall pública")" "http://$FRIENDS_ADDRESS:$FRIENDS_PORT" Mods "$MODS"
   else
-    printf '  %-12s %s\n' "$(t Friends Amigos)" "$(t "without their page" "sem a página deles")"
+    printf '  %-16s %s\n' "$(t "Public Pitwall" "Pitwall pública")" "$(t "left out" "fica de fora")"
   fi
   if [ -n "$PLAIN" ]; then
     case "$JOIN" in
@@ -394,9 +394,9 @@ main() {
       host) line="$(t "$NET, a new one between Pitwall and this machine" "$NET, uma nova entre a Pitwall e esta máquina")" ;;
       *) line="$(t "$NET, the one of the server" "$NET, a do servidor")" ;;
     esac
-    printf '  %-12s %s\n' "$(t Network Rede)" "$line"
+    printf '  %-16s %s\n' "$(t Network Rede)" "$line"
   fi
-  printf '  %-12s %s\n' "$(t Files Ficheiros)" "$FILE" "$(t Owner Dono)" "$OWNER" "$(t "Time zone" "Fuso")" "$ZONE"
+  printf '  %-16s %s\n' "$(t Files Ficheiros)" "$FILE" "$(t Owner Dono)" "$OWNER" "$(t "Time zone" "Fuso")" "$ZONE"
   if [ -n "$PLAIN" ] && ! can_write "$DATA"; then
     warn "Pitwall runs as $OWNER, the owner of cfg, and that user cannot write in $DATA. Before you go on: sudo chown $OWNER $DATA" "A Pitwall corre como $OWNER, o dono do cfg, e esse utilizador não pode escrever em $DATA. Antes de avançar: sudo chown $OWNER $DATA"
   fi
@@ -452,7 +452,7 @@ main() {
       say "     How: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver.md#keep-the-network" "     Como: https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/assettoserver-pt.md#manter-a-rede"; a=$((a + 1))
     fi
   fi
-  if [ -n "$FRIENDS" ]; then say "  $a. Turn on the page for your friends in Pitwall, under Friends." "  $a. Liga a página dos amigos na Pitwall, em Amigos."; fi
+  if [ -n "$FRIENDS" ]; then say "  $a. Turn it on in Pitwall, under Public Pitwall." "  $a. Liga-a na Pitwall, em Pitwall pública."; fi
 }
 
 is_language() { case "$1" in en|pt) ;; *) warn "en or pt" "en ou pt"; return 1 ;; esac; }

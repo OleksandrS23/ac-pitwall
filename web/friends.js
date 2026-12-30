@@ -47,7 +47,7 @@ function showNote(text) {
   if (text && recall("pitwall-friends-note", "") !== text && closed !== text) openNote(); else noteBox.hidden = true;
 }
 
-const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "#race" }, "Pitwall"), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
+const status = h("div", { class: "status", role: "status" }), brand = h("a", { class: "brand", href: "#race" }, T("Public Pitwall")), nav = h("nav", { "aria-label": T("Pages"), hidden: true });
 const join = h("a", { class: "btn main join", target: "_blank", rel: "noopener noreferrer", hidden: true, title: T("Opens Content Manager. You need the password of the server.") }, T("Join the race"));
 const say = (kind, title, text) => status.replaceChildren(h("span", { class: "dot " + kind }), h("span", {}, h("strong", {}, title), text && h("small", {}, text)));
 
@@ -673,7 +673,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && si
 
 function draw() {
   showNote(site.on && !site.shut && site.note || "");
-  const name = site.title || "Pitwall", open = site.on && !site.shut;
+  const name = site.title || T("Public Pitwall"), open = site.on && !site.shut;
   brand.textContent = document.title = name;
   if (!open) {
     join.hidden = starter.hidden = true; frontRace.replaceChildren(); map?.destroy(); map = stage = last = mapFor = null; onTrack = []; running = false;

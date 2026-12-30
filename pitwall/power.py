@@ -39,7 +39,7 @@ class Power(threading.Thread):
                 return False
             self.app.run_server("start")
         self.since = None
-        print("power: started from the friends' page", flush=True)
+        print("power: started from the Public Pitwall", flush=True)
         return True
 
     def people(self):

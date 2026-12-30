@@ -1,12 +1,12 @@
-# A page for your friends
+# The Public Pitwall
 
 [Português](pagina-dos-amigos.md)
 
-A separate page where your friends watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. If you allow it, they can also start the server, vote on the next race and collect points. They cannot change your settings.
+The page of your server for everybody else. The one where you change things is the Admin Pitwall, and it stays yours. On the public one people watch the race live, on the map and in the times, and download the mods they are missing. They open it in any browser, without Tailscale. If you allow it, they can also start the server, vote on the next race and collect points. They cannot change your settings.
 
 It is optional, and off until you turn it on.
 
-![The page for the friends, with the dashboard of a driver open](friends.png)
+![The Public Pitwall, with the dashboard of a driver open](friends.png)
 
 *Picture of the demo, with invented tracks, cars and drivers.*
 
@@ -22,7 +22,7 @@ It is optional, and off until you turn it on.
 | See past races | Only if you turn it on |
 | Change your settings, or see them, the chat or the passwords | No |
 
-It runs in a container of its own (`pitwall-friends`). That container has no password of the game, and none of its files. From Pitwall it gets what the page shows. It can pass on two things, a vote and a wish to start the server, and Pitwall decides. **Pitwall itself stays private: never put port 8095 on the internet.**
+It runs in a container of its own (`pitwall-friends`). That container has no password of the game, and none of its files. From Pitwall it gets what the page shows. It can pass on two things, a vote and a wish to start the server, and Pitwall decides. **The Admin Pitwall stays private: never put port 8095 on the internet.**
 
 ## 1. The folder for the downloads
 
@@ -48,7 +48,7 @@ services:
       - /DATA/mods-for-friends:/share    # new mods are kept here
     networks: [web, guard, friends]      # friends is new
 
-  # The page for your friends. It has no password and no file of the game: only the downloads, read only.
+  # The Public Pitwall. It has no password and no file of the game: only the downloads, read only.
   pitwall-friends:
     image: ghcr.io/oleksandrs23/ac-pitwall:latest
     pull_policy: always
@@ -81,10 +81,10 @@ Save the app again (ZimaOS, CasaOS), or run `docker compose up -d`.
 
 ## 3. Turn it on
 
-In Pitwall, open **Friends**:
+In Pitwall, open **Public Pitwall**:
 
 - **Turned on**, the name of the page and a message, for example when you race. It opens in a corner. Whoever presses **Do not show again** only sees it again when you change the text, or with the **i** at the top.
-- **Downloads**, and the code to give to your friends. Leave it empty and Pitwall makes one up.
+- **Downloads**, and the code to give to whoever may download. Leave it empty and Pitwall makes one up.
 - **Ask for the code to see the race too**, if not everybody with the address should see it.
 
 Try it at home first: `http://<address of the machine>:8097`.
@@ -125,7 +125,7 @@ While a race is on, the map stays at the side of the drivers and keeps moving.
 
 ## A button to join the race
 
-Under **Friends → Address of the game**, write the name that points to your home, for example `your-name.duckdns.org`. While the server is on, the page shows **Join the race**. It opens Content Manager on your server, and asks for the password there. Pitwall does not give the password to anybody.
+Under **Public Pitwall → Address of the game**, write the name that points to your home, for example `your-name.duckdns.org`. While the server is on, the page shows **Join the race**. It opens Content Manager on your server, and asks for the password there. Pitwall does not give the password to anybody.
 
 The game does not go through the reverse proxy. On your router, forward these ports to the machine with the server:
 
@@ -134,20 +134,20 @@ The game does not go through the reverse proxy. On your router, forward these po
 | 9600 TCP and UDP | The game itself |
 | The `HTTP_PORT` of your server, for example 8081 TCP | Content Manager asks here for the cars, the track and the port of the game |
 
-The second one also leads to the admin page of the server, so keep the admin password long. If the port has another number on your router, or your server takes both on one port, write it too: `your-name.duckdns.org:9600`. If your friends come in through Tailscale, write the Tailscale address instead and forward nothing.
+The second one also leads to the admin page of the server, so keep the admin password long. If the port has another number on your router, or your server takes both on one port, write it too: `your-name.duckdns.org:9600`. If people come in through Tailscale, write the Tailscale address instead and forward nothing.
 
 ## Start and stop the server
 
-Both are off until you turn them on under **Friends**, and each works without the other.
+Both are off until you turn them on under **Public Pitwall**, and each works without the other.
 
-- **Friends can start the server:** while it is off, there is a button at the top of the page. It asks for the password of the server and starts it. It is the same password they need to join, so there is no second one to share. Pitwall checks it; the public page never knows it. It starts with the track and class shown at the top.
+- **Visitors can start the server:** while it is off, there is a button at the top of the page. It asks for the password of the server and starts it. It is the same password they need to join, so there is no second one to share. Pitwall checks it; the public page never knows it. It starts with the track and class shown at the top.
 - **Stop the server when it is empty:** after 5, 10, 15, 30 or 60 minutes with only bots, or nobody. Whoever is still loading the track counts as being there. It also applies when you started the server yourself. In the last minutes both pages show how long is left. When somebody joins, the time starts again.
 
 The server needs a password for this. Without one, anybody could start it.
 
 ## Vote for the next race
 
-Turn it on under **Friends → Vote for the next race**. The page gets a tab, **Vote**, which is open whenever the server is on.
+Turn it on under **Public Pitwall → Vote for the next race**. The page gets a tab, **Vote**, which is open whenever the server is on.
 
 ![The vote, with a picture of each track](vote.png)
 
@@ -166,7 +166,7 @@ Turn it on under **Friends → Vote for the next race**. The page gets a tab, **
 
 ## Leaderboard
 
-Turn it on under **Friends → Leaderboard**. The page gets a tab with the points of the last days, of every **month**, of every **year** and of **all time**, and the first three on a podium. An arrow says how many places somebody won or lost since [the period before](#getting-better-or-worse). When your friends cannot see the past races, the last ones are below.
+Turn it on under **Public Pitwall → Leaderboard**. The page gets a tab with the points of the last days, of every **month**, of every **year** and of **all time**, and the first three on a podium. An arrow says how many places somebody won or lost since [the period before](#getting-better-or-worse). When visitors cannot see the past races, the last ones are below.
 
 ![The leaderboard](leaderboard.png)
 
@@ -186,7 +186,7 @@ The results are in `results.json`, in the state folder of Pitwall. The page only
 
 ## Past races
 
-Pitwall writes down every race with people in it. You see them under **Past races**. Turn on **Your friends can see them** there, and the friends' page gets the same tab.
+Pitwall writes down every race with people in it. You see them under **Past races**. Turn on **Show them on the Public Pitwall** there, and it gets the same tab.
 
 ![A race that is over, with the replay on the map](replay.png)
 
@@ -195,7 +195,7 @@ Pitwall writes down every race with people in it. You see them under **Past race
 - **Touches:** who touched whom and when, with a button to watch the moment. With AssettoServer-AI-Race you need the server from Pitwall's image, version 1.23.0 or newer: the one of its author does not tell Pitwall when they happen.
 - **How long:** 7 days to a year, or for ever. 30 days unless you change it. All of them together (with their sessions) take at most 10 GB unless you change it (1 GB to 50 GB, or no limit), and then the oldest go first. Half an hour with 24 cars is about 0.25 MB for the replay, and about 7 KB per traced lap.
 - **What is missing:** a race that was stopped before the end, one with only bots, and one that was going on while Pitwall was started again. A track without a map has no replay.
-- Every race has a link of its own that you can send to your friends. Names are shown, never accounts.
+- Every race has a link of its own that you can send to anybody. Names are shown, never accounts.
 
 ### On another disk
 
@@ -224,11 +224,11 @@ Press a name under **Drivers**, on the leaderboard or in a past race.
 - **Compare with:** type a name, or pick one. It puts two drivers next to each other: totals, best laps, and who finished ahead in the races they did together.
 - **Share** copies a link. Drivers, comparisons and races all have one.
 
-The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Friends**, and then there are no driver pages. Steam accounts are never shown.
+The races come from the leaderboard and from the past races, when those are on. The statistics themselves can be turned off under **Public Pitwall**, and then there are no driver pages. Steam accounts are never shown.
 
 ### Where the time goes
 
-Two laps of the same track next to each other: yours and the one of a friend, or your last lap and your best one. Open it with the **Compare** button in a past race (on any lap of a person), on the page of a driver, in a comparison, or in the best laps next to the map. When comparing a lap from a session, you can jump straight to the fastest lap of that session, your own best or the track record.
+Two laps of the same track next to each other: yours and the one of somebody else, or your last lap and your best one. Open it with the **Compare** button in a past race (on any lap of a person), on the page of a driver, in a comparison, or in the best laps next to the map. When comparing a lap from a session, you can jump straight to the fastest lap of that session, your own best or the track record.
 
 ![Two laps of the same track, with the places where time is lost](laps.png)
 
@@ -236,11 +236,11 @@ Two laps of the same track next to each other: yours and the one of a friend, or
 - **Corner by corner:** how much, and why: braking earlier or later, slower in the middle, later on the throttle. Press a corner to see both lines from close by.
 - **Along the lap:** the gap, the speed and the pedals. Move over the lines, and the map shows the place.
 - **Live too:** on the dashboard of a driver, the lap under way is painted on the map while they drive, against their own best lap or the fastest one of the others. The rest of the track keeps the colours of the lap before, darker. After each lap one line says how it went and where most was lost. Choose **nothing** to have the plain map.
-- **Which laps:** for each driver and car, the best one and the last one without cuts, plus every lap by a person in Practice, Qualifying and Race sessions (marked clean, cut, pits or unconfirmed). The laps of bots are not shown. They are kept from the first start of this version on, while the friends' page and the statistics are on. With AssettoServer-AI-Race, laps with cuts in Practice and Qualifying are not sent by the server; in Race, when clean and cut laps are mixed together, the mark stays unconfirmed. Laps from before cannot be shown like this: only their times were kept.
+- **Which laps:** for each driver and car, the best one and the last one without cuts, plus every lap by a person in Practice, Qualifying and Race sessions (marked clean, cut, pits or unconfirmed). The laps of bots are not shown. They are kept from the first start of this version on, while the Public Pitwall and the statistics are on. With AssettoServer-AI-Race, laps with cuts in Practice and Qualifying are not sent by the server; in Race, when clean and cut laps are mixed together, the mark stays unconfirmed. Laps from before cannot be shown like this: only their times were kept.
 - **What the server tells:** AssettoServer-AI-Race tells how far the throttle is pressed, and only whether the brake is. The normal AssettoServer and the original server tell no pedals, so braking is worked out from the speed. Nobody installs anything.
 - **How exact:** the lap time is the one of the game. In between, positions come a few times a second, so a few metres or hundredths can be off.
 - **Where it is:** best and last laps go to the folder `laps` of [the other disk](#on-another-disk) (or the state folder), written once a day from `laps.json`. Session laps go to the folder `sessions` (one small file per session, written when the session ends or the server stops), and share the retention limit of the past races. While a session goes on, each lap is written to `session.jsonl.gz` in the state folder as soon as it is done, so restarting or updating Pitwall in the middle loses only the lap under way and what is driven while it is off.
-- **Bots, for tuning them:** while there are people on the track, the laps of the bots are written down too, in the folder `bot-laps` beside the past races, at most 200 MB. They are there to see where bots drive in a way no person does, and nobody sees them on the friends' page. People have no names in those files. They stop when the past races are turned off.
+- **Bots, for tuning them:** while there are people on the track, the laps of the bots are written down too, in the folder `bot-laps` beside the past races, at most 200 MB. They are there to see where bots drive in a way no person does, and nobody sees them on the Public Pitwall. People have no names in those files. They stop when the past races are turned off.
 
 ### Getting better or worse
 
@@ -266,16 +266,16 @@ With **This is me**, the dashboard opens by itself whenever you are on track.
 
 ### Tyres, brakes, fuel and damage
 
-The server does not know these. Only the game of each driver does, so each game has to send them. To turn it on, open **Friends** in Pitwall:
+The server does not know these. Only the game of each driver does, so each game has to send them. To turn it on, open **Public Pitwall** in Pitwall:
 
-1. **Address of the page:** the one your friends open, for example `https://races.your-name.duckdns.org`.
+1. **Address of the page:** the one people open, for example `https://races.your-name.duckdns.org`.
 2. **Data of the cars:** on. Save, and start the server again.
 
-Your friends install nothing. When they join, [Custom Shaders Patch](https://acstuff.club/patch/) gets a small script from your page and runs it while they are on the server. Whoever plays without the patch has no such data on the dashboard. Everything else works.
+The drivers install nothing. When they join, [Custom Shaders Patch](https://acstuff.club/patch/) gets a small script from your page and runs it while they are on the server. Whoever plays without the patch has no such data on the dashboard. Everything else works.
 
 - **What is sent:** the state of the own car, four times a second. No account, no file, nothing about the computer. You can read [the whole script](../web/telemetry.lua).
 - **Who sees it:** the same people who see the race. It is not stored: it is gone a few seconds after the car leaves.
-- **Say so to your friends.** A short message shows up in the game when they join.
+- **Say so to the drivers.** A short message shows up in the game when they join.
 - **Colours:** blue is cold, green is right, orange and red are too hot, always next to the number. Each tyre has three strips: outside, middle and inside.
 - **A dash at the brakes** means that this car has no temperature for them in the game.
 - **Bots** only have the tyre wear.
@@ -286,11 +286,11 @@ Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and 
 
 ## How the downloads work
 
-- When you install a mod on the **Mods** page, you choose what your friends get: **the file**, **only a link** to the site of the author, or **nothing**. With the file, it shows up on their page by itself.
+- When you install a mod on the **Mods** page, you choose what people get: **the file**, **only a link** to the site of the author, or **nothing**. With the file, it shows up on the page by itself.
 - Some cars come with their data in an open folder, and the game server refuses those. Pitwall packs it (`data.acd`) and leaves a new zip here, with `(Pitwall)` in the name. **Everybody has to use that one, you too:** with the file of the author nobody can join with that car.
 - They are on a tab of their own, **Mods to download**, with the number of the ones still missing.
-- Each mod is a download of its own, so nobody has to get everything again because of a new one. The page marks what each friend has. That is kept in their browser: another browser starts from zero.
-- Files you put in the folder yourself (zip, rar, 7z, txt, pdf) appear under **Friends**, hidden, until you show them. That is good for packs you already had.
+- Each mod is a download of its own, so nobody has to get everything again because of a new one. The page marks what each person has. That is kept in their browser: another browser starts from zero.
+- Files you put in the folder yourself (zip, rar, 7z, txt, pdf) appear under **Public Pitwall**, hidden, until you show them. That is good for packs you already had.
 - Undo a mod that was new, and its download is hidden.
 - Downloads can be paused and resumed.
 
@@ -300,7 +300,7 @@ Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and 
 
 | In docker-compose.yml | What it does |
 |---|---|
-| `FEED_PORT` (pitwall) | Turns on the feed for the friends' page. Without it, the page does not exist |
+| `FEED_PORT` (pitwall) | Turns on the feed for the Public Pitwall. Without it, the page does not exist |
 | `PITWALL_SHARE` (both) | The folder with the downloads inside the container. `/share` by default |
 | `FEED_URL` (pitwall-friends) | Where Pitwall hands out the data |
 | `MAX_DOWNLOADS` (pitwall-friends) | Downloads at the same time. 6 by default |
@@ -310,7 +310,7 @@ Pitwall keeps this as `[SCRIPT_90-PITWALL]` in `cfg/csp_extra_options.ini`, and 
 
 | What you see | What to do |
 |---|---|
-| **Friends** says it has to be added first | `FEED_PORT` is missing in the `pitwall` service. |
+| **Public Pitwall** says it has to be added first | `FEED_PORT` is missing in the `pitwall` service. |
 | The page says it cannot reach the server | `pitwall` and `pitwall-friends` need the same network (`friends`), and `FEED_URL` the same port as `FEED_PORT`. |
 | **Join the race** opens Content Manager, but it finds no server | The ports of the game are not forwarded to the server, or the address needs another port. Try from outside your home: some routers do not let you use your own address from inside. |
 | The dashboard waits for the data of the car | The server was not started again since you turned it on, the driver has no Custom Shaders Patch, or the address of the page is wrong. |

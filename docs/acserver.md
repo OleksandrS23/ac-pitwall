@@ -12,7 +12,7 @@ If you can choose, take the [normal AssettoServer](assettoserver.md): it does mo
 
 | | |
 |---|---|
-| **Works the same** | Live map, times and laps, sessions, chat, kick and block, tracks, classes, saved races, rules for one race, mods, undo, past races with their replay, and the friends' page with the vote, the leaderboard and the dashboard of a driver. |
+| **Works the same** | Live map, times and laps, sessions, chat, kick and block, tracks, classes, saved races, rules for one race, mods, undo, past races with their replay, and the Public Pitwall with the vote, the leaderboard and the dashboard of a driver. |
 | **Kept by Pitwall** | Statistics of the drivers, as with the [normal AssettoServer](assettoserver.md#good-to-know). |
 | **Only from the next start** | Time of day, sky and grip. This server cannot change them while it runs. |
 | **Not there** | Rain, race bots, safety car, sectors, pit stops, ping, and the settings that only AssettoServer has. |
@@ -68,7 +68,7 @@ Open Pitwall and press **Restart**. From then on it shows the cars.
 - Do not publish the ports 11000 and 12000. Only the two containers use them.
 - Commands in **Advanced** are the server's own, like `ballast 0 30`. It does not answer them, so Pitwall cannot tell whether they worked.
 - Until somebody finishes a lap, the grip shown is the one of the start.
-- The page for the friends can show the data of a car (tyres, fuel, damage) only for drivers with Custom Shaders Patch.
+- The Public Pitwall can show the data of a car (tyres, fuel, damage) only for drivers with Custom Shaders Patch.
 - The map comes from `ai/fast_lane.ai` in the folder of the track. Without it, there is no map.
 
 ## When something fails

@@ -15,6 +15,7 @@ const words = lang === "pt" ? pt : {};
 document.documentElement.lang = lang;
 
 const T = (text, ...parts) => (words[text] ?? text).replace(/\{(\d)\}/g, (all, i) => parts[i] ?? all);
+document.title = T("Admin Pitwall");
 
 const patterns = Object.keys(words).filter(k => /\{\d\}/.test(k)).sort((a, b) => b.length - a.length)
   .map(k => [k, new RegExp("^" + k.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\d\}/g, "(.+)") + "$", "s")]);
@@ -110,7 +111,7 @@ const botsText = n => plain() && !n ? "" : plural(n, "bot", "bots");
 
 const PAGES = [
   ["live", T("Live"), livePage], ["race", T("Race"), racePage], ["settings", T("Settings"), settingsPage], ["bots", "Bots", botsPage],
-  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["past", T("Past races"), pastPage], ["friends", T("Friends"), friendsPage], ["advanced", T("Advanced"), advancedPage],
+  ["classes", T("Classes"), classesPage], ["tracks", T("Tracks"), tracksPage], ["mods", "Mods", modsPage], ["past", T("Past races"), pastPage], ["friends", T("Public Pitwall"), friendsPage], ["advanced", T("Advanced"), advancedPage],
 ];
 
 const titleOf = (list, key) => list?.find(x => x.key === key)?.title || key || "?";
@@ -150,7 +151,7 @@ function loginScreen(s) {
       go.disabled = true;
       try { await api(s.setup ? "setup" : "login", { password: pw.value }); await start(); } catch (x) { err.textContent = x.message; go.disabled = false; pw.select(); }
     },
-  }, h("div", { class: "brand big" }, "Pitwall"),
+  }, h("div", { class: "brand big" }, T("Admin Pitwall")),
     s.setup === undefined ? [err, button(T("Try again"), start, "main wide")]
       : s.setup && !s.setupOpen ? h("p", {}, T("For safety, the password can only be created in the first hour after the app starts. Restart the Pitwall app and come back here."))
         : [s.setup && h("p", {}, T("First time here. Create the password for this page. It can be anything you like.")),
@@ -164,7 +165,7 @@ function loginScreen(s) {
 function shell() {
   const nav = h("nav", { "aria-label": T("Pages") }, PAGES.filter(p => p[0] !== "bots" || !plain()).map(([id, label]) => h("a", { href: "#" + id, id: "nav-" + id }, label)));
   $("#root").replaceChildren(
-    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, "Pitwall", h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), h("div", { class: "row looks" }, accentPicker(T, name => api("accent", { name }).catch(e => toast(e.message, true))), langPicker())),
+    h("header", { class: "top" }, h("a", { class: "brand", href: "#live" }, T("Admin Pitwall"), h("small", { title: T("Installed version") }, schema.version)), h("div", { id: "status", class: "status" }, T("Connecting…")), h("div", { id: "power", class: "row" }), h("div", { class: "row looks" }, accentPicker(T, name => api("accent", { name }).catch(e => toast(e.message, true))), langPicker())),
     nav, h("div", { id: "pending" }), h("div", { id: "ballot" }), h("main", { id: "page" }));
   onhashchange = show;
   show();
@@ -998,8 +999,8 @@ async function modsPage(page) {
     const good = job.items.some(x => x.ok);
     top.replaceChildren(h("section", { class: job.items.length > 1 ? "" : "one" }, h("h2", {}, job.name), h("div", { class: "cards mods" }, cards),
       job.programs.length > 0 && h("p", { class: "warn" }, T("It brings programs: {0}. Pitwall does not copy them. Do not open them on your PC unless you trust who made them.", job.programs.join(", "))),
-      h("p", { class: "hint" }, packed ? T("The file with everything goes to Mods to download on your friends' page. Install it on your PC too.") : T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
-      good && can.friends && h("fieldset", { class: "offer" }, h("legend", {}, T("What your friends see on their page")), radios, url,
+      h("p", { class: "hint" }, packed ? T("The file with everything goes to Mods to download on your Public Pitwall. Install it on your PC too.") : T("Everybody who plays needs the same mod on their own PC."), " ", h("a", { href: "https://www.virustotal.com/gui/file/" + job.sha256, target: "_blank", rel: "noopener noreferrer" }, T("See if VirusTotal knows this file"))),
+      good && can.friends && h("fieldset", { class: "offer" }, h("legend", {}, T("What the Public Pitwall shows")), radios, url,
         can.share && h("p", { class: "hint" }, T("Some authors do not allow their files to be shared again. For those, use the link."))),
       h("div", { class: "row end" }, button(good ? T("Cancel") : T("Try another file"), async b => { await act(b, () => api("mod-discard", { id: job.id })); refresh(); }), good && install)));
     update();
@@ -1065,7 +1066,7 @@ async function pastPage(page) {
         field(days, T("Keep them for"), T("Older ones are deleted, as soon as you save too.")),
         field(space, T("Maximum space"), total ? T("Oldest ones go first when this is reached. Now: {0}.", used(total)) : T("Oldest ones go first when this is reached.")),
         h("p", { class: "hint gap" }, d.apart ? T("They are in a folder of their own, the one you gave as /archive.") : T("They are on the same disk as Pitwall. To use another one, give Pitwall a folder there as /archive in docker-compose.yml.")),
-        d.page && field(show, T("Your friends can see them"), T("Their page gets a tab with these races.")),
+        d.page && field(show, T("Show them on the Public Pitwall"), T("It gets a tab with these races.")),
         h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("archive", values()))) again(); }, "main"))));
   };
   home();
@@ -1077,7 +1078,7 @@ async function pastPage(page) {
 async function friendsPage(page) {
   const d = await api("friends"), GUIDE = "https://github.com/OleksandrS23/ac-pitwall/blob/main/docs/" + (lang === "pt" ? "pagina-dos-amigos.md" : "friends.md");
   const guide = text => h("a", { href: GUIDE, target: "_blank", rel: "noopener noreferrer" }, text);
-  const intro = [h("h1", {}, T("Friends")), h("p", { class: "lead" }, T("A separate page where your friends see the race live and download the mods. They cannot change your settings."))];
+  const intro = [h("h1", {}, T("Public Pitwall")), h("p", { class: "lead" }, T("A separate page where people see the race live and download the mods. They cannot change your settings."))];
   if (!d.active) return void page.replaceChildren(...intro, h("section", { class: "panel" }, h("p", {}, T("It is an extra that has to be added to docker-compose.yml first.")), guide(T("How to set it up"))));
 
   const box = (id, on) => h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: on });
@@ -1095,7 +1096,7 @@ async function friendsPage(page) {
   const day = new Intl.DateTimeFormat(lang === "pt" ? "pt-PT" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const results = d.results.map(r => h("li", {}, h("div", {}, h("strong", {}, r.title), h("small", {}, `${day.format(r.at * 1000)} · ${r.people.map(p => `${p.place}. ${p.name} +${p.points}`).join(", ")}`)),
     button(T("Take out"), async b => { if (await ask(T("Take this race out?"), T("Its points are gone for everybody."), T("Take out"), true) && await act(b, () => api("league-remove", { id: r.id }))) again(); }, "quiet")));
-  const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: "Pitwall" }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
+  const title = h("input", { type: "text", id: "f-title", value: d.title, maxLength: 80, placeholder: T("Public Pitwall") }), code = h("input", { type: "text", id: "f-code", value: d.code, maxLength: 60, autocomplete: "off", autocapitalize: "none", spellcheck: false });
   const note = h("textarea", { id: "f-note", rows: 4, maxLength: 2000, value: d.note, placeholder: T("For example: how to join, and when you race") });
   const values = () => ({ on: on.checked, all: all.checked, stats: stats.checked, telemetry: tele.checked, address: address.value, game: game.value, start: start.checked, idle: Number(idle.value), vote: vote.checked, every: Number(every.value), skipKinds: off(kinds), skipTracks: off(tracks), league: league.checked, points: points.value, against: against.value, split: split.value, fastest: fastest.checked, lang, downloads: files.checked, title: title.value, code: code.value, note: note.value });
   const base = JSON.stringify(values()); dirty = () => JSON.stringify(values()) !== base;
@@ -1104,7 +1105,7 @@ async function friendsPage(page) {
 
   const rows = d.items.map(x => {
     const show = box("s" + x.id, x.show);
-    show.setAttribute("aria-label", T("Show {0} to your friends", x.name));
+    show.setAttribute("aria-label", T("Show {0} on the Public Pitwall", x.name));
     show.addEventListener("change", async () => { if (!await act(show, () => api("friends-item", { id: x.id, show: show.checked }))) show.checked = !show.checked; });
     const name = h("input", { type: "text", value: x.name, maxLength: 120, "aria-label": T("Name"), onchange: () => act(null, () => api("friends-item", { id: x.id, name: name.value })) });
     return h("li", {}, show, h("div", {}, name, h("small", {}, x.url || `${x.file} · ${mb(x.size)}`)),
@@ -1115,19 +1116,19 @@ async function friendsPage(page) {
     h("section", { class: "panel" }, h("h2", {}, T("The page")),
       field(on, T("Turned on"), T("While it is off, whoever opens it only sees that it is closed.")),
       field(title, T("Name of the page")),
-      field(note, T("Message to your friends"), T("It opens in a corner, and everybody can choose not to see it again. Another text opens again. Everybody who opens the page can read it, so do not write the password of the server here."), true),
+      field(note, T("Message on the page"), T("It opens in a corner, and everybody can choose not to see it again. Another text opens again. Everybody who opens the page can read it, so do not write the password of the server here."), true),
       field(stats, T("Statistics of the drivers"), [T("Races, wins, best laps and distance of everybody who drove here. The accounts are never shown."), plain() && T("While it is off, Pitwall does not count either.")].filter(Boolean).join(" ")),
-      field(game, T("Address of the game"), T("Gives your friends a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when your friends reach the HTTP port of the server on another number.")),
-      field(start, T("Friends can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
+      field(game, T("Address of the game"), T("Gives the page a button that opens Content Manager on your server. Leave it empty for no button. Write a port, as in races.example.com:9600, only when people reach the HTTP port of the server on another number.")),
+      field(start, T("Visitors can start the server"), T("While it is off, the page has a button to start it. It asks for the password of the game, the same one they need to join.")),
       field(idle, T("Stop the server when it is empty"), plain() ? T("It also applies when you started it yourself.") : T("With only bots on it, or nobody. It also applies when you started it yourself.")),
       field(tele, T("Data of the cars"), T("Tyres, brakes, fuel and damage of each driver. The game of everybody with Custom Shaders Patch sends them by itself. It applies from the next start of the server.")),
-      field(address, T("Address of the page"), T("The one your friends open. The data of the cars is sent there.")),
+      field(address, T("Address of the page"), T("The one people open. The data of the cars is sent there.")),
       field(files, T("Downloads"), T("They always need the code below.")),
-      field(code, T("Code for your friends"), T("If you leave it empty, Pitwall makes one up. A new code locks out whoever only has the old one.")),
+      field(code, T("Code of the page"), T("If you leave it empty, Pitwall makes one up. A new code locks out whoever only has the old one.")),
       field(all, T("Ask for the code to see the race too"), T("Without this, anybody with the address sees the race and the names of the drivers.")),
       h("div", { class: "row end gap" }, button(T("Save"), async b => { if (await act(b, () => api("friends", values()))) again(); }, "main"))),
     h("section", { class: "panel" }, h("h2", {}, T("Vote for the next race")),
-      field(vote, T("Your friends choose what comes next"), T("The page gets a tab where they pick a kind of race and a track. It changes when the race is over, never before, and only if somebody voted. What you change yourself goes first.")),
+      field(vote, T("Visitors choose what comes next"), T("The page gets a tab where they pick a kind of race and a track. It changes when the race is over, never before, and only if somebody voted. What you change yourself goes first.")),
       field(every, T("How often"), T("They can always vote. This is how many races are driven on a track before the votes count.")),
       h("details", { class: "more" }, h("summary", {}, T("Kinds of race")), h("p", { class: "hint" }, T("Only the ones with a tick can come up.")), kinds),
       h("details", { class: "more" }, h("summary", {}, T("Tracks")), h("p", { class: "hint" }, T("Karts only go to kart tracks. A class with two or more saved races only gets the tracks of those.")), tracks),
